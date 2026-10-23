@@ -9,7 +9,8 @@ astr_cli(args = commandArgs(trailingOnly = TRUE))
 }
 \description{
 Accepts \code{scan ROOT}, optionally followed by \code{--output FILE},
-repeatable \code{--include PATH} and \code{--exclude PATH}, and \code{--strict}.
+repeatable \code{--include PATH} and \code{--exclude PATH},
+\code{--max-expansions N}, and \code{--strict}.
 Use \code{--help} for usage. Without an output path the report is written to
 standard output. Tool errors are written to standard error.
 }

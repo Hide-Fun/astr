@@ -57,7 +57,7 @@ test_that("argument matching handles named and positional paths conservatively",
   expect_true(all(c("path_argument_omitted", "argument_matching_unresolved") %in% codes(result)))
 })
 
-test_that("dynamic paths and templates remain unresolved without evaluation", {
+test_that("simple path expressions resolve and unsupported expressions remain explicit", {
   root <- project(list("main.R" = c(
     'p <- "value.rds"', 'readRDS(p)',
     'read.csv(file.path("data", "x.csv"))',
@@ -65,9 +65,10 @@ test_that("dynamic paths and templates remain unresolved without evaluation", {
     'readRDS({ writeLines("executed", "SENTINEL"); "x.rds" })',
     'readRDS("https://example.invalid/data")')))
   result <- audit_project(root)
-  expect_true(all(c("dynamic_path", "filename_template", "non_local_or_environment_path") %in% codes(result)))
+  expect_true(all(c("unsupported_path_expression", "filename_template", "non_local_or_environment_path") %in% codes(result)))
   expect_false(file.exists(file.path(root, "SENTINEL")))
-  expect_null(result$io[[1]]$path$anchored_path)
+  expect_equal(result$io[[1]]$path$anchored_path, file.path(root, "value.rds"))
+  expect_equal(result$io[[2]]$path$anchored_path, file.path(root, "data", "x.csv"))
 })
 
 test_that("shadowing does not create a false known IO operation", {
@@ -95,17 +96,22 @@ test_that("contexts, pipes, and changed working directories retain uncertainty",
   expect_equal(result$io[[1]]$context, list("function"))
   expect_equal(result$io[[2]]$context, list("conditional"))
   expect_equal(result$io[[3]]$context, list("quoted"))
-  expect_equal(sum(codes(result) == "pipe_unsupported"), 1L + length(placeholder))
-  expect_true(all(vapply(result$io, function(x) is.null(x$path$anchored_path), logical(1))))
+  expect_equal(sum(vapply(result$io, function(x) identical(x$path$reason, "pipe_unsupported"), logical(1))), 1L + length(placeholder))
+  expect_null(result$io[[1]]$path$anchored_path)
+  expect_equal(result$io[[2]]$path$anchored_path, file.path(root, "conditional.rds"))
+  expect_equal(result$io[[2]]$path$candidates[[1]]$reachability, "inactive")
+  expect_null(utils::tail(result$io, 1L)[[1]]$path$anchored_path)
 })
 
 test_that("source references are parsed without execution and cycles terminate", {
   root <- project(list(
-    "main.R" = c('source("helper")', 'source("missing")', 'source("skip/helper")'),
+    "main.R" = 'source("helper")',
+    "missing.R" = 'source("missing")',
+    "excluded.R" = 'source("skip/helper")',
     "helper" = c('source("main.R")', 'writeLines("executed", "SENTINEL")'),
     "skip/helper" = 'stop("excluded")'))
   result <- audit_project(root, exclude = "skip")
-  expect_equal(vapply(result$scripts, `[[`, "", "path"), c("helper", "main.R"))
+  expect_equal(vapply(result$scripts, `[[`, "", "path"), c("excluded.R", "helper", "main.R", "missing.R"))
   expect_false(file.exists(file.path(root, "SENTINEL")))
   expect_true(all(c("source_not_available", "source_excluded") %in% codes(result)))
 })
@@ -139,7 +145,7 @@ test_that("empty reports have stable arrays and repeated inspection is determini
   expect_identical(json$scripts, list())
   expect_identical(json$io, list())
   expect_identical(json$diagnostics, list())
-  expect_identical(json$schema_version, "0.1.0")
+  expect_identical(json$schema_version, "0.2.0")
   expect_identical(audit_project(root), result)
   expect_error(audit_project(root, include = "../outside.R"), "root-relative")
 })

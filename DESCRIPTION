@@ -1,10 +1,11 @@
 Package: astr
 Title: Inspect File Input and Output Candidates in R Scripts
-Version: 0.0.1
+Version: 0.0.2
 Authors@R: person("Hidehito", "Okada", email = "58735730+Hide-Fun@users.noreply.github.com", role = c("aut", "cre"))
 Description: Statically inspects R scripts without executing them. Lists source
-    files, extracts literal file input and output candidates with source
-    locations, and reports unresolved calls and parsing failures as JSON.
+    files, tracks bounded path expressions, assignments, branches and finite
+    loops, and reports file input and output candidates with source locations
+    and unresolved cases as JSON.
 License: file LICENSE
 Encoding: UTF-8
 Depends: R (>= 4.1.0)

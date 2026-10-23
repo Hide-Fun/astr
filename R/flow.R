@@ -1,0 +1,304 @@
+invalidate_state <- function(state, reason) {
+  for (name in names(state$env)) state$env[[name]] <- unknown_value(reason)
+  state$cwd <- NULL
+  state$value <- unknown_value(reason)
+  state
+}
+
+analyze_flow <- function(tree, ast, rules, root, limit) {
+  shadows <- bound_names(ast)
+  records <- list()
+  diagnostics <- list()
+  iterations <- 0L
+  deferred_seen <- integer()
+  add_diagnostic <- function(code, id, message) {
+    key <- paste(id, code, sep = ":")
+    diagnostics[[key]] <<- diagnostic(code, tree$script, message, tree$location(id), tree$text(id))
+  }
+  eval_in <- function(expr, state) evaluate_value(expr, state$env, shadows, limit)
+  children_expr <- function(id) {
+    rows <- tree$children(id)
+    tree$data$id[rows[tree$data$token[rows] %in% c("expr", "expr_or_assign_or_help")]]
+  }
+  merge_states <- function(states, id) {
+    merged <- list()
+    signatures <- list()
+    for (state in states) {
+      signature <- state[c("env", "cwd", "value", "reachability", "uncertainty")]
+      if (length(signature$env)) signature$env <- signature$env[sort(names(signature$env), method = "radix")]
+      same <- which(vapply(signatures, identical, logical(1), signature))
+      if (!length(same)) {
+        signatures[[length(signatures) + 1L]] <- signature
+        merged[[length(merged) + 1L]] <- state
+      } else {
+        j <- same[[1L]]
+        if (!identical(merged[[j]]$when, state$when)) {
+          previous <- merged[[j]]$when
+          n <- min(length(previous), length(state$when))
+          shared <- 0L
+          while (shared < n && identical(previous[[shared + 1L]], state$when[[shared + 1L]])) shared <- shared + 1L
+          merged[[j]]$when <- c(utils::head(previous, shared), list(paste0(
+            "equivalent states reconverged at ", tree$script, ":", tree$location(id)$line)))
+        }
+      }
+    }
+    merged
+  }
+  state_limit <- function(states, id) {
+    states <- merge_states(states, id)
+    if (length(states) <= limit) return(states)
+    add_diagnostic("expansion_limit", id, "State expansion was bounded; remaining states are unresolved.")
+    summary <- invalidate_state(states[[limit]], "expansion_limit")
+    for (state in states) for (name in names(state$env)) summary$env[[name]] <- unknown_value("expansion_limit")
+    summary$when <- list("additional alternatives omitted at expansion limit")
+    summary$uncertainty <- unique(c(summary$uncertainty, "expansion_limit"))
+    c(utils::head(states, limit - 1L), list(summary))
+  }
+  emit <- function(id, state, rule, arg, context, piped) {
+    if (piped) arg <- list(expr = NULL, reason = "pipe_unsupported")
+    value <- if (is.null(arg$reason)) eval_in(arg$expr, state) else unknown_value(arg$reason)
+    key <- as.character(id)
+    if (is.null(records[[key]])) {
+      location <- tree$location(id)
+      records[[key]] <<- list(
+        id = paste(tree$script, location$line, location$column, id, sep = ":"),
+        script = tree$script, call = tree$text(id), rule = paste(rule$package, rule$name, sep = "::"),
+        operation = rule$operation, resource = rule$resource, location = location,
+        context = as.list(unique(context)), evidence = "static", execution = "not_observed",
+        binding = if (is.null(tree$calls[[key]]$package)) "assumed_standard" else "namespace_qualified",
+        path = new_path_result(arg$expr))
+    }
+    record <- records[[key]]
+    record$path <- add_path_value(record$path, value, state, rule$template, limit)
+    records[[key]] <<- record
+  }
+  walk_many <- function(ids, states, context, piped = FALSE) {
+    for (id in ids) states <- walk(id, states, context, piped)
+    states
+  }
+  scan_isolated <- function(ids, states, context, reason = NULL, reachability = NULL, piped = FALSE) {
+    for (state in states) {
+      if (!is.null(reason)) state <- invalidate_state(state, reason)
+      if (!is.null(reachability)) state$reachability <- reachability
+      walk_many(ids, list(state), context, piped)
+    }
+    invisible(NULL)
+  }
+  argument_effects <- function(expr, state) {
+    if (missing(expr) || !is.call(expr)) return(FALSE)
+    identity <- call_identity(expr[[1L]])
+    name <- identity$name
+    if (isTRUE(name %in% c("function", "quote", "expression"))) return(FALSE)
+    if (isTRUE(name %in% c("<-", "=", "<<-", "->", "->>", "source", "sys.source", "load", "setwd"))) return(TRUE)
+    value <- eval_in(expr, state)
+    if (value$kind == "constant") return(FALSE)
+    if (!is_path_function(identity, state$env, shadows)) return(TRUE)
+    any(vapply(as.list(expr)[-1L], function(x) argument_effects(x, state), logical(1)))
+  }
+  walk <- function(id, states, context = character(), piped = FALSE) {
+    states <- merge_states(states, id)
+    rows <- tree$children(id)
+    tokens <- tree$data$token[rows]
+    exprs <- children_expr(id)
+    expression <- tree$ast(id)
+    if (any(tokens %in% c("PIPE", "SPECIAL"))) {
+      add_diagnostic("pipe_unsupported", id, "Pipes and custom infix calls are not interpreted.")
+      scan_isolated(exprs, states, context, "pipe_unsupported", piped = TRUE)
+      return(lapply(states, invalidate_state, reason = "pipe_unsupported"))
+    }
+    if ("FUNCTION" %in% tokens) {
+      # A definition is inspected, but does not execute in the outer state.
+      isolated <- list(env = list(), cwd = NULL, when = list(), uncertainty = character(),
+                       reachability = "deferred", value = unknown_value("function_not_called"))
+      for (name in names(expression[[2L]])) isolated$env[[name]] <- unknown_value("function_parameter")
+      if (!id %in% deferred_seen) {
+        deferred_seen <<- c(deferred_seen, id)
+        scan_isolated(exprs, list(isolated), c(context, "function"))
+      }
+      return(lapply(states, function(state) { state$value <- function_value(expression); state }))
+    }
+    if (any(tokens %in% c("LEFT_ASSIGN", "RIGHT_ASSIGN", "EQ_ASSIGN"))) {
+      rightward <- "RIGHT_ASSIGN" %in% tokens
+      rhs <- exprs[[if (rightward) 1L else length(exprs)]]
+      lhs <- expression[[2L]]
+      result <- walk(rhs, states, context, piped)
+      operator <- as.character(expression[[1L]])
+      if (operator %in% c("<<-", "->>") || !is.symbol(lhs)) {
+        add_diagnostic("assignment_unresolved", id, "Replacement or nonlocal assignment invalidates the tracked state.")
+        return(lapply(result, invalidate_state, reason = "assignment_unresolved"))
+      }
+      return(lapply(result, function(state) { state$env[[as.character(lhs)]] <- state$value; state }))
+    }
+    if ("IF" %in% tokens) {
+      tested <- walk(exprs[[1L]], states, context, piped)
+      result <- list()
+      for (state in tested) {
+        value <- state$value
+        known <- value$kind == "constant" && is.logical(value$value) && length(value$value) == 1L && !is.na(value$value)
+        for (truth in c(TRUE, FALSE)) {
+          branch <- state
+          branch$when <- c(branch$when, list(paste0(tree$script, ":", tree$location(id)$line,
+            ": ", tree$text(exprs[[1L]]), " = ", truth)))
+          selected <- !known || identical(value$value, truth)
+          if (!selected) branch$reachability <- "inactive"
+          body <- if (truth) exprs[[2L]] else if (length(exprs) == 3L) exprs[[3L]] else integer()
+          branch$value <- known_value(NULL)
+          branches <- walk_many(body, list(branch), c(context, "conditional"), piped)
+          if (selected) result <- c(result, branches)
+        }
+      }
+      return(state_limit(result, id))
+    }
+    if ("FOR" %in% tokens) {
+      forcond <- tree$data$id[rows[tokens == "forcond"]]
+      seq_id <- children_expr(forcond)[[1L]]
+      variable <- as.character(expression[[2L]])
+      body <- utils::tail(exprs, 1L)
+      inputs <- walk(seq_id, states, context, piped)
+      result <- list()
+      controls <- tree$has_control(body)
+      for (state in inputs) {
+        sequence <- state$value
+        remaining <- limit - iterations
+        if (sequence$kind != "constant" || controls || length(sequence$value) > remaining) {
+          reason <- if (controls) "loop_control_unresolved" else if (sequence$kind == "constant") "expansion_limit" else sequence$reason %or% "non_atomic_sequence"
+          add_diagnostic(reason, id, "Loop was inspected without unrolling all iterations.")
+          summary <- invalidate_state(state, reason)
+          summary$env[[variable]] <- unknown_value(reason)
+          summary$uncertainty <- unique(c(summary$uncertainty, reason))
+          unresolved <- walk_many(body, list(summary), c(context, "loop"), piped)
+          # Zero iterations and later iterations can have different final values.
+          result <- c(result, lapply(unresolved, invalidate_state, reason = reason))
+          next
+        }
+        current <- list(state)
+        if (!length(sequence$value)) {
+          dormant <- state
+          dormant$env[[variable]] <- unknown_value("empty_loop")
+          dormant$reachability <- "inactive"
+          scan_isolated(body, list(dormant), c(context, "loop"), piped = piped)
+          current[[1L]]$env[[variable]] <- known_value(NULL)
+        }
+        for (i in seq_along(sequence$value)) {
+          if (iterations + length(current) > limit) {
+            add_diagnostic("expansion_limit", id, "Loop state expansion budget reached.")
+            summary <- invalidate_state(current[[1L]], "expansion_limit")
+            summary$env[[variable]] <- unknown_value("expansion_limit")
+            summary$uncertainty <- unique(c(summary$uncertainty, "expansion_limit"))
+            current <- walk_many(body, list(summary), c(context, "loop"), piped)
+            current <- lapply(current, invalidate_state, reason = "expansion_limit")
+            break
+          }
+          iterations <<- iterations + length(current)
+          for (j in seq_along(current)) {
+            current[[j]]$env[[variable]] <- known_value(sequence$value[[i]])
+            current[[j]]$when <- c(current[[j]]$when, list(paste0(tree$script, ":", tree$location(id)$line,
+              ": iteration ", i, ": ", variable, " = ", paste(deparse(sequence$value[[i]]), collapse = ""))))
+          }
+          current <- walk_many(body, current, c(context, "loop"), piped)
+          current <- state_limit(current, id)
+        }
+        result <- c(result, current)
+      }
+      result <- state_limit(result, id)
+      return(lapply(result, function(state) { state$value <- known_value(NULL); state }))
+    }
+    if (any(tokens %in% c("WHILE", "REPEAT"))) {
+      add_diagnostic("loop_unresolved", id, "Only finite for loops are unrolled.")
+      summaries <- lapply(states, function(state) {
+        state <- invalidate_state(state, "loop_unresolved")
+        state$uncertainty <- unique(c(state$uncertainty, "loop_unresolved"))
+        state
+      })
+      walk_many(exprs, summaries, c(context, "loop"), piped)
+      return(lapply(summaries, invalidate_state, reason = "loop_unresolved"))
+    }
+    if ("'{'" %in% tokens || (length(tokens) && tokens[[1L]] == "'('")) {
+      return(walk_many(exprs, states, context, piped))
+    }
+    call <- tree$calls[[as.character(id)]]
+    if (!is.null(call)) {
+      matching <- Filter(function(rule) identical(rule$name, call$name) &&
+        (is.null(call$package) || identical(rule$package, call$package)), rules)
+      shadowed <- is.null(call$package) && isTRUE(call$name %in% shadows)
+      if (length(matching) && !shadowed) {
+        rule <- matching[[1L]]
+        arg <- if (piped) list(expr = NULL, reason = "pipe_unsupported") else path_argument(expression, rule)
+        for (state in states) {
+          effects <- any(vapply(as.list(expression)[-1L], function(x) argument_effects(x, state), logical(1)))
+          observed <- if (effects) invalidate_state(state, "argument_effects_unresolved") else state
+          selected_arg <- arg
+          if (effects && is.null(arg$reason)) {
+            original <- eval_in(arg$expr, state)
+            if (original$kind == "unknown") selected_arg$reason <- original$reason
+          }
+          emit(id, observed, rule, selected_arg, context, piped)
+        }
+        scan_isolated(exprs[-1L], states, c(context, "argument"), piped = piped)
+        return(lapply(states, function(state) {
+          if (call$name %in% c("source", "sys.source", "load")) state <- invalidate_state(state, "environment_effects_unresolved")
+          else if (any(vapply(as.list(expression)[-1L], function(x) argument_effects(x, state), logical(1)))) {
+            state <- invalidate_state(state, "argument_effects_unresolved")
+          }
+          state$value <- unknown_value("io_result")
+          state
+        }))
+      }
+      if (isTRUE(call$name %in% c("quote", "expression", "substitute", "bquote", "alist")) &&
+          !shadowed && (is.null(call$package) || call$package == "base")) {
+        scan_isolated(exprs[-1L], states, c(context, "quoted"), "unevaluated_code", "quoted", piped)
+        return(lapply(states, function(state) { state$value <- unknown_value("unevaluated_code"); state }))
+      }
+      result <- list()
+      if (shadowed && length(matching)) add_diagnostic(
+        "shadowed_function", id, "The standard IO rule is not applied to this shadowed name.")
+      for (state in states) {
+        value <- eval_in(expression, state)
+        supported <- is_path_function(call, state$env, shadows) ||
+          (!is.null(call$name) && !is.null(state$env[[call$name]]) && state$env[[call$name]]$kind == "function" && value$kind == "constant")
+        if (!supported) {
+          code <- if (shadowed && length(matching)) "shadowed_function" else "unsupported_call"
+          add_diagnostic(code, id, "Call effects are unknown; tracked values are invalidated.")
+          if (!is.null(value$reason) && value$reason == "expansion_limit") add_diagnostic(value$reason, id, "Path helper expansion limit reached.")
+          scan_isolated(if (is.null(call$name)) exprs else exprs[-1L], list(state),
+                        c(context, "argument"), "unknown_call_effects", piped = piped)
+          state <- invalidate_state(state, "unknown_call_effects")
+        } else if (any(vapply(as.list(expression)[-1L], function(x) argument_effects(x, state), logical(1)))) {
+          scan_isolated(exprs[-1L], list(state), c(context, "argument"), "argument_effects_unresolved", piped = piped)
+          state <- invalidate_state(state, "argument_effects_unresolved")
+          value <- unknown_value("argument_effects_unresolved")
+        }
+        state$value <- value
+        result[[length(result) + 1L]] <- state
+      }
+      return(result)
+    }
+    # Operators and literals have no function-call token. Evaluate only the
+    # supported pure subset; inspect other nested expressions in isolation.
+    lapply(states, function(state) {
+      value <- eval_in(expression, state)
+      if (is.call(expression) && argument_effects(expression, state)) {
+        add_diagnostic("unsupported_expression", id, "Expression effects are not interpreted.")
+        scan_isolated(exprs, list(state), context, "unknown_call_effects", piped = piped)
+        state <- invalidate_state(state, "unknown_call_effects")
+        value <- unknown_value("unknown_call_effects")
+      }
+      state$value <- value
+      state
+    })
+  }
+  initial <- list(env = list(), cwd = root, when = list(), uncertainty = character(),
+                  reachability = "potential", value = known_value(NULL))
+  roots <- tree$data$id[tree$data$token %in% c("expr", "expr_or_assign_or_help") & tree$data$parent == 0L]
+  walk_many(roots, list(initial), character())
+  order <- names(tree$calls)[names(tree$calls) %in% names(records)]
+  io <- unname(records[order])
+  for (i in seq_along(io)) {
+    io[[i]]$path <- finish_path_result(io[[i]]$path)
+    for (issue in io[[i]]$path$unresolved) {
+      id <- as.integer(utils::tail(strsplit(io[[i]]$id, ":", fixed = TRUE)[[1L]], 1L))
+      add_diagnostic(issue$reason, id, "Path or execution context is not fully resolved.")
+    }
+  }
+  list(io = io, diagnostics = unname(diagnostics))
+}

@@ -1,11 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "astr static audit 0.1.0",
+  "title": "astr static audit 0.2.0",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "tool", "mode", "status", "root", "configuration", "files", "scripts", "exclusions", "io", "diagnostics", "coverage", "summary"],
   "properties": {
-    "schema_version": {"const": "0.1.0"},
+    "schema_version": {"const": "0.2.0"},
     "tool": {
       "type": "object", "additionalProperties": false,
       "required": ["name", "version", "rule_version", "r_version"],
@@ -16,10 +16,11 @@
     "root": {"type": "string"},
     "configuration": {
       "type": "object", "additionalProperties": false,
-      "required": ["include", "exclude", "working_directory", "encoding"],
+      "required": ["include", "exclude", "working_directory", "encoding", "max_expansions"],
       "properties": {
         "include": {"$ref": "#/$defs/strings"}, "exclude": {"$ref": "#/$defs/strings"},
-        "working_directory": {"type": "string"}, "encoding": {"const": "UTF-8"}
+        "working_directory": {"type": "string"}, "encoding": {"const": "UTF-8"},
+        "max_expansions": {"type": "integer", "minimum": 1, "maximum": 10000}
       }
     },
     "files": {
@@ -61,12 +62,14 @@
           "binding": {"enum": ["namespace_qualified", "assumed_standard"]},
           "path": {
             "type": "object", "additionalProperties": false,
-            "required": ["expression", "literal", "resolution", "anchored_path", "base_directory", "reason"],
+            "required": ["expression", "literal", "resolution", "anchored_path", "base_directory", "reason", "candidates", "unresolved"],
             "properties": {
               "expression": {"$ref": "#/$defs/nullable_string"}, "literal": {"$ref": "#/$defs/nullable_string"},
-              "resolution": {"enum": ["literal", "unresolved", "template"]},
+              "resolution": {"enum": ["literal", "resolved", "candidates", "partial", "unresolved", "template"]},
               "anchored_path": {"$ref": "#/$defs/nullable_string"}, "base_directory": {"$ref": "#/$defs/nullable_string"},
-              "reason": {"$ref": "#/$defs/nullable_string"}
+              "reason": {"$ref": "#/$defs/nullable_string"},
+              "candidates": {"type": "array", "items": {"$ref": "#/$defs/candidate"}},
+              "unresolved": {"type": "array", "items": {"$ref": "#/$defs/unresolved"}}
             }
           }
         }
@@ -87,7 +90,7 @@
       "type": "object", "additionalProperties": false,
       "required": ["scope", "target_code_executed", "runtime", "dependency_graph", "limitations"],
       "properties": {
-        "scope": {"const": "literal_file_calls"}, "target_code_executed": {"const": false},
+        "scope": {"const": "bounded_path_expressions"}, "target_code_executed": {"const": false},
         "runtime": {"const": "not_requested"}, "dependency_graph": {"const": "not_computed"},
         "limitations": {"$ref": "#/$defs/strings"}
       }
@@ -104,6 +107,24 @@
   "$defs": {
     "strings": {"type": "array", "items": {"type": "string"}},
     "nullable_string": {"type": ["string", "null"]},
+    "reachability": {"enum": ["potential", "inactive", "deferred", "quoted"]},
+    "candidate": {
+      "type": "object", "additionalProperties": false,
+      "required": ["value", "anchored_path", "base_directory", "reason", "when", "reachability"],
+      "properties": {
+        "value": {"type": "string"}, "anchored_path": {"$ref": "#/$defs/nullable_string"},
+        "base_directory": {"$ref": "#/$defs/nullable_string"}, "reason": {"$ref": "#/$defs/nullable_string"},
+        "when": {"$ref": "#/$defs/strings"}, "reachability": {"$ref": "#/$defs/reachability"}
+      }
+    },
+    "unresolved": {
+      "type": "object", "additionalProperties": false,
+      "required": ["reason", "when", "reachability"],
+      "properties": {
+        "reason": {"type": "string"}, "when": {"$ref": "#/$defs/strings"},
+        "reachability": {"$ref": "#/$defs/reachability"}
+      }
+    },
     "location": {
       "type": "object", "additionalProperties": false,
       "required": ["line", "column", "end_line", "end_column"],

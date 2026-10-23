@@ -59,3 +59,56 @@ literal_path <- function(expr, root, context, changed_wd, template = FALSE,
   }
   result
 }
+
+new_path_result <- function(expr) {
+  list(expression = if (is.null(expr)) NULL else paste(deparse(expr, width.cutoff = 500L), collapse = "\n"),
+       literal = if (is.character(expr) && length(expr) == 1L) expr else NULL,
+       resolution = "unresolved", anchored_path = NULL, base_directory = NULL, reason = NULL,
+       candidates = list(), unresolved = list())
+}
+
+add_path_value <- function(path, value, state, template, limit) {
+  issue <- function(reason) {
+    item <- list(reason = reason, when = state$when, reachability = state$reachability)
+    if (!any(vapply(path$unresolved, identical, logical(1), item))) {
+      path$unresolved[[length(path$unresolved) + 1L]] <<- item
+    }
+  }
+  for (reason in state$uncertainty) issue(reason)
+  if (value$kind != "constant") {
+    issue(value$reason %or% "non_atomic_value")
+    return(path)
+  }
+  if (!is.character(value$value) || length(value$value) != 1L || is.na(value$value)) {
+    issue("non_scalar_path")
+    return(path)
+  }
+  resolved <- literal_path(value$value, state$cwd %or% "", character(), is.null(state$cwd), template)
+  candidate <- list(value = value$value, anchored_path = resolved$anchored_path,
+                    base_directory = resolved$base_directory, reason = resolved$reason,
+                    when = state$when, reachability = state$reachability)
+  if (!any(vapply(path$candidates, identical, logical(1), candidate))) {
+    if (length(path$candidates) < limit) path$candidates[[length(path$candidates) + 1L]] <- candidate
+    else issue("expansion_limit")
+  }
+  if (!is.null(resolved$reason)) issue(resolved$reason)
+  path
+}
+
+finish_path_result <- function(path) {
+  if (length(path$unresolved)) path$reason <- path$unresolved[[1L]]$reason
+  if (!length(path$candidates)) return(path)
+  values <- unique(vapply(path$candidates, `[[`, "", "value"))
+  if (length(path$unresolved)) {
+    path$resolution <- if (all(vapply(path$unresolved, function(x) x$reason == "filename_template", logical(1)))) "template" else "partial"
+  } else if (length(values) > 1L) {
+    path$resolution <- "candidates"
+  } else {
+    path$resolution <- if (is.null(path$literal)) "resolved" else "literal"
+    anchors <- unique(lapply(path$candidates, `[[`, "anchored_path"))
+    bases <- unique(lapply(path$candidates, `[[`, "base_directory"))
+    if (length(anchors) == 1L) path["anchored_path"] <- anchors
+    if (length(bases) == 1L) path["base_directory"] <- bases
+  }
+  path
+}

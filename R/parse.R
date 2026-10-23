@@ -39,7 +39,7 @@ call_identity <- function(head) {
   list(name = NULL, package = NULL)
 }
 
-parse_script <- function(relative, root, rules) {
+parse_script <- function(relative, root, rules, limit) {
   full <- file.path(root, relative)
   script <- list(path = relative, status = "parsed", md5 = NULL)
   failure <- function(code, message, status) {
@@ -67,12 +67,20 @@ parse_script <- function(relative, root, rules) {
   data <- utils::getParseData(ast, includeText = FALSE)
   if (is.null(data) || !nrow(data)) return(list(script = script, io = list(), diagnostics = list()))
   children <- split(seq_len(nrow(data)), data$parent)
-  row_for <- function(id) match(id, data$id)
+  children <- lapply(children, function(rows) rows[data$token[rows] != "COMMENT"])
+  child_index <- list2env(children, parent = emptyenv())
+  row_index <- seq_len(nrow(data))
+  names(row_index) <- as.character(data$id)
+  row_for <- function(id) unname(row_index[as.character(id)])
   child_rows <- function(id) {
-    rows <- children[[as.character(id)]]
-    rows[data$token[rows] != "COMMENT"]
+    get0(as.character(id), child_index, inherits = FALSE, ifnotfound = integer())
   }
-  text_at <- function(id) utils::getParseText(data, id)[[1L]]
+  text_cache <- new.env(parent = emptyenv())
+  text_at <- function(id) {
+    key <- as.character(id)
+    if (!exists(key, text_cache, inherits = FALSE)) assign(key, utils::getParseText(data, id)[[1L]], text_cache)
+    get(key, text_cache, inherits = FALSE)
+  }
   locations <- function(row) list(line = data$line1[[row]], column = data$col1[[row]],
                                 end_line = data$line2[[row]], end_column = data$col2[[row]])
   calls <- list()
@@ -83,56 +91,30 @@ parse_script <- function(relative, root, rules) {
       calls[[as.character(data$id[[row]])]] <- c(call_identity(head), list(row = row))
     }
   }
-  shadows <- bound_names(ast)
-  changed_wd <- any(vapply(calls, function(x) identical(x$name, "setwd"), logical(1)))
-  io <- list()
-  diagnostics <- list()
-  for (id in names(calls)) {
-    item <- calls[[id]]
-    row <- item$row
-    expression <- text_at(as.integer(id))
-    location <- locations(row)
-    context <- character()
-    parent <- data$parent[[row]]
-    piped <- FALSE
-    while (parent > 0L) {
-      ch <- child_rows(parent)
-      tokens <- data$token[ch]
-      if ("FUNCTION" %in% tokens) context <- c(context, "function")
-      if ("IF" %in% tokens) context <- c(context, "conditional")
-      if (any(c("FOR", "WHILE", "REPEAT") %in% tokens)) context <- c(context, "loop")
-      if ("PIPE" %in% tokens || any(tokens == "SPECIAL")) piped <- TRUE
-      ancestor <- calls[[as.character(parent)]]
-      if (!is.null(ancestor) && isTRUE(ancestor$name %in% c("quote", "substitute", "expression", "bquote", "alist"))) {
-        context <- c(context, "quoted")
-      }
-      parent <- data$parent[[row_for(parent)]]
+  cache <- new.env(parent = emptyenv())
+  ast_at <- function(id) {
+    key <- as.character(id)
+    if (!exists(key, cache, inherits = FALSE)) {
+      value <- tryCatch(parse(text = text_at(id), keep.source = FALSE)[[1L]],
+                        error = function(e) as.name("..astr_unparsed.."))
+      assign(key, list(value), cache)
     }
-    context <- unique(context)
-    matching <- Filter(function(rule) identical(rule$name, item$name) &&
-                         (is.null(item$package) || identical(rule$package, item$package)), rules)
-    reason <- if (!length(matching)) "unsupported_call" else if (
-      is.null(item$package) && item$name %in% shadows) "shadowed_function" else NULL
-    if (!is.null(reason)) {
-      diagnostics[[length(diagnostics) + 1L]] <- diagnostic(
-        reason, relative, "Call is not interpreted as a known file operation.", location, expression)
-      next
-    }
-    rule <- matching[[1L]]
-    arg <- if (piped) list(expr = NULL, reason = "pipe_unsupported") else {
-      call <- parse(text = expression, keep.source = FALSE)[[1L]]
-      path_argument(call, rule)
-    }
-    path <- literal_path(arg$expr, root, context, changed_wd, rule$template, arg$reason)
-    record <- list(id = paste(relative, location$line, location$column, id, sep = ":"),
-                   script = relative, call = expression, rule = paste(rule$package, rule$name, sep = "::"),
-                   operation = rule$operation, resource = rule$resource, location = location,
-                   context = as.list(context), evidence = "static", execution = "not_observed",
-                   binding = if (is.null(item$package)) "assumed_standard" else "namespace_qualified",
-                   path = path)
-    io[[length(io) + 1L]] <- record
-    if (!is.null(path$reason)) diagnostics[[length(diagnostics) + 1L]] <- diagnostic(
-      path$reason, relative, "File path could not be fully anchored under the supported rules.", location, expression)
+    get(key, cache, inherits = FALSE)[[1L]]
   }
-  list(script = script, io = io, diagnostics = diagnostics)
+  has_control <- function(id) {
+    pending <- id
+    while (length(pending)) {
+      current <- pending[[1L]]
+      pending <- pending[-1L]
+      rows <- child_rows(current)
+      if (any(data$token[rows] %in% c("BREAK", "NEXT"))) return(TRUE)
+      pending <- c(pending, data$id[rows])
+    }
+    FALSE
+  }
+  tree <- list(script = relative, data = data, children = child_rows, text = text_at,
+               ast = ast_at, calls = calls, has_control = has_control,
+               location = function(id) locations(row_for(id)))
+  analyzed <- analyze_flow(tree, ast, rules, root, limit)
+  list(script = script, io = analyzed$io, diagnostics = analyzed$diagnostics)
 }
