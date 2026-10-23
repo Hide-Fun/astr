@@ -1,0 +1,47 @@
+astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
+  tryCatch({
+    if (!length(args) || identical(args, "--help")) {
+      cat("Usage: astr scan ROOT [--output FILE] [--include PATH] [--exclude PATH] [--strict]\n",
+          "Paths for --include and --exclude are relative to ROOT; both options may repeat.\n",
+          "Without --output, JSON is written to stdout. Target code is never executed.\n",
+          "Exit: 0 report produced, 1 diagnostics with --strict, 2 tool/configuration error.\n", sep = "")
+      return(0L)
+    }
+    if (length(args) < 2L || args[[1L]] != "scan") stop("Expected: scan ROOT. Use --help.", call. = FALSE)
+    root <- args[[2L]]
+    include <- exclude <- character()
+    output <- ""
+    strict <- FALSE
+    i <- 3L
+    while (i <= length(args)) {
+      option <- args[[i]]
+      if (option == "--strict") {
+        strict <- TRUE
+        i <- i + 1L
+        next
+      }
+      if (!option %in% c("--include", "--exclude", "--output") || i == length(args)) {
+        stop("Unknown option or missing value: ", option, call. = FALSE)
+      }
+      value <- args[[i + 1L]]
+      if (option == "--include") include <- c(include, value)
+      if (option == "--exclude") exclude <- c(exclude, value)
+      if (option == "--output") output <- value
+      i <- i + 2L
+    }
+    if (nzchar(output)) {
+      root_abs <- normalizePath(root, winslash = "/", mustWork = TRUE)
+      if (!dir.exists(dirname(output)) && !dir.create(dirname(output), recursive = TRUE)) {
+        stop("Could not create the output directory.", call. = FALSE)
+      }
+      output_abs <- file.path(normalizePath(dirname(output), winslash = "/", mustWork = TRUE), basename(output))
+      if (is_within(output_abs, root_abs)) exclude <- c(exclude, substring(output_abs, nchar(root_abs) + 2L))
+    }
+    result <- audit_project(root, include, exclude)
+    write_audit(result, output)
+    if (strict && length(result$diagnostics)) 1L else 0L
+  }, error = function(error) {
+    cat("astr: ", conditionMessage(error), "\n", sep = "", file = stderr())
+    2L
+  })
+}

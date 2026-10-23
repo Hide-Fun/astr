@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "astr static audit 0.1.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "tool", "mode", "status", "root", "configuration", "files", "scripts", "exclusions", "io", "diagnostics", "coverage", "summary"],
+  "properties": {
+    "schema_version": {"const": "0.1.0"},
+    "tool": {
+      "type": "object", "additionalProperties": false,
+      "required": ["name", "version", "rule_version", "r_version"],
+      "properties": {"name": {"const": "astr"}, "version": {"type": "string"}, "rule_version": {"type": "string"}, "r_version": {"type": "string"}}
+    },
+    "mode": {"const": "static"},
+    "status": {"const": "completed"},
+    "root": {"type": "string"},
+    "configuration": {
+      "type": "object", "additionalProperties": false,
+      "required": ["include", "exclude", "working_directory", "encoding"],
+      "properties": {
+        "include": {"$ref": "#/$defs/strings"}, "exclude": {"$ref": "#/$defs/strings"},
+        "working_directory": {"type": "string"}, "encoding": {"const": "UTF-8"}
+      }
+    },
+    "files": {
+      "type": "array", "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["path", "type", "size", "modified", "link_target"],
+        "properties": {
+          "path": {"type": "string"}, "type": {"enum": ["file", "symlink"]},
+          "size": {"type": ["number", "null"]}, "modified": {"type": ["number", "null"]},
+          "link_target": {"$ref": "#/$defs/nullable_string"}
+        }
+      }
+    },
+    "scripts": {
+      "type": "array", "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["path", "status", "md5"],
+        "properties": {
+          "path": {"type": "string"}, "status": {"enum": ["parsed", "parse_error", "read_error", "not_followed"]},
+          "md5": {"$ref": "#/$defs/nullable_string"}
+        }
+      }
+    },
+    "exclusions": {
+      "type": "array", "items": {
+        "type": "object", "additionalProperties": false, "required": ["path", "rule"],
+        "properties": {"path": {"type": "string"}, "rule": {"type": "string"}}
+      }
+    },
+    "io": {
+      "type": "array", "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "script", "call", "rule", "operation", "resource", "location", "context", "evidence", "execution", "binding", "path"],
+        "properties": {
+          "id": {"type": "string"}, "script": {"type": "string"}, "call": {"type": "string"}, "rule": {"type": "string"},
+          "operation": {"enum": ["read", "write"]}, "resource": {"enum": ["data", "code", "plot"]},
+          "location": {"$ref": "#/$defs/location"}, "context": {"$ref": "#/$defs/strings"},
+          "evidence": {"const": "static"}, "execution": {"const": "not_observed"},
+          "binding": {"enum": ["namespace_qualified", "assumed_standard"]},
+          "path": {
+            "type": "object", "additionalProperties": false,
+            "required": ["expression", "literal", "resolution", "anchored_path", "base_directory", "reason"],
+            "properties": {
+              "expression": {"$ref": "#/$defs/nullable_string"}, "literal": {"$ref": "#/$defs/nullable_string"},
+              "resolution": {"enum": ["literal", "unresolved", "template"]},
+              "anchored_path": {"$ref": "#/$defs/nullable_string"}, "base_directory": {"$ref": "#/$defs/nullable_string"},
+              "reason": {"$ref": "#/$defs/nullable_string"}
+            }
+          }
+        }
+      }
+    },
+    "diagnostics": {
+      "type": "array", "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["code", "script", "message", "location", "expression"],
+        "properties": {
+          "code": {"type": "string"}, "script": {"type": "string"}, "message": {"type": "string"},
+          "location": {"anyOf": [{"$ref": "#/$defs/location"}, {"type": "null"}]},
+          "expression": {"$ref": "#/$defs/nullable_string"}
+        }
+      }
+    },
+    "coverage": {
+      "type": "object", "additionalProperties": false,
+      "required": ["scope", "target_code_executed", "runtime", "dependency_graph", "limitations"],
+      "properties": {
+        "scope": {"const": "literal_file_calls"}, "target_code_executed": {"const": false},
+        "runtime": {"const": "not_requested"}, "dependency_graph": {"const": "not_computed"},
+        "limitations": {"$ref": "#/$defs/strings"}
+      }
+    },
+    "summary": {
+      "type": "object", "additionalProperties": false,
+      "required": ["scripts", "scripts_unparsed", "io_candidates", "diagnostics"],
+      "properties": {
+        "scripts": {"type": "integer", "minimum": 0}, "scripts_unparsed": {"type": "integer", "minimum": 0},
+        "io_candidates": {"type": "integer", "minimum": 0}, "diagnostics": {"type": "integer", "minimum": 0}
+      }
+    }
+  },
+  "$defs": {
+    "strings": {"type": "array", "items": {"type": "string"}},
+    "nullable_string": {"type": ["string", "null"]},
+    "location": {
+      "type": "object", "additionalProperties": false,
+      "required": ["line", "column", "end_line", "end_column"],
+      "properties": {
+        "line": {"type": "integer", "minimum": 1}, "column": {"type": "integer", "minimum": 1},
+        "end_line": {"type": "integer", "minimum": 1}, "end_column": {"type": "integer", "minimum": 1}
+      }
+    }
+  }
+}
