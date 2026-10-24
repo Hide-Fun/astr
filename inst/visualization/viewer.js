@@ -5,6 +5,8 @@
   const dialog = document.getElementById("detail");
   const detailBody = document.getElementById("detail-body");
   const byId = new Map(data.runs.map(run => [run.id, run]));
+  const operationById = new Map(data.operations.map(op => [op.id, op]));
+  const networkById = new Map(data.network.nodes.map(node => [node.id, node]));
   const labels = {
     succeeded: "成功", failed: "失敗", timed_out: "時間切れ", children_terminated: "子処理を停止",
     launch_failed: "起動失敗", observer_failed: "観測失敗", source_changed: "コード変更で停止",
@@ -16,7 +18,7 @@
     : ["unavailable", "not_run", "pending", "running"].includes(status) ? "waiting" : "failure";
   const seconds = value => value == null ? "計測なし" : `${Number(value).toFixed(2)} 秒`;
   const text = value => value == null ? "—" : String(value);
-  const state = { tab: "dependencies", scope: "all", search: "", tablePage: 0, durationPage: 0 };
+  const state = { tab: "dependencies", scope: "all", search: "", tablePage: 0, durationPage: 0, external: false, code: false };
   let observers = [], graphSerial = 0, previousFocus = null;
   document.title = data.title;
 
@@ -71,24 +73,16 @@
   function currentView() {
     const runs = data.runs.filter(run => inScope(run.script));
     const ids = new Set(runs.map(run => run.id));
+    const edges = data.network.edges.filter(edge => ids.has(edge.runId));
+    const networkIds = new Set([...runs.map(run => `run:${run.id}`), ...edges.map(edge => edge.fileId)]);
     return {
       runs,
       dependencies: data.dependencies.filter(edge => ids.has(edge.from) && ids.has(edge.to)),
       operations: data.operations.filter(op => ids.has(op.runId)),
       overwrites: data.overwrites.filter(op => ids.has(op.runId)),
+      network: { nodes: data.network.nodes.filter(node => networkIds.has(node.id)), edges,
+        layouts: Object.fromEntries(Object.entries(data.network.layouts).map(([key, points]) => [key, points.filter(point => networkIds.has(point.id))])) },
     };
-  }
-  function mergeEdges(rows) {
-    const pairs = new Map();
-    for (const row of rows) {
-      const id = JSON.stringify([row.from, row.to]);
-      if (!pairs.has(id)) pairs.set(id, { from: row.from, to: row.to, rows: [], files: new Map(), uncertain: false });
-      const pair = pairs.get(id);
-      pair.rows.push(row);
-      pair.files.set(row.fileId, row.path);
-      pair.uncertain ||= row.uncertain;
-    }
-    return [...pairs.values()];
   }
   function exportView() {
     const view = currentView();
@@ -112,9 +106,10 @@
     const ul = el("ul");
     for (const line of [
       "実行結果の成否はruntime.runsの記録です。未実行、除外、時間切れを成功や通常の失敗に置き換えません。",
-      "依存図は、作業コピー内のデータ読込みが正常に戻った操作と、その時点の版候補を結んでいます。同一スクリプト内の読み書きは図に含めません。",
-      "線のない処理も独立とは限りません。未観測の入出力や書換えがあるため、版との対応は依存候補です。書込みが失敗・未完了・重複する候補は破線で示します。",
-      "図は書込み元ごとの接続です。同じ読込み先が複数の書込み元を持つ場合は再掲します。外部ファイル、未解決パス、図デバイスの開始は各スクリプトの詳細で確認できます。",
+      "ネットワーク図はスクリプトとファイルを一度ずつ配置します。読込みはファイルからスクリプトへ、書込みはスクリプトからファイルへの矢印です。同じ処理による読み書きも表示します。",
+      "線は保存されたR APIの観測です。失敗・未完了、パス未確定、図デバイスの開始は破線です。線のない処理にも未観測の入出力があり得ます。",
+      "同じファイルの複数の版は一つのノードにまとめます。書込みと読込みの線だけでは、どの版を読んだかは決まりません。ファイルの詳細で、記録された版に基づく依存候補を確認できます。",
+      "初期表示は作業コピー内のデータ・図ファイルです。外部ファイルと読込み先のRコードは切替で表示できます。パス未確定の操作は別々のノードに残します。",
       "ファイル数は計上対象APIが正常に戻った、作業コピー内の異なるパス数です。上書きは操作回数です。図デバイスの開始は完成した図ファイルの書込みには数えません。",
       "比較元はscriptの相対パスで照合します。共通の対象だけを比較し、コードMD5と記録された作業ディレクトリ・引数・時間上限の差を表示します。入力データや全実行環境の一致は保証しません。",
       "このHTMLの生成は対象コードを実行しません。表示したパスやログを読みに行かず、読み込んだJSONだけを使います。",
@@ -132,7 +127,7 @@
   tabs.setAttribute("role", "tablist");
   tabs.setAttribute("aria-label", "表示する内容");
   const tabButtons = new Map();
-  for (const [id, label] of [["dependencies", "依存関係"], ["execution", "実行結果"]]) {
+  for (const [id, label] of [["dependencies", "入出力ネットワーク"], ["execution", "実行結果"]]) {
     const node = button(label, () => {
       state.tab = id;
       render();
@@ -218,69 +213,184 @@
     bars.append(legend); grid.append(stat, bars); node.append(grid);
     return node;
   }
-  function nodeButton(run) {
-    const node = button("", () => runDetail(run), "node");
-    node.setAttribute("aria-label", `${run.script}、${labels[run.status]}、${seconds(run.seconds)}。入出力を見る`);
-    const meta = el("span", "node-meta"); meta.append(statusBadge(run.status), el("span", "", seconds(run.seconds)));
-    node.append(el("span", "node-name", run.script), meta);
-    return node;
-  }
-  function flowGroup(from, edges) {
-    const group = el("div", "flow-group"), writer = el("div", "writer"), readers = el("div", "readers");
-    const source = nodeButton(byId.get(from));
-    writer.append(el("div", "writer-label", "書き出したスクリプト"), source);
-    const targets = [];
-    for (const edge of edges) {
-      const row = el("div", "reader"), target = nodeButton(byId.get(edge.to));
-      const mark = button(`${edge.files.size} ファイル →${edge.uncertain ? " 不確か" : ""}`, () => edgeDetail(edge), `edge-button${edge.uncertain ? " uncertain" : ""}`);
-      mark.title = [...edge.files.values()].join("\n");
-      mark.setAttribute("aria-label", `${byId.get(from).script} から ${byId.get(edge.to).script}、${edge.files.size}ファイルの根拠`);
-      row.append(mark, target); readers.append(row); targets.push({ target, uncertain: edge.uncertain });
+  function networkDetail(node, view) {
+    if (node.kind === "script") { runDetail(byId.get(node.runId)); return; }
+    const body = el("div"), ids = new Set(view.runs.map(run => run.id));
+    const edges = data.network.edges.filter(edge => edge.fileId === node.id && ids.has(edge.runId));
+    const operations = [...new Set(edges.flatMap(edge => edge.operationIds))].map(id => operationById.get(id));
+    body.append(el("p", "detail-path", node.path || "パス未解決"));
+    if (!node.resolved) body.append(el("p", "caption", "ファイルの同一性が未確定のため、この操作を独立したノードで示しています。"));
+    const list = el("div", "file-runs");
+    for (const runId of new Set(edges.map(edge => edge.runId))) {
+      const run = byId.get(runId);
+      const item = button(run.script, () => runDetail(run), "row-link");
+      item.append(statusBadge(run.status)); list.append(item);
     }
-    const ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg");
-    svg.setAttribute("aria-hidden", "true");
-    const serial = graphSerial++;
-    const draw = () => {
-      if (!group.isConnected) return;
-      svg.replaceChildren();
-      const bounds = group.getBoundingClientRect(), start = source.getBoundingClientRect();
-      const compact = window.matchMedia("(max-width: 900px)").matches;
-      const sx = compact ? start.left - bounds.left + 17 : start.right - bounds.left;
-      const sy = compact ? start.bottom - bounds.top : start.top - bounds.top + start.height / 2;
-      targets.forEach(({ target, uncertain }, index) => {
-        const end = target.getBoundingClientRect(), tx = end.left - bounds.left - 4, ty = end.top - bounds.top + end.height / 2;
-        const marker = document.createElementNS(ns, "marker"), arrow = document.createElementNS(ns, "path");
-        marker.id = `arrow-${serial}-${index}`;
-        for (const [key, value] of Object.entries({ markerWidth: 7, markerHeight: 7, refX: 6, refY: 3.5, orient: "auto" })) marker.setAttribute(key, value);
-        arrow.setAttribute("d", "M0,0 L7,3.5 L0,7"); arrow.setAttribute("fill", uncertain ? "#aa8954" : "#75998b"); marker.append(arrow); svg.append(marker);
-        const line = document.createElementNS(ns, "path"), mid = (sx + tx) / 2;
-        line.setAttribute("d", compact ? `M${sx},${sy} V${ty} H${tx}` : `M${sx},${sy} C${mid},${sy} ${mid},${ty} ${tx},${ty}`);
-        line.setAttribute("fill", "none"); line.setAttribute("stroke", uncertain ? "#aa8954" : "#75998b"); line.setAttribute("stroke-width", "1.5");
-        if (uncertain) line.setAttribute("stroke-dasharray", "5 4");
-        line.setAttribute("marker-end", `url(#${marker.id})`); svg.append(line);
-      });
-    };
-    group.append(svg, writer, readers);
-    const observer = new ResizeObserver(draw); observer.observe(group); observers.push(observer);
-    requestAnimationFrame(draw);
-    return group;
+    body.append(el("h3", "", "このファイルにアクセスした処理"), list,
+      fileRecords("読込みの記録", operations.filter(op => op.action === "read")),
+      fileRecords("書込み・図デバイスの記録", operations.filter(op => op.action === "write")));
+    const candidates = view.dependencies.filter(edge => node.scope === "workspace" && edge.path === node.path);
+    if (candidates.length) {
+      const block = el("div", "io-header"); block.append(el("h3", "", "記録された版に基づく依存候補"));
+      for (const row of candidates) {
+        const item = el("div", "evidence");
+        item.append(el("code", "", `${byId.get(row.from).script} → ${byId.get(row.to).script}`),
+          el("span", "", `${row.versionId} · ${row.versionStatus}`),
+          el("span", "", `書込み ${row.writeOperation} → 読込み ${row.readOperation}`));
+        block.append(item);
+      }
+      body.append(block);
+    }
+    openDetail(node.path || "パス未解決", body);
+  }
+  function accessDetail(edge) {
+    const body = el("div"), file = networkById.get(edge.fileId), run = byId.get(edge.runId);
+    body.append(el("p", "path-route", edge.kind === "read" ? `${file.path || "パス未解決"} → ${run.script}` : `${run.script} → ${file.path || "パス未解決"}`));
+    if (edge.kind === "device") body.append(el("p", "caption", "図デバイスを開いた記録です。図ファイルの完成を確認した書込みではありません。"));
+    body.append(fileRecords("この接続の観測", edge.operationIds.map(id => operationById.get(id))));
+    openDetail(edge.kind === "read" ? "読込み" : edge.kind === "device" ? "図デバイスの開始" : "書込み", body);
   }
   function dependencyPanel(view) {
-    const container = el("div"), graph = section("観測されたデータの受け渡し", view.dependencies);
-    const edges = mergeEdges(view.dependencies), connected = new Set(edges.flatMap(edge => [edge.from, edge.to]));
+    const graph = section("スクリプトとファイルの入出力"), ids = new Set(view.runs.map(run => run.id));
+    const edges = data.network.edges.filter(edge => ids.has(edge.runId) && (state.code || edge.resource !== "code") &&
+      (state.external || networkById.get(edge.fileId).scope !== "external"));
+    const fileIds = new Set(edges.map(edge => edge.fileId));
+    const nodes = data.network.nodes.filter(node => node.kind === "script" ? ids.has(node.runId) : fileIds.has(node.id));
+    const unresolved = nodes.filter(node => node.kind === "file" && !node.resolved).length;
     const meta = el("div", "graph-meta");
-    meta.append(el("span", "", `${edges.length} 接続`), el("span", "", `${new Set(view.dependencies.map(edge => edge.fileId)).size} ファイル`), el("span", "", "書込み → 読込み"));
-    graph.append(meta);
-    for (const from of new Set(edges.map(edge => edge.from))) graph.append(flowGroup(from, edges.filter(edge => edge.from === from)));
-    if (!edges.length) graph.append(el("p", "empty", "この範囲内では、別スクリプト間のデータ受け渡しを観測していません。"));
-    graph.append(el("p", "caption", "線は、観測されたR APIの順序とファイルの版に基づく依存候補です。表示範囲内の接続だけを示します。未観測の入出力があるため、線のない処理も独立とは限りません。"));
-    const isolated = view.runs.filter(run => !connected.has(run.id));
-    const unlinked = section("この図で接続が観測されなかったスクリプト", isolated), list = el("div", "unlinked");
-    for (const run of isolated) { const item = button("", () => runDetail(run)); item.append(el("code", "", run.script), statusBadge(run.status)); list.append(item); }
-    unlinked.append(list);
-    if (!isolated.length) unlinked.append(el("p", "empty", view.runs.length ? "表示範囲の全スクリプトに接続があります。" : "実行記録がありません。"));
-    container.append(graph, unlinked);
-    return container;
+    meta.append(el("span", "", `${view.runs.length} スクリプト`), el("span", "", `${fileIds.size - unresolved} ファイル`),
+      el("span", "", `${edges.length} 接続`), el("span", "", `成功 ${view.runs.filter(run => run.status === "succeeded").length} / ${view.runs.length}`));
+    if (unresolved) meta.append(el("span", "", `${unresolved} パス未確定`));
+    const controls = el("div", "network-controls"), filters = el("div", "network-filters");
+    for (const [key, label] of [["external", "外部ファイル"], ["code", "読込み先のRコード"]]) {
+      const control = el("label"), input = el("input"); input.type = "checkbox"; input.checked = state[key];
+      input.addEventListener("change", () => { state[key] = input.checked; render(); });
+      control.append(input, document.createTextNode(label)); filters.append(control);
+    }
+    const zoomControls = el("div", "zoom-controls"), search = el("input"), searchCount = el("span", "caption");
+    search.type = "search"; search.placeholder = "ファイル・スクリプトを検索";
+    search.setAttribute("aria-label", "ネットワーク内を検索");
+    controls.append(filters, zoomControls);
+    graph.append(meta, controls);
+    if (!nodes.length) { graph.append(el("p", "empty", "この範囲には実行記録がありません。")); return graph; }
+    const ns = "http://www.w3.org/2000/svg";
+    const svgElement = (tag, attributes = {}, value = null) => {
+      const element = document.createElementNS(ns, tag);
+      for (const [key, item] of Object.entries(attributes)) element.setAttribute(key, String(item));
+      if (value != null) element.textContent = value;
+      return element;
+    };
+    const canvas = svgElement("svg", { class: "network-canvas", role: "group", tabindex: 0, "aria-label": "入出力ネットワーク図" });
+    const serial = graphSerial++, defs = svgElement("defs"), edgeLayer = svgElement("g"), nodeLayer = svgElement("g");
+    canvas.append(defs, edgeLayer, nodeLayer);
+    const colors = { read: "#6288a7", write: "#398369", device: "#b18b50" };
+    for (const [kind, color] of Object.entries(colors)) {
+      const marker = svgElement("marker", { id: `network-arrow-${serial}-${kind}`, markerWidth: 8, markerHeight: 8, refX: 7, refY: 4, orient: "auto", markerUnits: "userSpaceOnUse" });
+      marker.append(svgElement("path", { d: "M0,0 L8,4 L0,8 Z", fill: color })); defs.append(marker);
+    }
+    const layoutKey = `${state.external ? "all" : "workspace"}-${state.code ? "all" : "data"}`;
+    const positions = new Map(data.network.layouts[layoutKey].map(point => [point.id, point]));
+    const nodeElements = new Map(), edgeElements = new Map(), neighbors = new Map(nodes.map(node => [node.id, new Set([node.id])]));
+    const label = value => value.length > 26 ? `${value.slice(0, 13)}…${value.slice(-12)}` : value;
+    const bounds = selected => {
+      const points = selected.map(node => positions.get(node.id));
+      const left = Math.min(...points.map(point => point.x)) - 125, top = Math.min(...points.map(point => point.y)) - 46;
+      return { x: left, y: top, width: Math.max(...points.map(point => point.x)) + 125 - left, height: Math.max(...points.map(point => point.y)) + 46 - top };
+    };
+    let camera = bounds(nodes), dragging = null, query = "", matches = nodes, autoFit = true;
+    const paintCamera = () => canvas.setAttribute("viewBox", `${camera.x} ${camera.y} ${camera.width} ${camera.height}`);
+    const fit = (selected = nodes) => {
+      if (!selected.length || !canvas.clientWidth || !canvas.clientHeight) return;
+      const b = bounds(selected), scale = Math.max(b.width / canvas.clientWidth, b.height / canvas.clientHeight, 0.8);
+      camera = { x: b.x + b.width / 2 - canvas.clientWidth * scale / 2, y: b.y + b.height / 2 - canvas.clientHeight * scale / 2,
+        width: canvas.clientWidth * scale, height: canvas.clientHeight * scale };
+      paintCamera();
+    };
+    const zoom = (factor, x = 0.5, y = 0.5) => {
+      const width = Math.max(160, Math.min(100000, camera.width / factor)), ratio = width / camera.width;
+      camera = { x: camera.x + camera.width * x * (1 - ratio), y: camera.y + camera.height * y * (1 - ratio), width, height: camera.height * ratio };
+      autoFit = false; paintCamera();
+    };
+    const highlight = focused => {
+      const selected = focused ? neighbors.get(focused) : query ? new Set(matches.map(node => node.id)) : null;
+      for (const [id, element] of nodeElements) element.classList.toggle("dim", selected != null && !selected.has(id));
+      for (const edge of edges) edgeElements.get(edge.id).classList.toggle("dim", selected != null &&
+        (focused ? edge.from !== focused && edge.to !== focused : !selected.has(edge.from) && !selected.has(edge.to)));
+    };
+    const pairs = new Set(edges.map(edge => JSON.stringify([edge.from, edge.to])));
+    for (const edge of edges) {
+      neighbors.get(edge.from).add(edge.to); neighbors.get(edge.to).add(edge.from);
+      const from = positions.get(edge.from), to = positions.get(edge.to), dx = to.x - from.x, dy = to.y - from.y;
+      const endpoint = (node, direction) => {
+        const fraction = Math.min(110 / Math.max(Math.abs(dx), 0.001), 32 / Math.max(Math.abs(dy), 0.001));
+        return { x: node.x + direction * dx * fraction, y: node.y + direction * dy * fraction };
+      };
+      const start = endpoint(from, 1), end = endpoint(to, -1), length = Math.hypot(dx, dy) || 1;
+      const curve = pairs.has(JSON.stringify([edge.to, edge.from])) ? 26 : 8;
+      const route = `M${start.x},${start.y} Q${(start.x + end.x) / 2 - dy / length * curve},${(start.y + end.y) / 2 + dx / length * curve} ${end.x},${end.y}`;
+      const name = edge.kind === "read" ? "読込み" : edge.kind === "device" ? "図デバイス開始" : "書込み";
+      const group = svgElement("g", { class: `network-edge ${edge.kind}${edge.uncertain ? " uncertain" : ""}`, role: "button", tabindex: 0,
+        "aria-label": `${name}: ${networkById.get(edge.from).path || "パス未解決"} → ${networkById.get(edge.to).path || "パス未解決"}、${edge.operationIds.length}操作` });
+      group.append(svgElement("title", {}, `${name} · ${edge.operationIds.length}操作${edge.uncertain ? " · 失敗・未完了・未確定を含む" : ""}`),
+        svgElement("path", { d: route, class: "edge-hit" }),
+        svgElement("path", { d: route, class: "edge-line", stroke: colors[edge.kind], "marker-end": `url(#network-arrow-${serial}-${edge.kind})` }));
+      group.addEventListener("click", () => accessDetail(edge));
+      group.addEventListener("keydown", event => { if (["Enter", " "].includes(event.key)) { event.preventDefault(); accessDetail(edge); } });
+      edgeElements.set(edge.id, group); edgeLayer.append(group);
+    }
+    for (const node of nodes) {
+      const point = positions.get(node.id), run = byId.get(node.runId), parts = (node.path || "パス未解決").split("/");
+      const name = parts.pop(), directory = parts.join("/") || ".";
+      const group = svgElement("g", { class: `network-node ${node.kind}${run ? ` ${statusGroup(run.status)}` : ""}${node.resolved ? "" : " unresolved"}`,
+        transform: `translate(${point.x},${point.y})`, role: "button", tabindex: 0, "data-node": node.id,
+        "aria-label": `${node.kind === "script" ? "スクリプト" : "ファイル"}: ${node.path || "パス未解決"}${run ? `、${labels[run.status]}` : ""}。詳細を見る` });
+      group.append(svgElement("title", {}, node.path || "パス未解決"), svgElement("rect", { x: -110, y: -32, width: 220, height: 64, rx: node.kind === "script" ? 8 : 22 }),
+        svgElement("text", { x: -94, y: -9, class: "network-kind" }, node.kind === "script" ? `R · ${labels[run.status]}` : node.resolved ? (node.scope === "external" ? "FILE · 外部" : "FILE") : "FILE · パス未確定"),
+        svgElement("text", { x: -94, y: 9, class: "network-name" }, label(name)),
+        svgElement("text", { x: -94, y: 24, class: "network-directory" }, label(directory)));
+      group.addEventListener("click", () => networkDetail(node, view));
+      group.addEventListener("keydown", event => { if (["Enter", " "].includes(event.key)) { event.preventDefault(); networkDetail(node, view); } });
+      group.addEventListener("pointerenter", () => highlight(node.id)); group.addEventListener("pointerleave", () => highlight(null));
+      group.addEventListener("focus", () => highlight(node.id)); group.addEventListener("blur", () => highlight(null));
+      nodeElements.set(node.id, group); nodeLayer.append(group);
+    }
+    zoomControls.append(button("−", () => zoom(0.8)), button("＋", () => zoom(1.25)), button("全体表示", () => { autoFit = true; fit(); }));
+    zoomControls.children[0].setAttribute("aria-label", "ネットワークを縮小"); zoomControls.children[1].setAttribute("aria-label", "ネットワークを拡大");
+    const searchRow = el("div", "network-search"); searchRow.append(search, searchCount); graph.append(searchRow, canvas);
+    search.addEventListener("input", () => {
+      query = search.value.trim().toLocaleLowerCase(); matches = nodes.filter(node => (node.path || "パス未解決").toLocaleLowerCase().includes(query));
+      searchCount.textContent = query ? `${matches.length}件 · Enterで移動` : ""; highlight(null);
+    });
+    search.addEventListener("keydown", event => { if (event.key === "Enter" && matches.length) { autoFit = false; fit(matches); } });
+    canvas.addEventListener("pointerdown", event => {
+      if (event.button !== 0 || event.target.closest("[role=button]")) return;
+      dragging = { x: event.clientX, y: event.clientY, camera: { ...camera } }; canvas.setPointerCapture(event.pointerId); canvas.classList.add("panning");
+    });
+    canvas.addEventListener("pointermove", event => {
+      if (!dragging) return; autoFit = false;
+      camera.x = dragging.camera.x - (event.clientX - dragging.x) * camera.width / canvas.clientWidth;
+      camera.y = dragging.camera.y - (event.clientY - dragging.y) * camera.height / canvas.clientHeight; paintCamera();
+    });
+    const stopDrag = () => { dragging = null; canvas.classList.remove("panning"); };
+    canvas.addEventListener("pointerup", stopDrag); canvas.addEventListener("pointercancel", stopDrag);
+    canvas.addEventListener("wheel", event => {
+      if (!event.ctrlKey) return; event.preventDefault(); const rect = canvas.getBoundingClientRect();
+      zoom(Math.exp(-event.deltaY * 0.008), (event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height);
+    }, { passive: false });
+    canvas.addEventListener("keydown", event => {
+      if (event.target !== canvas) return;
+      const shifts = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+      if (shifts[event.key]) { event.preventDefault(); autoFit = false; camera.x += shifts[event.key][0] * camera.width / 8; camera.y += shifts[event.key][1] * camera.height / 8; paintCamera(); }
+      else if (["+", "=", "-", "0"].includes(event.key)) { event.preventDefault(); if (event.key === "0") fit(); else zoom(event.key === "-" ? 0.8 : 1.25); }
+    });
+    const legend = el("div", "network-legend");
+    for (const [kind, name] of [["script", "スクリプト"], ["file", "ファイル"], ["read", "読込み →"], ["write", "書込み →"], ["uncertain", "破線: 失敗・未完了・パス未確定・図デバイス開始"]]) {
+      legend.append(el("span", kind, name));
+    }
+    graph.append(legend, el("p", "caption", "ドラッグで移動、＋/−で拡大縮小。ノードや線を選ぶと詳細を表示します。同じファイルの複数版は一つにまとめています。どの版を読んだかは、ファイルの詳細にある依存候補で確認できます。"));
+    const observer = new ResizeObserver(() => { if (autoFit) fit(); }); observer.observe(canvas); observers.push(observer);
+    requestAnimationFrame(() => fit());
+    return graph;
   }
   function pager(total, page, size, update) {
     const node = el("div", "pager");
@@ -406,22 +516,6 @@
     external.addEventListener("change", update); update(); body.append(label, files, evidenceDetails(run, "実行条件と比較元の記録"));
     openDetail(run.script, body);
   }
-  function edgeDetail(edge) {
-    const body = el("div"), route = el("div", "path-route"), list = el("ul", "file-list");
-    route.append(el("code", "", byId.get(edge.from).script), el("span", "", "↓"), el("code", "", byId.get(edge.to).script));
-    body.append(route, el("p", "caption", "読込み操作に記録された版候補から、書込み操作へたどった接続です。未観測の書換えや別名によるアクセスを除外できる確定的な系譜ではありません。"));
-    for (const [fileId, path] of edge.files) {
-      const item = el("li"), rows = edge.rows.filter(row => row.fileId === fileId);
-      item.append(el("code", "", path));
-      if (rows.some(row => row.uncertain)) item.append(el("p", "caption", "書込みが失敗・未完了・重複する、不確かな版の候補を含みます。"));
-      const detail = el("details"); detail.append(el("summary", "", "観測IDと版"));
-      for (const row of rows) {
-        const evidence = el("div", "evidence"); evidence.append(el("code", "", `書込み: ${row.writeOperation} (${row.writeStatus})`), el("code", "", `読込み: ${row.readOperation}`), el("code", "", `版: ${row.versionId} (${row.versionStatus})`)); detail.append(evidence);
-      }
-      item.append(detail); list.append(item);
-    }
-    body.append(list); openDetail("依存関係の根拠", body);
-  }
   function render() {
     observers.forEach(observer => observer.disconnect()); observers = [];
     const view = currentView();
@@ -431,6 +525,7 @@
     if (data.status === "partial" || data.issues.length) {
       const notice = el("div", "notice", "観測または実行制御が途中までの記録を含みます。 "); notice.append(button("記録の注意を確認", metadata)); notices.append(notice);
     }
+    summaryHost.hidden = state.tab === "dependencies";
     summaryHost.replaceChildren(summary(view.runs));
     panel.replaceChildren(state.tab === "dependencies" ? dependencyPanel(view) : executionPanel(view));
   }

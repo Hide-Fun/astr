@@ -106,6 +106,70 @@ test_that("multiple and uncertain candidate writers are retained", {
   expect_length(astr:::visualization_data(audit)$dependencies, 0L)
 })
 
+test_that("one network shares file nodes and preserves read, write, and device directions", {
+  audit <- visualization_fixture()
+  repeated <- audit$runtime$operations[[1L]]
+  repeated$id <- "write-again"
+  audit$runtime$operations[[8L]] <- repeated
+  data <- astr:::visualization_data(audit)
+  graph <- data$network
+  scripts <- Filter(function(node) node$kind == "script", graph$nodes)
+  files <- Filter(function(node) node$kind == "file", graph$nodes)
+  expect_length(scripts, 4L)
+  expect_length(files, 3L)
+  shared <- Filter(function(node) identical(node$path, "results/shared.rds"), files)
+  expect_length(shared, 1L)
+  accesses <- Filter(function(edge) edge$fileId == shared[[1L]]$id, graph$edges)
+  expect_length(accesses, 4L)
+  write <- Filter(function(edge) edge$runId == "run-a" && edge$kind == "write", accesses)[[1L]]
+  read <- Filter(function(edge) edge$runId == "run-b" && edge$kind == "read", accesses)[[1L]]
+  expect_equal(write$from, "run:run-a")
+  expect_equal(write$to, shared[[1L]]$id)
+  expect_equal(write$operationIds, list("w1", "write-again"))
+  expect_equal(read$from, shared[[1L]]$id)
+  expect_equal(read$to, "run:run-b")
+  device <- Filter(function(edge) edge$kind == "device", graph$edges)[[1L]]
+  expect_true(device$uncertain)
+  expect_equal(device$operationIds, list("plot"))
+  expect_length(graph$layouts[["workspace-data"]], 6L)
+  expect_length(graph$layouts[["all-data"]], 7L)
+  ids <- vapply(graph$nodes, `[[`, "", "id")
+  expect_false(anyDuplicated(ids) > 0L)
+  for (layout in graph$layouts) {
+    expect_true(all(vapply(layout, function(point) point$id %in% ids && is.finite(point$x) && is.finite(point$y), TRUE)))
+    expect_false(anyDuplicated(vapply(layout, `[[`, "", "id")) > 0L)
+  }
+})
+
+test_that("network keeps failed access attempts and does not merge unresolved path strings", {
+  audit <- visualization_fixture()
+  audit$runtime$operations[[2L]]$status <- "failed"
+  unresolved <- audit$runtime$operations[[2L]]
+  unresolved$path$match_path <- unresolved$path$resolved_path <- NULL
+  unresolved$path$value <- "relative.rds"
+  unresolved$path$identity <- "unresolved"
+  unresolved$path$reason <- "working_directory_unknown"
+  unresolved$path$scope <- "unknown"
+  unresolved$id <- "unknown-a"
+  audit$runtime$operations[[8L]] <- unresolved
+  unresolved$id <- "unknown-b"
+  audit$runtime$operations[[9L]] <- unresolved
+  code <- audit$runtime$operations[[1L]]
+  code$id <- "source-read"; code$operation <- "read"; code$resource <- "code"
+  code$path$match_path <- "/recorded/copy/helper.R"
+  audit$runtime$operations[[10L]] <- code
+  graph <- astr:::visualization_data(audit)$network
+  unknown <- Filter(function(node) identical(node$path, "relative.rds"), graph$nodes)
+  expect_length(unknown, 2L)
+  expect_true(all(vapply(unknown, function(node) !node$resolved, TRUE)))
+  failed <- Filter(function(edge) "r1" %in% unlist(edge$operationIds), graph$edges)
+  expect_length(failed, 1L)
+  expect_true(failed[[1L]]$uncertain)
+  code_id <- Filter(function(node) identical(node$path, "helper.R"), graph$nodes)[[1L]]$id
+  expect_false(code_id %in% vapply(graph$layouts[["workspace-data"]], `[[`, "", "id"))
+  expect_true(code_id %in% vapply(graph$layouts[["workspace-all"]], `[[`, "", "id"))
+})
+
 test_that("saved worktree runs are removed from HTML counts, evidence, and comparisons", {
   audit <- visualization_fixture()
   audit$runtime$runs[[1L]]$script <- ".worktrees/branch/pipeline/write.R"
@@ -127,6 +191,8 @@ test_that("saved worktree runs are removed from HTML counts, evidence, and compa
   expect_length(data$dependencies, 0L)
   expect_length(data$overwrites, 0L)
   expect_true(all(vapply(data$operations, function(op) op$runId == "run-b", TRUE)))
+  expect_false(any(vapply(data$network$nodes, function(node) node$kind == "script" && node$runId %in% c("run-a", "run-c"), TRUE)))
+  expect_true(all(vapply(data$network$edges, function(edge) edge$runId == "run-b", TRUE)))
   expect_equal(vapply(data$issues, `[[`, "", "code"), c("retained_issue", "global_issue"))
 
   audit$runtime$runs[[1L]]$script <- "pipeline/write.R"

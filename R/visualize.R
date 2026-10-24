@@ -93,6 +93,8 @@ visualization_data <- function(audit, baseline = NULL, title = NULL) {
     operations[[length(operations) + 1L]] <- list(id = op$id, runId = op$run_id,
       path = path(op$path$match_path %or% op$path$resolved_path %or% op$path$value),
       scope = op$path$scope %or% "unknown", action = op$operation, resource = op$resource,
+      resolved = !is.null(op$path$match_path) && !identical(op$path$identity, "unresolved") &&
+        is.null(op$path$reason) && is.null(op$path_reason),
       counted = counted, status = op$status, effect = op$effect, api = op$rule,
       pathReason = op$path_reason %or% op$path$reason,
       source = path(site$path), line = site$location$line, message = op$message)
@@ -149,11 +151,12 @@ visualization_data <- function(audit, baseline = NULL, title = NULL) {
       run$before[c("workingDirectory", "args", "timeout")], check.attributes = FALSE, tolerance = 0))
     run
   })
-  list(formatVersion = 1L, title = title %or% paste0("astr \u2014 ", basename(audit$root)),
+  list(formatVersion = 2L, title = title %or% paste0("astr \u2014 ", basename(audit$root)),
        project = basename(audit$root), schemaVersion = audit$schema_version, toolVersion = audit$tool$version,
        status = audit$status, coverage = audit$coverage$runtime, limitations = audit$coverage$limitations,
        generatedAt = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"),
        runs = runs, operations = operations, dependencies = edges, overwrites = overwrites,
+       network = visualization_network(runs, operations),
        issues = issues, baseline = !is.null(baseline),
        baselineOnly = as.list(setdiff(names(before), vapply(runs, `[[`, "", "script"))))
 }

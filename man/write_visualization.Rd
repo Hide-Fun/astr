@@ -23,14 +23,20 @@ Runs below \code{.git}, \code{.worktree}, or \code{.worktrees} at any depth,
 and the root \code{.astr} directory, are omitted from display, aggregation, and
 baseline comparisons, including when these runs occur in older saved audits.
 
-The dependency view follows successful, counted data reads within the recorded
-workspace to their candidate versions and write operations in other runs.
-Failed, incomplete, and overlapping write candidates are distinguished from
-returned write APIs. All such relationships remain candidates because native
-and child-process operations may not have been observed. Self dependencies are
-not drawn. External and unresolved operations and graphics-device openings are
-available in each run's details; device opening is not counted as a completed
-file write.
+The network view places each script and resolved file once, with arrows from
+files to scripts for reads and from scripts to files for writes. Repeated
+operations share an edge while retaining every observation ID. Failed and
+incomplete accesses, unresolved paths, and graphics-device openings are dashed;
+opening a device is not counted as a completed file write. Unresolved paths
+remain separate nodes. External files and source-code reads are available
+through display controls. Isolated scripts remain in the same diagram.
+
+The network supports pan, zoom, search, and script, file, and edge details.
+File nodes combine multiple versions; arrows alone do not establish which
+writer supplied a read. File details retain recorded version candidates,
+including failed, incomplete, and overlapping writes. These are candidates
+because native and child-process operations may not have been observed.
+Layouts use the existing igraph dependency and are embedded in the HTML.
 
 Comparisons match scripts by relative path, not run IDs. Aggregate comparisons
 use the common scripts, while unmatched scripts remain explicit. Source MD5 and
