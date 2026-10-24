@@ -172,7 +172,7 @@ test_that("empty reports have stable arrays and repeated inspection is determini
   expect_identical(json$scripts, list())
   expect_identical(json$io, list())
   expect_identical(json$diagnostics, list())
-  expect_identical(json$schema_version, "0.4.1")
+  expect_identical(json$schema_version, "0.4.2")
   expect_identical(audit_project(root), result)
   expect_error(audit_project(root, include = "../outside.R"), "root-relative")
 })

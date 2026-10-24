@@ -11,3 +11,5 @@ project <- function(files = list()) {
 
 codes <- function(result) vapply(result$diagnostics, `[[`, "", "code")
 paths <- function(result) vapply(result$io, function(x) if (is.null(x$path$literal)) NA_character_ else x$path$literal, "")
+runtime_macos <- function() skip_if(Sys.info()[["sysname"]] != "Darwin", "Runtime protection currently requires macOS")
+execute_fixture <- function(root, ...) run_audit(plan_audit(root, ...), tempfile("astr-execution-"))

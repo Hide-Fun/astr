@@ -1,6 +1,6 @@
 Package: astr
 Title: Inspect File Input and Output Candidates in R Scripts
-Version: 0.0.8
+Version: 0.0.9
 Authors@R: person("Hidehito", "Okada", email = "58735730+Hide-Fun@users.noreply.github.com", role = c("aut", "cre"))
 Description: Statically inspects R scripts without executing them. Lists source
     files, tracks bounded path expressions, assignments, branches and finite
@@ -16,5 +16,5 @@ Encoding: UTF-8
 Depends: R (>= 4.1.0)
 Imports: jsonlite, igraph, processx, ps, utils, tools, grDevices
 SystemRequirements: macOS with sandbox-exec for optional runtime observation
-Suggests: testthat (>= 3.0.0)
+Suggests: testthat (>= 3.0.0), readr, readxl, ggplot2, ragg
 Config/testthat/edition: 3

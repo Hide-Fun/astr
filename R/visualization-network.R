@@ -12,7 +12,7 @@ visualization_network <- function(runs, operations) {
       nodes[[length(nodes) + 1L]] <- list(id = file_id, kind = "file", runId = NULL,
         path = op$path, scope = op$scope, resolved = isTRUE(op$resolved))
     }
-    kind <- if (op$counted) op$action else "device"
+    kind <- if (op$counted) op$action else if (op$effect == "stream_open") "stream" else "device"
     edge_key <- paste(op$runId, file_id, kind, op$resource, sep = "\n")
     index <- edge_index[[edge_key]]
     uncertain <- !identical(op$status, "returned") || !isTRUE(op$resolved) || !op$counted

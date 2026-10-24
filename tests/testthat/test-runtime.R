@@ -1,9 +1,7 @@
-runtime_macos <- function() skip_if(Sys.info()[["sysname"]] != "Darwin", "Runtime protection currently requires macOS")
 indexed <- function(items) {
   names(items) <- vapply(items, `[[`, "", "id")
   items
 }
-execute_fixture <- function(root, ...) run_audit(plan_audit(root, ...), tempfile("astr-execution-"))
 
 test_that("protected runs retain overwrites, intermediate versions, failures, and source invocations", {
   runtime_macos()

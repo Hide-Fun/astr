@@ -123,18 +123,18 @@ astr::write_visualization(result, "/path/to/comparison.html", baseline = previou
 
 `--title TEXT`またはAPIの`title`で表題を指定できます。既定は記録されたプロジェクト名です。
 出力先の親ディレクトリを作成し、既存のHTMLを上書きします。入力JSON自身への上書きは拒否します。
-対応する入力形式は0.4.0と0.4.1の**実行観測結果**です。静的解析だけのJSONの表示は未対応です。
+対応する入力形式は0.4.0・0.4.1・0.4.2の**実行観測結果**です。静的解析だけのJSONの表示は未対応です。
 `.git/`・`.worktree/`・`.worktrees/`配下と対象ルートの`.astr/`配下の実行は、過去の結果に含まれていても表示・集計・比較から除外します。
 
 画面では表示範囲をディレクトリで切り替え、次を確認できます。
 
 - **入出力ネットワーク**：スクリプトとファイルをそれぞれ1つのノードにまとめた単一の図。読込みはファイル→スクリプト、書込みはスクリプト→ファイルで示します。移動・拡大縮小・検索ができ、共有ファイルから複数の処理をたどれます。
 - **実行結果**：成功、失敗、時間切れ、未実行、除外を区別した一覧と所要時間。失敗理由はJSONに記録された内容を表示します。
-- **スクリプトの詳細**：読み書きの対象、呼出元、上書き。外部ファイルや未解決の操作、図デバイスの開始も確認できます。
+- **スクリプトの詳細**：読み書きの対象、呼出元、上書き。外部ファイルや未解決の操作、図デバイス・`sink()`の開始も確認できます。
 - **任意の比較**：`script`の相対パスで対応付け、共通する対象だけで成否を比較します。片方にだけある対象、ソースMD5や記録された実行条件の違いも示します。
 
 初期表示は作業コピー内のデータ・図ファイルで、外部ファイルと読込み先のRコードは切替で表示できます。
-失敗・未完了の操作、パス未確定の操作、図デバイスの開始は破線にします。同じ処理が同じファイルを読み書きする場合も両方向を残します。
+失敗・未完了の操作、パス未確定の操作、図デバイス・`sink()`の開始は破線にします。同じ処理が同じファイルを読み書きする場合も両方向を残します。
 同じファイルの複数版は一つのノードにまとめるため、矢印だけではどの版を読んだかは決まりません。
 ファイルを選ぶとアクセスした処理・観測IDと、読込み時に記録された版候補に基づく依存関係を確認できます。
 未観測の操作があるため、正常に戻ったAPI同士でも確定的な系譜ではなく、線がないことも独立の証明にはなりません。
@@ -152,10 +152,18 @@ HTMLは生成時点の保存結果です。自動更新せず、必要なとき�
 
 | 種類 | 対応する関数 |
 | --- | --- |
-| 読み込み | `readRDS()`、`load()`、`readLines()`、`read.table()`、`read.csv()`、`read.csv2()` |
-| 書き込み | `saveRDS()`、`save()`、`writeLines()`、`write.table()`、`write.csv()`、`write.csv2()` |
+| 標準の読み込み | `readRDS()`、`load()`、`readLines()`、`read.table()`、`read.csv()`、`read.csv2()`、`read.delim()`、`read.delim2()` |
+| 標準の書き込み・出力先 | `saveRDS()`、`save()`、`writeLines()`、`write.table()`、`write.csv()`、`write.csv2()`、`sink()` |
+| readrの読み込み | `read_csv()`、`read_csv2()`、`read_tsv()`、`read_delim()`、`read_table()`、`read_fwf()`、`read_log()`、`read_lines()`、`read_lines_raw()`、`read_file()`、`read_file_raw()`、`read_rds()` |
+| readrの書き込み | `write_csv()`、`write_csv2()`、`write_tsv()`、`write_delim()`、`write_excel_csv()`、`write_excel_csv2()`、`write_lines()`、`write_file()`、`write_rds()` |
+| readxlの読み込み | `read_excel()`、`read_xls()`、`read_xlsx()` |
 | コードの参照 | `source()`、`sys.source()` |
-| 図の出力先 | `pdf()`、`postscript()`、`svg()`、`png()`、`jpeg()`、`tiff()`、`bmp()` |
+| 図の出力先 | `pdf()`、`postscript()`、`svg()`、`png()`、`jpeg()`、`tiff()`、`bmp()`、`cairo_pdf()`、`cairo_ps()` |
+| raggの出力先 | `agg_png()`、`agg_jpeg()`、`agg_tiff()`、`agg_ppm()`、`agg_webp()`、`agg_webp_anim()` |
+
+readr・readxl・raggはastrの実行に必須ではありません。静的解析ではこれらを読み込まず、実行観測では対象コードがパッケージを読み込んだ時点で、その版に存在する対応APIへ観測を追加します。
+`library(readr)`後の`read_csv()`と、`readr::read_csv()`の両方を観測できます。
+`ggsave()`の出力は、内部で使われる対応デバイスから記録するため、`path`を含めた実際の出力先を取得します。`ggsave()`自体の静的なパス合成には未対応です。
 
 構文エラーや読み込み失敗は対象一覧に残し、他のファイルの解析を続けます。
 未知の関数呼び出しは、その関数が入出力を行うか判断していないことを診断情報に残します。
@@ -283,14 +291,17 @@ APIの`max_expansions`またはCLIの`--max-expansions`で、状態数、候補�
 表出力の内部で使われる`writeLines()`などは親操作に関連付け、別の書き込みとして二重計上しません。
 
 この段階の観測範囲は、エントリープロセスの評価中に呼ばれる対応APIです。
-図のAPIはデバイスの開始として記録し、完成したファイルの書き込みには数えません。
+図のAPIは`device_open`、文字列パスを渡した`sink()`は`stream_open`として記録し、完成したファイルの書き込みには数えません。
+`sink()`の解除と接続オブジェクトへの出力はファイルの線にしません。出力終了や接続先のファイル名の観測には未対応です。
+[readrの文字列データ・遅延読み込み](https://readr.tidyverse.org/reference/read_delim.html)は、通常のファイル読込みと区別します。`I()`・raw・改行を含む入力内容はパスとして保存せず、APIが戻った後の遅延読込みの完了も保証しません。
+複数ファイルをまとめて渡す引数は未解決として残します。[readxl](https://readxl.tidyverse.org/reference/read_excel.html)では、シート・セル範囲が異なっても同じブックのノードにまとめます。
 省略されたパス、接続オブジェクト、操作中に作業ディレクトリが変わった相対パスは未解決になり得ます。
 起動前・セッション終了時の処理全体、直接のネイティブ入出力、子プロセスの入出力の観測は保証しません。
 したがって、読み込みと版の対応はR APIの履歴に基づく候補であり、OS上のすべての更新を確認した関係ではありません。
 
 ### 結果と終了コード
 
-JSONの形式は`inst/schema/`の`audit.schema.json`、`plan.schema.json`、`event.schema.json`、`runtime.schema.json`で定義しています（`schema_version: "0.4.1"`）。相互参照のため、同じフォルダに置いて使います。
+JSONの形式は`inst/schema/`の`audit.schema.json`、`plan.schema.json`、`event.schema.json`、`runtime.schema.json`で定義しています（`schema_version: "0.4.2"`）。相互参照のため、同じフォルダに置いて使います。
 主な項目は`files`、`scripts`、`io`、`diagnostics`、`graph`、`findings`、`coverage`です。
 空の一覧も配列として出力し、分からない値は理由付きの`null`にします。
 `status: "completed"`はレポートの生成完了を示し、依存関係をすべて解明したことを意味しません。

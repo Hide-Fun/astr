@@ -4,9 +4,9 @@ read_visualization_audit <- function(audit, label) {
     file <- normalizePath(audit, winslash = "/", mustWork = TRUE)
     audit <- jsonlite::fromJSON(file, simplifyVector = FALSE)
   }
-  if (!is.list(audit) || length(audit$schema_version) != 1L || !audit$schema_version %in% c("0.4.0", "0.4.1") ||
+  if (!is.list(audit) || length(audit$schema_version) != 1L || !audit$schema_version %in% c("0.4.0", "0.4.1", "0.4.2") ||
       !identical(audit$mode, "runtime") || !is.list(audit$runtime)) {
-    stop(label, " must be an astr runtime audit with schema version 0.4.0 or 0.4.1.", call. = FALSE)
+    stop(label, " must be an astr runtime audit with schema version 0.4.0, 0.4.1 or 0.4.2.", call. = FALSE)
   }
   if (!is.character(audit$root) || length(audit$root) != 1L || is.na(audit$root)) {
     stop(label, " has no project root.", call. = FALSE)
@@ -86,8 +86,8 @@ visualization_data <- function(audit, baseline = NULL, title = NULL) {
     if (length(op$run_id) != 1L || !op$run_id %in% recorded_run_ids) stop("Missing run reference in operation.", call. = FALSE)
     if (!op$run_id %in% run_ids) next
     counted <- isTRUE(op$counts_as_access)
-    device <- identical(op$effect, "device_open") && is.null(op$internal_to)
-    if (!counted && !device) next
+    opened <- op$effect %in% c("device_open", "stream_open") && is.null(op$internal_to)
+    if (!counted && !opened) next
     if (!op$operation %in% c("read", "write")) next
     site <- if (is.null(op$source$path)) op$source$caller else op$source
     operations[[length(operations) + 1L]] <- list(id = op$id, runId = op$run_id,

@@ -1,10 +1,10 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "astr R API event 0.4.1",
+  "title": "astr R API event 0.4.2",
   "type": "object", "additionalProperties": false,
   "required": ["schema_version", "run_id", "event_id", "sequence", "pid", "time", "type", "data"],
   "properties": {
-    "schema_version": {"const": "0.4.1"}, "run_id": {"type": "string"}, "event_id": {"type": "string"},
+    "schema_version": {"const": "0.4.2"}, "run_id": {"type": "string"}, "event_id": {"type": "string"},
     "sequence": {"type": "integer", "minimum": 1}, "pid": {"type": "integer", "minimum": 1}, "time": {"type": "number"},
     "type": {"enum": ["run_start", "run_end", "target_start", "operation_start", "operation_path", "operation_end", "invocation_start", "invocation_path", "invocation_end", "working_directory_changed", "exit_request", "exit_cancelled"]},
     "data": {
@@ -21,7 +21,7 @@
         "counts_as_access": {"type": "boolean"}, "source": {"$ref": "runtime.schema.json#/$defs/source"},
         "call": {"$ref": "#/$defs/nullable_string"}, "path": {"$ref": "runtime.schema.json#/$defs/path"},
         "status": {"enum": ["succeeded", "returned", "failed"]}, "message": {"$ref": "#/$defs/nullable_string"},
-        "effect": {"enum": ["unknown", "read", "replace", "append", "device_open", "control"]},
+        "effect": {"enum": ["unknown", "read", "replace", "append", "device_open", "stream_open", "control"]},
         "path_reason": {"$ref": "#/$defs/nullable_string"}, "operation_id": {"type": "string"},
         "after": {"anyOf": [{"$ref": "runtime.schema.json#/$defs/state"}, {"type": "null"}]}
       }

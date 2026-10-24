@@ -1,13 +1,18 @@
-runtime_path <- function(value, cwd, workspace) {
+runtime_path <- function(value, cwd, workspace, template = FALSE, literal_input = FALSE) {
   result <- list(value = NULL, cwd = cwd, resolved_path = NULL, match_path = NULL,
                  identity = "unresolved", scope = "unknown", state = NULL,
                  relative = FALSE, reason = "non_character_path")
+  if (literal_input && (inherits(value, "AsIs") || is.raw(value) ||
+      (is.character(value) && any(grepl("[\r\n]", value))))) {
+    result$reason <- "literal_data_not_file"
+    return(result)
+  }
   if (!is.character(value) || is.object(value) || length(value) != 1L || is.na(value)) return(result)
   result$value <- value
   if (!nzchar(value)) { result$reason <- "standard_stream_or_empty_path"; return(result) }
   if (is.null(cwd)) { result$reason <- "working_directory_unavailable"; return(result) }
   expanded <- path.expand(value)
-  resolved <- literal_path(expanded, cwd, character(), FALSE)
+  resolved <- literal_path(expanded, cwd, character(), FALSE, template = template)
   if (is.null(resolved$anchored_path)) { result$reason <- resolved$reason; return(result) }
   result$resolved_path <- resolved$anchored_path
   result$relative <- !grepl("^/|^~|^[A-Za-z]:", value)
@@ -84,6 +89,7 @@ new_runtime_observer <- function(job) {
   state$active <- list()
   state$current_invocation <- NULL
   state$bindings <- list()
+  state$hooks <- list()
   write_line <- base::writeLines
   to_json <- jsonlite::toJSON
   loadNamespace("tools")
@@ -92,7 +98,7 @@ new_runtime_observer <- function(job) {
   primary <- Filter(function(x) paste(x$package, x$name, sep = "::") == x$runtime_target, rules)
   primary[["base::setwd"]] <- list(package = "base", name = "setwd", argument = "dir",
     operation = "working_directory", resource = "environment", runtime_effect = "control")
-  originals <- lapply(primary, function(x) getExportedValue(x$package, x$name))
+  originals <- wrappers <- list()
   observer_error <- function(message) {
     stop(structure(list(message = message, call = NULL), class = c("astr_observer_error", "error", "condition")))
   }
@@ -103,7 +109,7 @@ new_runtime_observer <- function(job) {
     on.exit({ state$busy <- previous }, add = TRUE)
     tryCatch({
       state$sequence <- state$sequence + 1L
-      event <- list(schema_version = "0.4.1", run_id = job$run$id,
+      event <- list(schema_version = "0.4.2", run_id = job$run$id,
         event_id = paste(job$run$id, state$sequence, sep = ":"), sequence = state$sequence,
         pid = Sys.getpid(), time = as.numeric(Sys.time()), type = type, data = data)
       text <- to_json(event, auto_unbox = TRUE, null = "null", na = "null", digits = NA)
@@ -125,7 +131,7 @@ new_runtime_observer <- function(job) {
   invoke <- function(key, call, caller, caller_function, site, calls) {
     rule <- primary[[key]]
     original <- originals[[key]]
-    if (state$busy) {
+    if (state$busy || (rule$runtime_effect == "stream_open" && !rule$argument %in% names(call))) {
       call[[1L]] <- original
       return(eval(call, caller))
     }
@@ -150,7 +156,7 @@ new_runtime_observer <- function(job) {
     record("operation_start", list(id = token$id, invocation_id = parent_invocation,
       target_invocation_id = child_invocation, internal_to = internal,
       rule = key, operation = rule$operation, resource = rule$resource,
-      counts_as_access = is.null(internal) && rule$runtime_effect != "control" && rule$runtime_effect != "device_open",
+      counts_as_access = is.null(internal) && !rule$runtime_effect %in% c("control", "device_open", "stream_open"),
       source = source, call = source_call))
     state$active[[length(state$active) + 1L]] <- token
     if (!is.null(child_invocation)) state$current_invocation <- child_invocation
@@ -163,7 +169,14 @@ new_runtime_observer <- function(job) {
     if (rule$argument %in% names(call)) {
       capture_path <- function(value) {
         value <- value
-        token$path <- runtime_path(value, getwd(), job$workspace)
+        token$path <- runtime_path(value, getwd(), job$workspace,
+          template = isTRUE(rule$template), literal_input = isTRUE(rule$literal_input))
+        # sink(NULL) closes a diversion; connection sinks (including
+        # capture.output's textConnection) do not supply a file path.
+        if (rule$runtime_effect == "stream_open" &&
+            (!is.character(value) || is.object(value) || length(value) != 1L || is.na(value))) {
+          token$effect <- "control"
+        }
         token$path_epoch <- state$cwd_epoch
         record("operation_path", list(id = token$id, path = token$path))
         if (!is.null(child_invocation)) record("invocation_path", list(id = child_invocation, path = token$path))
@@ -216,29 +229,63 @@ new_runtime_observer <- function(job) {
       # Only the worker installs these wrappers. Explicit binding replacement
       # preserves lazy arguments without trace exit hooks changing on.exit().
       locked <- bindingIsLocked(rule$name, location)
+      current <- get(rule$name, location, inherits = FALSE)
+      if (any(vapply(state$bindings, function(x) identical(x$environment, location) &&
+          x$name == rule$name && identical(x$wrapper, wrapper), logical(1)))) next
       state$bindings[[length(state$bindings) + 1L]] <- list(environment = location, name = rule$name,
-        original = get(rule$name, location, inherits = FALSE), wrapper = wrapper, locked = locked)
+        original = if (identical(current, wrapper)) originals[[paste(rule$package, rule$name, sep = "::")]] else current,
+        wrapper = wrapper, locked = locked)
       if (locked) unlockBinding(rule$name, location)
       assign(rule$name, wrapper, location)
       if (locked) lockBinding(rule$name, location)
     }
   }
-  for (key in names(primary)) {
-    rule <- primary[[key]]
-    scope <- new.env(parent = environment(originals[[key]]))
-    scope$.astr_invoke <- invoke
-    scope$.astr_key <- key
-    wrapper <- originals[[key]]
-    environment(wrapper) <- scope
-    body(wrapper) <- quote({
-      .astr_call <- match.call(expand.dots = TRUE)
-      .astr_caller <- parent.frame()
-      .astr_parent <- if (sys.parent() == 0L) NULL else sys.function(sys.parent())
-      .astr_site <- sys.call()
-      .astr_calls <- sys.calls()
-      .astr_invoke(.astr_key, .astr_call, .astr_caller, .astr_parent, .astr_site, .astr_calls)
+  install_package <- function(package) {
+    previous <- state$busy
+    state$busy <- TRUE
+    on.exit({ state$busy <- previous }, add = TRUE)
+    tryCatch({
+      selected <- names(primary)[vapply(primary, function(rule) rule$package == package, logical(1))]
+      for (key in selected) {
+        rule <- primary[[key]]
+        if (!rule$name %in% getNamespaceExports(package)) next
+        original <- getExportedValue(package, rule$name)
+        if (!is.function(original) || !rule$argument %in% names(formals(original))) next
+        if (!identical(original, wrappers[[key]])) {
+          originals[[key]] <<- original
+          scope <- new.env(parent = environment(original))
+          scope$.astr_invoke <- invoke
+          scope$.astr_key <- key
+          wrapper <- original
+          environment(wrapper) <- scope
+          body(wrapper) <- quote({
+            .astr_call <- match.call(expand.dots = TRUE)
+            .astr_caller <- parent.frame()
+            .astr_parent <- if (sys.parent() == 0L) NULL else sys.function(sys.parent())
+            .astr_site <- sys.call()
+            .astr_calls <- sys.calls()
+            .astr_invoke(.astr_key, .astr_call, .astr_caller, .astr_parent, .astr_site, .astr_calls)
+          })
+          wrappers[[key]] <<- wrapper
+        }
+        install(rule, wrappers[[key]])
+      }
+    }, error = function(error) {
+      state$fault <- paste("Could not install observation hooks for", package, ":", conditionMessage(error))
+      observer_error(state$fault)
     })
-    install(rule, wrapper)
+  }
+  for (package in unique(vapply(primary, `[[`, "", "package"))) {
+    if (package %in% loadedNamespaces()) install_package(package)
+    for (event in c("onLoad", "attach")) {
+      callback <- local({
+        target <- package
+        function(...) install_package(target)
+      })
+      name <- packageEvent(package, event)
+      setHook(name, callback, action = "append")
+      state$hooks[[length(state$hooks) + 1L]] <- list(name = name, callback = callback)
+    }
   }
   # Rscript starts the observer file, so its native argv names worker.R.
   # Present the entry script through the public R API without changing user
@@ -274,6 +321,10 @@ new_runtime_observer <- function(job) {
   install(list(package = "base", name = "quit"), quit_session)
   install(list(package = "base", name = "q"), quit_session)
   close_observer <- function() {
+    for (hook in state$hooks) {
+      setHook(hook$name, Filter(function(callback) !identical(callback, hook$callback),
+                              getHook(hook$name)), action = "replace")
+    }
     for (binding in rev(state$bindings)) {
       if (bindingIsLocked(binding$name, binding$environment)) unlockBinding(binding$name, binding$environment)
       assign(binding$name, binding$original, binding$environment)

@@ -5,7 +5,7 @@
 write_visualization(audit, file, baseline = NULL, title = NULL)
 }
 \arguments{
-\item{audit}{A runtime audit list returned by \code{run_audit()}, or the path to a saved runtime audit JSON file. Schema versions 0.4.0 and 0.4.1 are supported.}
+\item{audit}{A runtime audit list returned by \code{run_audit()}, or the path to a saved runtime audit JSON file. Schema versions 0.4.0, 0.4.1 and 0.4.2 are supported.}
 \item{file}{HTML output path. Parent directories are created and an existing output is replaced. An input audit file cannot be the output.}
 \item{baseline}{An optional runtime audit list or JSON path to compare with \code{audit}.}
 \item{title}{An optional nonempty title. The default uses the recorded project directory name.}

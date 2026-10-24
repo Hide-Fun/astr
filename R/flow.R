@@ -57,6 +57,8 @@ analyze_flow <- function(tree, ast, rules, root, limit) {
   emit <- function(id, state, rule, arg, context, piped) {
     if (piped) arg <- list(expr = NULL, reason = "pipe_unsupported")
     value <- if (is.null(arg$reason)) eval_in(arg$expr, state) else unknown_value(arg$reason)
+    if (isTRUE(rule$literal_input) && value$kind == "constant" && is.character(value$value) &&
+        any(grepl("[\r\n]", value$value))) value <- unknown_value("literal_data_not_file")
     key <- as.character(id)
     if (is.null(records[[key]])) {
       location <- tree$location(id)

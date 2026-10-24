@@ -16,7 +16,7 @@ read_runtime_events <- function(file, run_ids) {
         line = i, message = "Event JSON could not be read.")
       next
     }
-    valid <- is.list(event) && identical(event$schema_version, "0.4.1") &&
+    valid <- is.list(event) && identical(event$schema_version, "0.4.2") &&
       is.character(event$run_id) && length(event$run_id) == 1L && event$run_id %in% run_ids &&
       is.numeric(event$sequence) && length(event$sequence) == 1L && is.finite(event$sequence) &&
       event$sequence == (sequences[[event$run_id]] %or% 0L) + 1L &&
@@ -123,7 +123,10 @@ runtime_records <- function(events) {
         next
       }
       operation <- operations[[key]]
-      if (event$type == "operation_path") operation$path <- data$path else {
+      if (event$type == "operation_path") {
+        operation$path <- data$path
+        if (identical(data$path$reason, "literal_data_not_file")) operation$counts_as_access <- FALSE
+      } else {
         operation$status <- data$status
         operation$effect <- data$effect
         operation["message"] <- list(data$message)
@@ -292,7 +295,8 @@ integrate_runtime <- function(plan, runs, event_file, workspace, output_dir, cop
   result$coverage$runtime <- if (partial || length(issues) || explicit_exit || any(!terminal %in% c("succeeded", "excluded"))) "partial" else "completed"
   result$coverage$limitations <- c(result$coverage$limitations, list(
     "Runtime observes supported R API calls during entry evaluation, not arbitrary native or child-process file operations; complete startup and shutdown coverage is not guaranteed.",
-    "Successful API return is recorded separately from attempted, failed and incomplete calls; graphics events only report device opening.",
+    "Successful API return is recorded separately from attempted, failed and incomplete calls; graphics and sink events only report opening an output destination, not completed output.",
+    "Optional package hooks are installed when the target loads readr, readxl or ragg. Reads record the API call, not completion of subsequent lazy materialization. Literal readr data is not treated as a file path.",
     "Supplied path expressions are forced once at the API's normal evaluation point; omitted paths and connection objects may remain unresolved.",
     "The source-expression launcher and wrapped calls preserve tested argument/local-environment behavior, but are not identical to an uninstrumented Rscript invocation.",
     "During observation, the public commandArgs API identifies the workspace entry script and preserves trailing arguments; native process arguments still identify the observer launcher.",

@@ -107,10 +107,10 @@
     for (const line of [
       "実行結果の成否はruntime.runsの記録です。未実行、除外、時間切れを成功や通常の失敗に置き換えません。",
       "ネットワーク図はスクリプトとファイルを一度ずつ配置します。読込みはファイルからスクリプトへ、書込みはスクリプトからファイルへの矢印です。同じ処理による読み書きも表示します。",
-      "線は保存されたR APIの観測です。失敗・未完了、パス未確定、図デバイスの開始は破線です。線のない処理にも未観測の入出力があり得ます。",
+      "線は保存されたR APIの観測です。失敗・未完了、パス未確定、図デバイス・sinkの開始は破線です。線のない処理にも未観測の入出力があり得ます。",
       "同じファイルの複数の版は一つのノードにまとめます。書込みと読込みの線だけでは、どの版を読んだかは決まりません。ファイルの詳細で、記録された版に基づく依存候補を確認できます。",
       "初期表示は作業コピー内のデータ・図ファイルです。外部ファイルと読込み先のRコードは切替で表示できます。パス未確定の操作は別々のノードに残します。",
-      "ファイル数は計上対象APIが正常に戻った、作業コピー内の異なるパス数です。上書きは操作回数です。図デバイスの開始は完成した図ファイルの書込みには数えません。",
+      "ファイル数は計上対象APIが正常に戻った、作業コピー内の異なるパス数です。上書きは操作回数です。図デバイス・sinkの開始は完成したファイルの書込みには数えません。",
       "比較元はscriptの相対パスで照合します。共通の対象だけを比較し、コードMD5と記録された作業ディレクトリ・引数・時間上限の差を表示します。入力データや全実行環境の一致は保証しません。",
       "このHTMLの生成は対象コードを実行しません。表示したパスやログを読みに行かず、読み込んだJSONだけを使います。",
     ]) ul.append(el("li", "", line));
@@ -228,7 +228,7 @@
     }
     body.append(el("h3", "", "このファイルにアクセスした処理"), list,
       fileRecords("読込みの記録", operations.filter(op => op.action === "read")),
-      fileRecords("書込み・図デバイスの記録", operations.filter(op => op.action === "write")));
+      fileRecords("書込み・出力先の開始記録", operations.filter(op => op.action === "write")));
     const candidates = view.dependencies.filter(edge => node.scope === "workspace" && edge.path === node.path);
     if (candidates.length) {
       const block = el("div", "io-header"); block.append(el("h3", "", "記録された版に基づく依存候補"));
@@ -247,8 +247,9 @@
     const body = el("div"), file = networkById.get(edge.fileId), run = byId.get(edge.runId);
     body.append(el("p", "path-route", edge.kind === "read" ? `${file.path || "パス未解決"} → ${run.script}` : `${run.script} → ${file.path || "パス未解決"}`));
     if (edge.kind === "device") body.append(el("p", "caption", "図デバイスを開いた記録です。図ファイルの完成を確認した書込みではありません。"));
+    if (edge.kind === "stream") body.append(el("p", "caption", "sinkでファイルへの出力を開始した記録です。出力の完了や接続の終了は観測していません。"));
     body.append(fileRecords("この接続の観測", edge.operationIds.map(id => operationById.get(id))));
-    openDetail(edge.kind === "read" ? "読込み" : edge.kind === "device" ? "図デバイスの開始" : "書込み", body);
+    openDetail(edge.kind === "read" ? "読込み" : edge.kind === "device" ? "図デバイスの開始" : edge.kind === "stream" ? "sink出力の開始" : "書込み", body);
   }
   function dependencyPanel(view) {
     const graph = section("スクリプトとファイルの入出力"), ids = new Set(view.runs.map(run => run.id));
@@ -283,7 +284,7 @@
     const canvas = svgElement("svg", { class: "network-canvas", role: "group", tabindex: 0, "aria-label": "入出力ネットワーク図" });
     const serial = graphSerial++, defs = svgElement("defs"), edgeLayer = svgElement("g"), nodeLayer = svgElement("g");
     canvas.append(defs, edgeLayer, nodeLayer);
-    const colors = { read: "#6288a7", write: "#398369", device: "#b18b50" };
+    const colors = { read: "#6288a7", write: "#398369", device: "#b18b50", stream: "#b18b50" };
     for (const [kind, color] of Object.entries(colors)) {
       const marker = svgElement("marker", { id: `network-arrow-${serial}-${kind}`, markerWidth: 8, markerHeight: 8, refX: 7, refY: 4, orient: "auto", markerUnits: "userSpaceOnUse" });
       marker.append(svgElement("path", { d: "M0,0 L8,4 L0,8 Z", fill: color })); defs.append(marker);
@@ -328,7 +329,7 @@
       const start = endpoint(from, 1), end = endpoint(to, -1), length = Math.hypot(dx, dy) || 1;
       const curve = pairs.has(JSON.stringify([edge.to, edge.from])) ? 26 : 8;
       const route = `M${start.x},${start.y} Q${(start.x + end.x) / 2 - dy / length * curve},${(start.y + end.y) / 2 + dx / length * curve} ${end.x},${end.y}`;
-      const name = edge.kind === "read" ? "読込み" : edge.kind === "device" ? "図デバイス開始" : "書込み";
+      const name = edge.kind === "read" ? "読込み" : edge.kind === "device" ? "図デバイス開始" : edge.kind === "stream" ? "sink出力開始" : "書込み";
       const group = svgElement("g", { class: `network-edge ${edge.kind}${edge.uncertain ? " uncertain" : ""}`, role: "button", tabindex: 0,
         "aria-label": `${name}: ${networkById.get(edge.from).path || "パス未解決"} → ${networkById.get(edge.to).path || "パス未解決"}、${edge.operationIds.length}操作` });
       group.append(svgElement("title", {}, `${name} · ${edge.operationIds.length}操作${edge.uncertain ? " · 失敗・未完了・未確定を含む" : ""}`),
@@ -384,7 +385,7 @@
       else if (["+", "=", "-", "0"].includes(event.key)) { event.preventDefault(); if (event.key === "0") fit(); else zoom(event.key === "-" ? 0.8 : 1.25); }
     });
     const legend = el("div", "network-legend");
-    for (const [kind, name] of [["script", "スクリプト"], ["file", "ファイル"], ["read", "読込み →"], ["write", "書込み →"], ["uncertain", "破線: 失敗・未完了・パス未確定・図デバイス開始"]]) {
+    for (const [kind, name] of [["script", "スクリプト"], ["file", "ファイル"], ["read", "読込み →"], ["write", "書込み →"], ["uncertain", "破線: 失敗・未完了・パス未確定・図デバイス・sink開始"]]) {
       legend.append(el("span", kind, name));
     }
     graph.append(legend, el("p", "caption", "ドラッグで移動、＋/−で拡大縮小。ノードや線を選ぶと詳細を表示します。同じファイルの複数版は一つにまとめています。どの版を読んだかは、ファイルの詳細にある依存候補で確認できます。"));
@@ -476,7 +477,7 @@
       meta.append(el("span", "", [...new Set(records.map(op => op.api))].join(" / ")), el("span", "", `${records.length} 操作`),
         el("span", "", op.scope === "external" ? "外部" : op.scope === "unknown" ? "範囲不明" : "作業コピー内"));
       if (records.some(op => op.status !== "returned")) meta.append(el("span", "", "失敗・未完了を含む"));
-      if (records.some(op => !op.counted)) meta.append(el("span", "", "図デバイスの開始（書込み数に含めない）"));
+      if (records.some(op => !op.counted)) meta.append(el("span", "", "出力先の開始（書込み数に含めない）"));
       item.append(meta);
       const details = el("details"); details.append(el("summary", "", "観測ID・呼出元・状態"));
       for (const record of records) {
@@ -505,7 +506,7 @@
     const label = el("label", "toggle-label"), external = el("input"); external.type = "checkbox"; label.append(external, document.createTextNode(`外部ファイルの操作も表示 (${own.filter(op => op.scope === "external").length}操作)`));
     const files = el("div"), update = () => {
       const scoped = own.filter(op => external.checked || op.scope !== "external");
-      files.replaceChildren(fileRecords("読込みの記録", scoped.filter(op => op.action === "read")), fileRecords("書込み・図デバイスの記録", scoped.filter(op => op.action === "write")));
+      files.replaceChildren(fileRecords("読込みの記録", scoped.filter(op => op.action === "read")), fileRecords("書込み・出力先の開始記録", scoped.filter(op => op.action === "write")));
       const overwritten = ownOverwrites.filter(op => external.checked || op.scope !== "external");
       if (overwritten.length) {
         const block = el("div", "io-header"), list = el("ul", "file-list"); block.append(el("h3", "", "既存ファイルへの上書き"));
