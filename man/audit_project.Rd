@@ -13,7 +13,8 @@ audit_project(root = ".", include = character(), exclude = character(),
 }
 \description{
 Lists R scripts, parses them with source locations, and extracts known file calls
-with bounded path expressions. Never executes inspected code or loads target packages.
+with bounded path expressions. Builds static dependency candidates and findings.
+Never executes inspected code or loads target packages.
 }
 \details{
 Discovery includes hidden and archived files with extensions \code{.R} and
@@ -31,10 +32,25 @@ the whole file. Unqualified known calls otherwise assume standard bindings.
 Paths anchored to the root are assumptions, not canonical file identities or
 evidence of execution. UTF-8 source text is expected. Parsing failures remain
 in the report. Candidate paths and unresolved alternatives are both retained.
+
+Dependencies retain every contributing writer and distinguish producer candidates,
+existing external inputs, missing inputs, and unknown input states. Existing
+realpaths and prospective paths below existing ancestors are matched separately
+from unresolved identities. Hard links and case aliases of missing paths are not
+unified. Graph metadata is sampled after static analysis, separately from the
+initial inventory. No target files or directories are created.
+
+Only potential accesses contribute to dependency findings; inactive, deferred,
+and quoted accesses remain in the graph with reasons. Cycles use inter-script
+read/write dependencies and source references. Local read/write updates are
+reported separately. Repeated visits to one source location are not counted as
+multiple writers. Findings are candidates, not observations of execution,
+overwrites, file versions, or past provenance.
 }
 \value{
 A list with schema version, configuration, file inventory, script statuses,
-input/output candidates, diagnostics, coverage limitations, and summary counts.
+input/output candidates, diagnostics, dependency graph, findings, coverage
+limitations, and summary counts.
 The status \code{completed} describes report production, not analysis completeness.
 The schema is distributed at \code{system.file("schema", "audit.schema.json", package = "astr")}.
 }

@@ -16,6 +16,7 @@ standard output. Tool errors are written to standard error.
 }
 \value{
 Integer exit status: 0 if a report was produced, 1 if \code{--strict} was
-selected and the report contains diagnostics, or 2 for a configuration or
-tool error. The function does not terminate the R session.
+selected and the report contains diagnostics or warning findings, or 2 for a
+configuration or tool error. Informational findings alone do not cause status 1.
+The function does not terminate the R session.
 }

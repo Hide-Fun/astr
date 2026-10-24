@@ -1,4 +1,4 @@
-.astr_version <- "0.0.2"
+.astr_version <- "0.0.3"
 
 audit_project <- function(root = ".", include = character(), exclude = character(), max_expansions = 100L) {
   if (!is.character(root) || length(root) != 1L || is.na(root) || !dir.exists(root)) {
@@ -53,31 +53,41 @@ audit_project <- function(root = ".", include = character(), exclude = character
     }
   }
   if (length(scripts)) scripts <- scripts[order(vapply(scripts, `[[`, "", "path"), method = "radix")]
-  list(schema_version = "0.2.0", tool = list(name = "astr", version = .astr_version,
-       rule_version = "2", r_version = as.character(getRversion())),
+  relationships <- build_dependency_graph(io, scripts, root)
+  list(schema_version = "0.3.0", tool = list(name = "astr", version = .astr_version,
+       rule_version = "3", r_version = as.character(getRversion())),
        mode = "static", status = "completed", root = root,
        configuration = list(include = as.list(include), exclude = as.list(exclude),
                             working_directory = root, encoding = "UTF-8", max_expansions = max_expansions),
        files = inventory$files, scripts = unname(scripts), exclusions = inventory$exclusions,
-       io = io, diagnostics = diagnostics,
-       coverage = list(scope = "bounded_path_expressions", target_code_executed = FALSE,
-         runtime = "not_requested", dependency_graph = "not_computed",
+       io = io, diagnostics = diagnostics, graph = relationships$graph, findings = relationships$findings,
+       coverage = list(scope = "static_dependencies", target_code_executed = FALSE,
+         runtime = "not_requested", dependency_graph = "static_candidates",
          limitations = list("Unqualified calls assume standard function bindings unless shadowed in the file.",
            "Unknown calls invalidate tracked values and the working directory.",
            "Only bounded branches, finite for loops, and pure local path helpers are interpreted.",
            "Source files are inspected independently; their bindings are not imported.",
-           "Pipes, replacement assignments, while/repeat loops, and file identity remain unresolved.",
+           "Pipes, replacement assignments, and while/repeat loops remain unresolved.",
            "Expression steps and loop states are bounded; depth is capped at min(max_expansions, 50), with a conservative 1 MiB string limit.",
            "Function bindings are conservatively checked across the whole source file.",
-           "File reads use UTF-8; symbolic links are not traversed by directory discovery.")),
+           "File reads use UTF-8; symbolic links are not traversed by directory discovery.",
+           "Graph matching uses existing realpaths or prospective paths below an existing ancestor, not inode identity; hard links and case aliases of missing paths are not unified.",
+           "Graph file metadata is sampled during graph construction, separately from the initial inventory; concurrent filesystem changes are not tracked.",
+           "Only potential accesses contribute to dependencies; inactive, deferred and quoted accesses remain in the report.",
+           "Producer and cycle candidates do not establish execution, branch compatibility, file versions or the origin of an existing file.",
+           "No known producer means none among the contributing resolved candidates; unsupported calls and paths may hide additional producers.")),
        summary = list(scripts = length(scripts),
          scripts_unparsed = sum(vapply(scripts, function(x) x$status != "parsed", logical(1))),
-         io_candidates = length(io), diagnostics = length(diagnostics)))
+         io_candidates = length(io), diagnostics = length(diagnostics),
+         graph_files = length(relationships$graph$files),
+         dependencies = length(relationships$graph$dependencies),
+         cycles = length(relationships$graph$cycles), findings = length(relationships$findings),
+         warning_findings = sum(vapply(relationships$findings, function(x) x$severity == "warning", logical(1)))))
 }
 
 write_audit <- function(audit, file = "") {
-  if (!is.list(audit) || !identical(audit$schema_version, "0.2.0")) {
-    stop("audit must be an astr audit result with schema version 0.2.0.", call. = FALSE)
+  if (!is.list(audit) || !identical(audit$schema_version, "0.3.0")) {
+    stop("audit must be an astr audit result with schema version 0.3.0.", call. = FALSE)
   }
   text <- jsonlite::toJSON(audit, auto_unbox = TRUE, null = "null", na = "null",
                            pretty = TRUE, digits = NA)

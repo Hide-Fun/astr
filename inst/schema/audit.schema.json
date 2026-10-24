@@ -1,11 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "astr static audit 0.2.0",
+  "title": "astr static audit 0.3.0",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "tool", "mode", "status", "root", "configuration", "files", "scripts", "exclusions", "io", "diagnostics", "coverage", "summary"],
+  "required": ["schema_version", "tool", "mode", "status", "root", "configuration", "files", "scripts", "exclusions", "io", "diagnostics", "graph", "findings", "coverage", "summary"],
   "properties": {
-    "schema_version": {"const": "0.2.0"},
+    "schema_version": {"const": "0.3.0"},
     "tool": {
       "type": "object", "additionalProperties": false,
       "required": ["name", "version", "rule_version", "r_version"],
@@ -86,27 +86,100 @@
         }
       }
     },
+    "graph": {
+      "type": "object", "additionalProperties": false,
+      "required": ["files", "accesses", "dependencies", "cycles", "unresolved_io_ids"],
+      "properties": {
+        "files": {"type": "array", "items": {"$ref": "#/$defs/graph_file"}},
+        "accesses": {"type": "array", "items": {"$ref": "#/$defs/access"}},
+        "dependencies": {"type": "array", "items": {"$ref": "#/$defs/dependency"}},
+        "cycles": {"type": "array", "items": {"$ref": "#/$defs/cycle"}},
+        "unresolved_io_ids": {"$ref": "#/$defs/strings"}
+      }
+    },
+    "findings": {"type": "array", "items": {"$ref": "#/$defs/finding"}},
     "coverage": {
       "type": "object", "additionalProperties": false,
       "required": ["scope", "target_code_executed", "runtime", "dependency_graph", "limitations"],
       "properties": {
-        "scope": {"const": "bounded_path_expressions"}, "target_code_executed": {"const": false},
-        "runtime": {"const": "not_requested"}, "dependency_graph": {"const": "not_computed"},
+        "scope": {"const": "static_dependencies"}, "target_code_executed": {"const": false},
+        "runtime": {"const": "not_requested"}, "dependency_graph": {"const": "static_candidates"},
         "limitations": {"$ref": "#/$defs/strings"}
       }
     },
     "summary": {
       "type": "object", "additionalProperties": false,
-      "required": ["scripts", "scripts_unparsed", "io_candidates", "diagnostics"],
+      "required": ["scripts", "scripts_unparsed", "io_candidates", "diagnostics", "graph_files", "dependencies", "cycles", "findings", "warning_findings"],
       "properties": {
         "scripts": {"type": "integer", "minimum": 0}, "scripts_unparsed": {"type": "integer", "minimum": 0},
-        "io_candidates": {"type": "integer", "minimum": 0}, "diagnostics": {"type": "integer", "minimum": 0}
+        "io_candidates": {"type": "integer", "minimum": 0}, "diagnostics": {"type": "integer", "minimum": 0},
+        "graph_files": {"type": "integer", "minimum": 0}, "dependencies": {"type": "integer", "minimum": 0},
+        "cycles": {"type": "integer", "minimum": 0}, "findings": {"type": "integer", "minimum": 0},
+        "warning_findings": {"type": "integer", "minimum": 0}
       }
     }
   },
   "$defs": {
     "strings": {"type": "array", "items": {"type": "string"}},
     "nullable_string": {"type": ["string", "null"]},
+    "graph_file": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "paths", "match_path", "identity", "reason", "scope", "state"],
+      "properties": {
+        "id": {"type": "string"}, "paths": {"$ref": "#/$defs/strings"},
+        "match_path": {"type": "string"},
+        "identity": {"enum": ["existing_realpath", "prospective_path", "unresolved"]},
+        "reason": {"$ref": "#/$defs/nullable_string"},
+        "scope": {"enum": ["inside_root", "outside_root", "unknown"]},
+        "state": {
+          "type": "object", "additionalProperties": false,
+          "required": ["exists", "type", "size", "modified"],
+          "properties": {
+            "exists": {"type": ["boolean", "null"]},
+            "type": {"enum": ["file", "directory", "missing", "unknown"]},
+            "size": {"type": ["number", "null"]}, "modified": {"type": ["number", "null"]}
+          }
+        }
+      }
+    },
+    "access": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "io_id", "candidate_index", "script", "operation", "file_id", "contributes", "reason"],
+      "properties": {
+        "id": {"type": "string"}, "io_id": {"type": "string"},
+        "candidate_index": {"type": "integer", "minimum": 1}, "script": {"type": "string"},
+        "operation": {"enum": ["read", "write"]}, "file_id": {"$ref": "#/$defs/nullable_string"},
+        "contributes": {"type": "boolean"}, "reason": {"$ref": "#/$defs/nullable_string"}
+      }
+    },
+    "dependency": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "file_id", "reader", "producers", "source_script", "input_status"],
+      "properties": {
+        "id": {"type": "string"}, "file_id": {"type": "string"}, "reader": {"type": "string"},
+        "producers": {"$ref": "#/$defs/strings"}, "source_script": {"$ref": "#/$defs/nullable_string"},
+        "input_status": {"enum": ["producer_candidates", "existing_external_input", "missing_input", "input_state_unknown"]}
+      }
+    },
+    "cycle": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "scripts", "dependency_ids"],
+      "properties": {
+        "id": {"type": "string"}, "scripts": {"$ref": "#/$defs/strings"},
+        "dependency_ids": {"$ref": "#/$defs/strings"}
+      }
+    },
+    "finding": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "code", "severity", "message", "scripts", "io_ids", "access_ids", "file_ids", "dependency_ids", "cycle_ids"],
+      "properties": {
+        "id": {"type": "string"}, "code": {"type": "string"}, "severity": {"enum": ["info", "warning"]},
+        "message": {"type": "string"}, "scripts": {"$ref": "#/$defs/strings"},
+        "io_ids": {"$ref": "#/$defs/strings"}, "access_ids": {"$ref": "#/$defs/strings"},
+        "file_ids": {"$ref": "#/$defs/strings"}, "dependency_ids": {"$ref": "#/$defs/strings"},
+        "cycle_ids": {"$ref": "#/$defs/strings"}
+      }
+    },
     "reachability": {"enum": ["potential", "inactive", "deferred", "quoted"]},
     "candidate": {
       "type": "object", "additionalProperties": false,

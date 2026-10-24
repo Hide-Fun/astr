@@ -4,7 +4,7 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
       cat("Usage: astr scan ROOT [--output FILE] [--include PATH] [--exclude PATH] [--max-expansions N] [--strict]\n",
           "Paths for --include and --exclude are relative to ROOT; both options may repeat.\n",
           "Without --output, JSON is written to stdout. Target code is never executed.\n",
-          "Exit: 0 report produced, 1 diagnostics with --strict, 2 tool/configuration error.\n", sep = "")
+          "Exit: 0 report produced, 1 diagnostics/warning findings with --strict, 2 tool/configuration error.\n", sep = "")
       return(0L)
     }
     if (length(args) < 2L || args[[1L]] != "scan") stop("Expected: scan ROOT. Use --help.", call. = FALSE)
@@ -41,7 +41,7 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
     }
     result <- audit_project(root, include, exclude, max_expansions)
     write_audit(result, output)
-    if (strict && length(result$diagnostics)) 1L else 0L
+    if (strict && (length(result$diagnostics) || result$summary$warning_findings > 0L)) 1L else 0L
   }, error = function(error) {
     cat("astr: ", conditionMessage(error), "\n", sep = "", file = stderr())
     2L

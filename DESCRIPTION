@@ -1,14 +1,15 @@
 Package: astr
 Title: Inspect File Input and Output Candidates in R Scripts
-Version: 0.0.2
+Version: 0.0.3
 Authors@R: person("Hidehito", "Okada", email = "58735730+Hide-Fun@users.noreply.github.com", role = c("aut", "cre"))
 Description: Statically inspects R scripts without executing them. Lists source
     files, tracks bounded path expressions, assignments, branches and finite
-    loops, and reports file input and output candidates with source locations
-    and unresolved cases as JSON.
+    loops, and reports file input and output candidates with source locations.
+    Builds candidate dependencies and reports multiple writers, cycles, and
+    existing or missing inputs separately from unresolved cases as JSON.
 License: file LICENSE
 Encoding: UTF-8
 Depends: R (>= 4.1.0)
-Imports: jsonlite, utils, tools, grDevices
+Imports: jsonlite, igraph, utils, tools, grDevices
 Suggests: testthat (>= 3.0.0)
 Config/testthat/edition: 3

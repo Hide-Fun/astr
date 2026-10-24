@@ -1,0 +1,178 @@
+# The match path describes a current realpath or a prospective pathname. It is
+# not an inode identity, and never identifies the creator of an existing file.
+inspect_graph_path <- function(path, root) {
+  unknown <- function(reason) {
+    list(match_path = path, identity = "unresolved", reason = reason, scope = "unknown",
+         state = list(exists = NULL, type = "unknown", size = NULL, modified = NULL))
+  }
+  tryCatch(withCallingHandlers({
+    cursor <- path
+    suffix <- character()
+    repeat {
+      if (file.exists(cursor)) {
+        info <- suppressWarnings(file.info(cursor))
+        if (is.na(info$isdir)) return(unknown("file_metadata_unavailable"))
+        physical <- tryCatch(normalizePath(cursor, winslash = "/", mustWork = TRUE),
+                             error = function(e) NULL)
+        if (is.null(physical)) return(unknown("realpath_unavailable"))
+        if (!length(suffix)) {
+          state <- list(exists = TRUE, type = if (info$isdir) "directory" else "file",
+                        size = unname(info$size), modified = as.numeric(info$mtime))
+          identity <- "existing_realpath"
+        } else {
+          if (!isTRUE(info$isdir)) return(unknown("non_directory_ancestor"))
+          if (file.access(cursor, 1L) != 0L) return(unknown("directory_access_unavailable"))
+          if (".." %in% suffix) return(unknown("missing_parent_component"))
+          suffix <- suffix[!suffix %in% c("", ".")]
+          physical <- do.call(file.path, as.list(c(physical, suffix)))
+          state <- list(exists = FALSE, type = "missing", size = NULL, modified = NULL)
+          identity <- "prospective_path"
+        }
+        return(list(match_path = physical, identity = identity, reason = NULL,
+                    scope = if (is_within(physical, root)) "inside_root" else "outside_root",
+                    state = state))
+      }
+      link <- suppressWarnings(Sys.readlink(cursor))
+      if (!is.na(link) && nzchar(link)) return(unknown("symlink_target_unresolved"))
+      parent <- dirname(cursor)
+      if (identical(parent, cursor)) return(unknown("existing_ancestor_unavailable"))
+      suffix <- c(basename(cursor), suffix)
+      cursor <- parent
+    }
+  }, warning = function(w) stop(conditionMessage(w), call. = FALSE)),
+    error = function(e) unknown("path_inspection_failed"))
+}
+
+build_dependency_graph <- function(io, scripts, root) {
+  files <- accesses <- dependencies <- findings <- list()
+  cache <- node_index <- list()
+  unresolved <- character()
+  inspect <- function(path) {
+    if (is.null(cache[[path]])) cache[[path]] <<- inspect_graph_path(path, root)
+    cache[[path]]
+  }
+  add_finding <- function(code, severity, message, access_ids = character(), file_ids = character(),
+                          dependency_ids = character(), cycle_ids = character()) {
+    evidence <- accesses[access_ids]
+    findings[[length(findings) + 1L]] <<- list(
+      id = paste0("finding:", length(findings) + 1L), code = code, severity = severity,
+      message = message,
+      scripts = as.list(sort(unique(vapply(evidence, `[[`, "", "script")), method = "radix")),
+      io_ids = as.list(unique(vapply(evidence, `[[`, "", "io_id"))),
+      access_ids = as.list(unique(access_ids)), file_ids = as.list(unique(file_ids)),
+      dependency_ids = as.list(unique(dependency_ids)), cycle_ids = as.list(cycle_ids))
+  }
+  for (record in io) {
+    if (length(record$path$unresolved) || !length(record$path$candidates)) unresolved <- c(unresolved, record$id)
+    for (i in seq_along(record$path$candidates)) {
+      candidate <- record$path$candidates[[i]]
+      file_id <- NULL
+      reason <- candidate$reason
+      if (!is.null(candidate$anchored_path)) {
+        info <- inspect(candidate$anchored_path)
+        key <- paste(if (info$identity == "unresolved") "unresolved" else "path", info$match_path, sep = ":")
+        file_id <- node_index[[key]]
+        if (is.null(file_id)) {
+          file_id <- paste0("file:", length(files) + 1L)
+          node_index[[key]] <- file_id
+          files[[file_id]] <- c(list(id = file_id, paths = list(candidate$anchored_path)), info)
+        } else {
+          files[[file_id]]$paths <- as.list(unique(c(unlist(files[[file_id]]$paths), candidate$anchored_path)))
+        }
+        if (!is.null(info$reason)) reason <- info$reason
+      }
+      if (is.null(file_id) && is.null(reason)) reason <- "path_unresolved"
+      if (!is.null(reason)) unresolved <- c(unresolved, record$id)
+      if (candidate$reachability != "potential") reason <- switch(candidate$reachability,
+        inactive = "inactive_code", deferred = "function_not_called", quoted = "quoted_code")
+      id <- paste0("access:", length(accesses) + 1L)
+      accesses[[id]] <- list(id = id, io_id = record$id, candidate_index = i,
+                             script = record$script, operation = record$operation,
+                             file_id = file_id, contributes = is.null(reason), reason = reason)
+      if (candidate$reachability == "potential" && !is.null(file_id) &&
+          files[[file_id]]$identity == "unresolved") add_finding(
+        "file_identity_unresolved", "warning", "File path matching could not be established; see the file identity reason.",
+        id, file_id)
+    }
+  }
+  selected <- Filter(function(x) x$contributes, accesses)
+  writes <- Filter(function(x) x$operation == "write", selected)
+  reads <- Filter(function(x) x$operation == "read", selected)
+  writers <- if (length(writes)) split(names(writes), vapply(writes, `[[`, "", "file_id")) else list()
+  source_paths <- vapply(scripts, function(x) {
+    if (x$status == "not_followed") return(NA_character_)
+    inspect(file.path(root, x$path))$match_path
+  }, "")
+  script_paths <- vapply(scripts, `[[`, "", "path")
+  records <- io
+  names(records) <- vapply(io, `[[`, "", "id")
+  arcs <- list()
+  for (read in reads) {
+    file <- files[[read$file_id]]
+    producers <- writers[[read$file_id]] %or% character()
+    source_script <- NULL
+    if (records[[read$io_id]]$resource == "code") {
+      matched <- which(!is.na(source_paths) & source_paths == file$match_path)
+      if (length(matched) == 1L) source_script <- script_paths[[matched]]
+    }
+    status <- if (length(producers)) "producer_candidates" else if (
+      isTRUE(file$state$exists) && file$state$type == "file") "existing_external_input" else if (
+        identical(file$state$exists, FALSE)) "missing_input" else "input_state_unknown"
+    id <- paste0("dependency:", length(dependencies) + 1L)
+    dependencies[[id]] <- list(id = id, file_id = read$file_id, reader = read$id,
+                               producers = as.list(producers), source_script = source_script,
+                               input_status = status)
+    for (producer in producers) {
+      # A read/update within one script is recorded separately from a cycle
+      # between scripts. Static source order does not identify a file version.
+      from <- accesses[[producer]]$script
+      if (from != read$script) arcs[[length(arcs) + 1L]] <- list(
+        from = from, to = read$script, dependency_id = id, access_ids = c(producer, read$id))
+    }
+    if (!is.null(source_script)) arcs[[length(arcs) + 1L]] <- list(
+      from = source_script, to = read$script, dependency_id = id, access_ids = read$id)
+    if (status == "existing_external_input") add_finding(
+      "existing_external_input", "info", "Input exists; no contributing writer was found in the analyzed candidates.",
+      read$id, read$file_id, id)
+    if (status == "missing_input") add_finding(
+      "missing_input", "warning", "Input is missing and no contributing writer was found in the analyzed candidates.",
+      read$id, read$file_id, id)
+    if (status == "input_state_unknown") add_finding(
+      "input_state_unknown", "warning", "Input is not confirmed to be an existing file or a prospective output.",
+      read$id, read$file_id, id)
+    local <- producers[vapply(producers, function(x) accesses[[x]]$script == read$script, logical(1))]
+    if (length(local)) add_finding(
+      "same_script_read_write", "info", "The script both reads and writes this path; file versions and execution order are not observed.",
+      c(read$id, local), read$file_id, id)
+  }
+  for (file_id in names(writers)) {
+    ids <- writers[[file_id]]
+    if (length(unique(vapply(accesses[ids], `[[`, "", "io_id"))) > 1L) add_finding(
+      "multiple_writer_candidates", "warning", "Several source locations may write this path; an actual overwrite has not been observed.",
+      ids, file_id)
+  }
+  cycles <- list()
+  if (length(arcs)) {
+    edges <- do.call(rbind, lapply(arcs, function(x) c(x$from, x$to)))
+    graph <- igraph::graph_from_edgelist(edges, directed = TRUE)
+    membership <- igraph::components(graph, mode = "strong")$membership
+    groups <- lapply(split(names(membership), membership), sort, method = "radix")
+    groups <- groups[order(vapply(groups, `[[`, "", 1L), method = "radix")]
+    for (group in groups) {
+      internal <- Filter(function(x) x$from %in% group && x$to %in% group, arcs)
+      if (!length(internal)) next
+      dependency_ids <- unique(vapply(internal, `[[`, "", "dependency_id"))
+      access_ids <- unique(unlist(lapply(internal, `[[`, "access_ids"), use.names = FALSE))
+      file_ids <- unique(vapply(dependencies[dependency_ids], `[[`, "", "file_id"))
+      id <- paste0("cycle:", length(cycles) + 1L)
+      cycles[[id]] <- list(id = id, scripts = as.list(group), dependency_ids = as.list(dependency_ids))
+      add_finding("dependency_cycle_candidate", "warning",
+        "Static dependencies form a cycle; branch compatibility and runtime execution are not established.",
+        access_ids, file_ids, dependency_ids, id)
+    }
+  }
+  list(graph = list(files = unname(files), accesses = unname(accesses),
+                    dependencies = unname(dependencies), cycles = unname(cycles),
+                    unresolved_io_ids = as.list(unique(unresolved))),
+       findings = findings)
+}
