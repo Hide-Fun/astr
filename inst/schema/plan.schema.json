@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "astr execution plan 0.4.0",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema_version", "type", "audit", "execution", "ordering", "runs"],
+  "properties": {
+    "schema_version": {"const": "0.4.0"}, "type": {"const": "execution_plan"},
+    "audit": {"allOf": [{"$ref": "audit.schema.json"}, {"properties": {"mode": {"const": "static"}}}]},
+    "execution": {
+      "type": "object", "additionalProperties": false,
+      "required": ["rscript", "library_paths", "startup_flags", "launcher", "environment", "stdin", "protection", "network", "initial_state", "retry"],
+      "properties": {
+        "rscript": {"type": "string"}, "library_paths": {"$ref": "#/$defs/strings"},
+        "startup_flags": {"const": ["--vanilla"]}, "launcher": {"const": "Rscript_source_expressions"},
+        "environment": {"const": "inherited_values_not_recorded"}, "stdin": {"const": "closed"},
+        "protection": {"const": "macos_write_restricted"}, "network": {"const": "denied"},
+        "initial_state": {"const": "fresh_copy_with_existing_files"}, "retry": {"const": "none"}
+      }
+    },
+    "ordering": {
+      "type": "object", "additionalProperties": false,
+      "required": ["method", "used_dependency_ids", "ignored_dependencies", "cycle_groups", "limitations"],
+      "properties": {
+        "method": {"enum": ["explicit", "unique_top_level_dependencies"]}, "used_dependency_ids": {"$ref": "#/$defs/strings"},
+        "ignored_dependencies": {"type": "array", "items": {"type": "object", "additionalProperties": false,
+          "required": ["dependency_id", "reason"], "properties": {"dependency_id": {"type": "string"}, "reason": {"type": "string"}}}},
+        "cycle_groups": {"type": "array", "items": {"$ref": "#/$defs/strings"}}, "limitations": {"$ref": "#/$defs/strings"}
+      }
+    },
+    "runs": {"type": "array", "items": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "script", "source_md5", "status", "reason", "working_directory", "args", "timeout_seconds"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^run-[0-9]+$"}, "script": {"type": "string"},
+        "source_md5": {"type": ["string", "null"]}, "status": {"enum": ["planned", "excluded", "unavailable"]},
+        "reason": {"type": ["string", "null"]}, "working_directory": {"type": "string"},
+        "args": {"$ref": "#/$defs/strings"}, "timeout_seconds": {"type": "number", "exclusiveMinimum": 0}
+      }
+    }}
+  },
+  "$defs": {"strings": {"type": "array", "items": {"type": "string"}}}
+}

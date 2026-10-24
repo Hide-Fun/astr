@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "astr R API event 0.4.0",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema_version", "run_id", "event_id", "sequence", "pid", "time", "type", "data"],
+  "properties": {
+    "schema_version": {"const": "0.4.0"}, "run_id": {"type": "string"}, "event_id": {"type": "string"},
+    "sequence": {"type": "integer", "minimum": 1}, "pid": {"type": "integer", "minimum": 1}, "time": {"type": "number"},
+    "type": {"enum": ["run_start", "run_end", "target_start", "operation_start", "operation_path", "operation_end", "invocation_start", "invocation_path", "invocation_end", "working_directory_changed"]},
+    "data": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string"}, "script": {"type": "string"}, "working_directory": {"type": ["string", "null"]},
+        "r_version": {"type": "string"}, "library_paths": {"type": "array", "items": {"type": "string"}},
+        "launcher": {"const": "Rscript_source_expressions"}, "target_code_started": {"type": "boolean"},
+        "invocation_id": {"$ref": "#/$defs/nullable_string"}, "target_invocation_id": {"$ref": "#/$defs/nullable_string"},
+        "parent_id": {"$ref": "#/$defs/nullable_string"}, "parent_operation_id": {"$ref": "#/$defs/nullable_string"},
+        "kind": {"enum": ["entry", "source", "sys.source"]}, "target": {"$ref": "#/$defs/nullable_string"},
+        "internal_to": {"$ref": "#/$defs/nullable_string"}, "rule": {"type": "string"},
+        "operation": {"enum": ["read", "write", "working_directory"]}, "resource": {"enum": ["data", "code", "plot", "environment"]},
+        "counts_as_access": {"type": "boolean"}, "source": {"$ref": "runtime.schema.json#/$defs/source"},
+        "call": {"$ref": "#/$defs/nullable_string"}, "path": {"$ref": "runtime.schema.json#/$defs/path"},
+        "status": {"enum": ["succeeded", "returned", "failed"]}, "message": {"$ref": "#/$defs/nullable_string"},
+        "effect": {"enum": ["unknown", "read", "replace", "append", "device_open", "control"]},
+        "path_reason": {"$ref": "#/$defs/nullable_string"}, "operation_id": {"type": "string"},
+        "after": {"anyOf": [{"$ref": "runtime.schema.json#/$defs/state"}, {"type": "null"}]}
+      }
+    }
+  },
+  "allOf": [
+    {"if": {"properties": {"type": {"const": "run_start"}}}, "then": {"properties": {"data": {"required": ["script", "working_directory", "r_version", "library_paths", "launcher"]}}}},
+    {"if": {"properties": {"type": {"const": "run_end"}}}, "then": {"properties": {"data": {"required": ["status", "message", "target_code_started"]}}}},
+    {"if": {"properties": {"type": {"const": "target_start"}}}, "then": {"properties": {"data": {"required": ["invocation_id"]}}}},
+    {"if": {"properties": {"type": {"const": "operation_start"}}}, "then": {"properties": {"data": {"required": ["id", "invocation_id", "target_invocation_id", "internal_to", "rule", "operation", "resource", "counts_as_access", "source", "call"]}}}},
+    {"if": {"properties": {"type": {"const": "operation_path"}}}, "then": {"properties": {"data": {"required": ["id", "path"]}}}},
+    {"if": {"properties": {"type": {"const": "operation_end"}}}, "then": {"properties": {"data": {"required": ["id", "status", "message", "effect", "path_reason", "after"]}}}},
+    {"if": {"properties": {"type": {"const": "invocation_start"}}}, "then": {"properties": {"data": {"required": ["id", "parent_id", "parent_operation_id", "kind", "target"]}}}},
+    {"if": {"properties": {"type": {"const": "invocation_path"}}}, "then": {"properties": {"data": {"required": ["id", "path"]}}}},
+    {"if": {"properties": {"type": {"const": "invocation_end"}}}, "then": {"properties": {"data": {"required": ["id", "status", "message"]}}}},
+    {"if": {"properties": {"type": {"const": "working_directory_changed"}}}, "then": {"properties": {"data": {"required": ["operation_id", "working_directory"]}}}}
+  ],
+  "$defs": {"nullable_string": {"type": ["string", "null"]}}
+}

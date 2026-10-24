@@ -1,0 +1,208 @@
+runtime_macos <- function() skip_if(Sys.info()[["sysname"]] != "Darwin", "Runtime protection currently requires macOS")
+indexed <- function(items) {
+  names(items) <- vapply(items, `[[`, "", "id")
+  items
+}
+execute_fixture <- function(root, ...) run_audit(plan_audit(root, ...), tempfile("astr-execution-"))
+
+test_that("protected runs retain overwrites, intermediate versions, failures, and source invocations", {
+  runtime_macos()
+  root <- project(list(
+    "main.R" = c('saveRDS(1, "shared.rds")', 'source("helper.R")', 'source("helper.R")'),
+    "helper.R" = 'saveRDS(2, "shared.rds")',
+    "fail.R" = c('writeLines("kept", "partial.txt")', 'stop("planned failure")'),
+    "after.R" = c('stopifnot(readLines("partial.txt") == "kept")', 'x <- readRDS("shared.rds")', 'saveRDS(x, "after.rds")')))
+  saveRDS(0, file.path(root, "shared.rds"))
+  result <- execute_fixture(root, order = c("main.R", "fail.R", "after.R", "helper.R"))
+  expect_equal(vapply(result$runtime$runs, `[[`, "", "status"), c("succeeded", "failed", "succeeded", "succeeded"))
+  expect_equal(readRDS(file.path(root, "shared.rds")), 0)
+  expect_false(file.exists(file.path(root, "partial.txt")))
+  expect_equal(readRDS(file.path(result$runtime$workspace, "after.rds")), 2)
+  expect_length(result$runtime$overwrites, 4L)
+  expect_equal(result$runtime$overwrites[[1L]]$relation, "preexisting_or_unobserved_origin")
+  expect_equal(result$runtime$overwrites[[3L]]$relation, "same_site_different_invocation")
+  expect_equal(sum(vapply(result$runtime$invocations, function(x) x$kind == "source", logical(1))), 2L)
+  operations <- indexed(result$runtime$operations)
+  versions <- indexed(result$runtime$versions)
+  read <- Filter(function(x) {
+    operation <- operations[[x$operation_id]]
+    identical(operation$source$path, "after.R") && operation$rule == "base::readRDS"
+  }, result$runtime$dependencies)[[1L]]
+  producer <- operations[[versions[[read$candidate_version_ids[[1L]]]]$operation_id]]
+  expect_equal(producer$run_id, result$runtime$runs[[1L]]$id)
+  expect_equal(producer$source$path, "helper.R")
+  expect_equal(read$basis, "ordered_R_API_observations_only")
+  expect_true(result$coverage$target_code_executed)
+  expect_length(result$runtime$issues, 0L)
+  expect_true(all(file.exists(vapply(result$runtime$runs, `[[`, "", "stdout_file"))))
+  saved <- jsonlite::fromJSON(file.path(dirname(result$runtime$workspace), "audit.json"), simplifyVector = FALSE)
+  expect_equal(saved$summary$observed_overwrites, 4L)
+  expect_error(run_audit(plan_audit(root), dirname(result$runtime$workspace)), "new or empty")
+})
+
+test_that("supplied promises, local source environments, chdir, load and save retain their behavior", {
+  runtime_macos()
+  root <- project(list("main.R" = c(
+    'hits <- 0L', 'saveRDS({hits <- hits + 1L; 3}, {hits <- hits + 1L; "once.rds"})',
+    'stopifnot(hits == 2L)',
+    'try(writeLines(stop("before path"), {hits <- hits + 1L; "not-forced.txt"}), silent = TRUE)',
+    'stopifnot(hits == 2L)',
+    'f <- function() {source("sub/helper.R", local = TRUE, chdir = TRUE); local_value}',
+    'stopifnot(f() == 9, !exists("local_value"))',
+    'g <- function() {load("input.RData"); save(input_value, file = "saved.RData"); input_value}',
+    'stopifnot(g() == 17, !exists("input_value"))',
+    'stopifnot(identical(commandArgs(trailingOnly = TRUE), c("alpha space", "--flag")))',
+    'cat("target stdout\\n")'), "sub/helper.R" = c('local_value <- 9', 'saveRDS(local_value, "local.rds")')))
+  input_value <- 17
+  save(input_value, file = file.path(root, "input.RData"))
+  result <- execute_fixture(root, skip = "sub/helper.R", settings = list(main.R = list(args = c("alpha space", "--flag"))))
+  expect_equal(result$runtime$runs[[1L]]$status, "succeeded")
+  expect_equal(result$runtime$runs[[2L]]$status, "excluded")
+  expect_equal(readRDS(file.path(result$runtime$workspace, "sub", "local.rds")), 9)
+  expect_false(file.exists(file.path(result$runtime$workspace, "not-forced.txt")))
+  failure <- Filter(function(x) x$rule == "base::writeLines" && x$status == "failed", result$runtime$operations)[[1L]]
+  expect_null(failure$path)
+  expect_equal(failure$path_reason, "path_argument_not_forced_or_omitted")
+  expect_match(paste(readLines(result$runtime$runs[[1L]]$stdout_file), collapse = "\n"), "target stdout")
+  output <- new.env(parent = emptyenv())
+  load(file.path(result$runtime$workspace, "saved.RData"), envir = output)
+  expect_equal(output$input_value, 17)
+})
+
+test_that("internal table writes, shadowed names and uncalled functions are not extra writes", {
+  runtime_macos()
+  root <- project(list("main.R" = c(
+    'unused <- function() saveRDS(1, "unused.rds")',
+    'readRDS <- function(file) 42', 'stopifnot(readRDS("not-a-file") == 42)',
+    'write.csv(data.frame(a = 1:2), "table.csv", row.names = FALSE)')))
+  result <- execute_fixture(root)
+  expect_equal(result$runtime$runs[[1L]]$status, "succeeded")
+  writes <- Filter(function(x) x$operation == "write" && x$counts_as_access, result$runtime$operations)
+  expect_length(writes, 1L)
+  expect_equal(writes[[1L]]$rule, "utils::write.table")
+  internal <- Filter(function(x) x$rule == "base::writeLines", result$runtime$operations)[[1L]]
+  expect_equal(internal$internal_to, writes[[1L]]$id)
+  expect_false(internal$counts_as_access)
+  expect_false(any(vapply(result$runtime$operations, function(x) x$rule == "base::readRDS", logical(1))))
+  unused <- Filter(function(x) identical(x$path$literal, "unused.rds"), result$io)[[1L]]
+  expect_equal(unused$execution, "not_observed")
+  expect_length(unused$runtime_operation_ids, 0L)
+  csv <- Filter(function(x) x$rule == "utils::write.csv", result$io)[[1L]]
+  expect_equal(csv$execution, "observed_call")
+})
+
+test_that("failed writes and working-directory changes do not become successful overwrites", {
+  runtime_macos()
+  root <- project(list("main.R" = c(
+    'try(saveRDS(1, "absent/failed.rds"), silent = TRUE)',
+    'saveRDS({setwd("sub"); 2}, "moved.rds")')))
+  dir.create(file.path(root, "sub"))
+  result <- execute_fixture(root)
+  expect_equal(result$runtime$runs[[1L]]$status, "succeeded")
+  expect_length(result$runtime$overwrites, 0L)
+  failed <- Filter(function(x) x$status == "failed", result$runtime$operations)[[1L]]
+  expect_equal(failed$rule, "base::saveRDS")
+  expect_true("failed_write_state_uncertain" %in% vapply(result$runtime$versions, `[[`, "", "status"))
+  moved <- Filter(function(x) identical(x$path$value, "moved.rds"), result$runtime$operations)[[1L]]
+  expect_equal(moved$path_reason, "working_directory_changed_during_operation")
+  expect_equal(readRDS(file.path(result$runtime$workspace, "sub", "moved.rds")), 2)
+  expect_false(file.exists(file.path(root, "sub", "moved.rds")))
+})
+
+test_that("OS write protection covers absolute original paths and inherited child processes", {
+  runtime_macos()
+  root <- project(list("original.txt" = "unchanged"))
+  original <- file.path(root, "original.txt")
+  command <- paste("echo child >", shQuote(original))
+  code <- c(sprintf('try(writeLines("R write", %s), silent = TRUE)', dQuote(original, q = FALSE)),
+            sprintf('status <- system2("/bin/sh", c("-c", shQuote(%s)))', dQuote(command, q = FALSE)),
+            'stopifnot(status != 0)')
+  writeLines(code, file.path(root, "main.R"))
+  result <- execute_fixture(root)
+  expect_equal(result$runtime$runs[[1L]]$status, "succeeded")
+  expect_equal(readLines(original), "unchanged")
+  operation <- Filter(function(x) x$rule == "base::writeLines" && is.null(x$internal_to), result$runtime$operations)[[1L]]
+  expect_equal(operation$status, "failed")
+  expect_equal(operation$path$scope, "external")
+  expect_length(result$runtime$overwrites, 0L)
+})
+
+test_that("timeouts stop descendants and continue with the next entry", {
+  runtime_macos()
+  root <- project(list("a-timeout.R" = c('system2("/bin/sleep", "30", wait = FALSE)', 'Sys.sleep(30)'),
+                       "b-next.R" = 'writeLines("done", "after.txt")'))
+  result <- execute_fixture(root, timeout = 1.5)
+  expect_equal(vapply(result$runtime$runs, `[[`, "", "status"), c("timed_out", "succeeded"))
+  first <- result$runtime$runs[[1L]]
+  expect_true(length(first$descendants_terminated) >= 1L)
+  expect_equal(first$cleanup, "process_group_and_known_descendants_stopped")
+  expect_lt(first$elapsed_seconds, 10)
+  expect_equal(readLines(file.path(result$runtime$workspace, "after.txt")), "done")
+  expect_false(any(vapply(unlist(first$descendants_terminated), function(pid) {
+    tryCatch(ps::ps_is_running(ps::ps_handle(pid)) && !ps::ps_status(ps::ps_handle(pid)) %in% c("zombie", "dead"),
+             error = function(e) FALSE)
+  }, logical(1))))
+})
+
+test_that("background work stopped at entry exit is reported separately", {
+  runtime_macos()
+  root <- project(list("main.R" = 'system2("/bin/sleep", "30", wait = FALSE)'))
+  result <- execute_fixture(root)
+  expect_equal(result$runtime$runs[[1L]]$status, "children_terminated")
+  expect_true(length(result$runtime$runs[[1L]]$descendants_terminated) >= 1L)
+  expect_equal(result$coverage$runtime, "partial")
+})
+
+test_that("observer failure stops later entries and launch failure is distinct", {
+  runtime_macos()
+  root <- project(list("a-break.R" = c('unlockBinding("readRDS", baseenv())',
+    'assign("readRDS", function(...) NULL, baseenv())', 'lockBinding("readRDS", baseenv())'),
+    "b-next.R" = 'writeLines("must not run", "unexpected.txt")'))
+  result <- execute_fixture(root)
+  expect_equal(vapply(result$runtime$runs, `[[`, "", "status"), c("observer_failed", "not_run"))
+  expect_equal(result$status, "partial")
+  expect_false(file.exists(file.path(result$runtime$workspace, "unexpected.txt")))
+  failed <- execute_fixture(project(list("main.R" = 'stop("not reached")')), rscript = "/usr/bin/false")
+  expect_equal(failed$runtime$runs[[1L]]$status, "launch_failed")
+  expect_false(failed$coverage$target_code_executed)
+})
+
+test_that("changed source requires replanning and changed workspace entries are not silently run", {
+  runtime_macos()
+  root <- project(list("main.R" = 'writeLines("old", "result.txt")'))
+  plan <- plan_audit(root)
+  writeLines('writeLines("new", "result.txt")', file.path(root, "main.R"))
+  destination <- tempfile("astr-stale-plan-")
+  expect_error(run_audit(plan, destination), "Planned source changed")
+  expect_false(dir.exists(destination))
+  changed <- project(list("a.R" = 'writeLines("stop(1)", "b.R")',
+                          "b.R" = 'writeLines("original", "result.txt")'))
+  result <- execute_fixture(changed, order = c("a.R", "b.R"))
+  expect_equal(vapply(result$runtime$runs, `[[`, "", "status"), c("succeeded", "source_changed"))
+  expect_false(file.exists(file.path(result$runtime$workspace, "result.txt")))
+  expect_equal(readLines(file.path(changed, "b.R")), 'writeLines("original", "result.txt")')
+})
+
+test_that("runtime argument values are not dumped into the event journal", {
+  runtime_macos()
+  root <- project(list("main.R" = c('value <- paste0("private-", "test-", 12345L)',
+    'do.call(base::saveRDS, list(object = value, file = "value.rds"))')))
+  result <- execute_fixture(root)
+  expect_equal(result$runtime$runs[[1L]]$status, "succeeded")
+  expect_equal(readRDS(file.path(result$runtime$workspace, "value.rds")), "private-test-12345")
+  text <- paste(readLines(result$runtime$events_file), collapse = "\n")
+  expect_false(grepl("private-test-12345", text, fixed = TRUE))
+  expect_null(result$runtime$operations[[1L]]$call)
+})
+
+test_that("missing source references do not misattribute a nested operation to its caller", {
+  runtime_macos()
+  root <- project(list("main.R" = 'source("helper.R", keep.source = FALSE)',
+                       "helper.R" = 'saveRDS(1, "value.rds")'))
+  result <- execute_fixture(root, skip = "helper.R")
+  operation <- Filter(function(x) x$rule == "base::saveRDS", result$runtime$operations)[[1L]]
+  expect_null(operation$source$path)
+  expect_null(operation$source$location)
+  expect_equal(operation$source$caller$path, "main.R")
+  expect_equal(operation$source$match, "none")
+})

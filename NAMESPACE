@@ -1,4 +1,7 @@
 export(audit_project)
 export(write_audit)
 export(astr_cli)
+export(plan_audit)
+export(write_plan)
+export(run_audit)
 importFrom(grDevices,pdf)

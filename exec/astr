@@ -4,6 +4,7 @@ package_root <- dirname(dirname(normalizePath(entry, mustWork = TRUE)))
 if (file.exists(file.path(package_root, "R", "audit.R"))) {
   # Development checkout: load only astr's own code, never the target project.
   implementation <- new.env(parent = baseenv())
+  implementation$.astr_package_root <- package_root
   for (file in sort(list.files(file.path(package_root, "R"), pattern = "\\.R$", full.names = TRUE), method = "radix")) {
     sys.source(file, envir = implementation)
   }

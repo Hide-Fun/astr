@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "astr runtime observation 0.4.0",
+  "type": "object", "additionalProperties": false,
+  "required": ["plan_file", "events_file", "workspace", "source_root", "protection", "initial_files", "runs", "issues", "invocations", "operations", "static_links", "files", "versions", "dependencies", "overwrites", "copied_symlinks", "copy_exclusions"],
+  "properties": {
+    "plan_file": {"type": "string"}, "events_file": {"type": "string"},
+    "workspace": {"type": "string"}, "source_root": {"type": "string"},
+    "protection": {"const": "macos_write_restricted"},
+    "initial_files": {"$ref": "audit.schema.json#/properties/files"},
+    "runs": {"type": "array", "items": {"$ref": "#/$defs/run"}},
+    "issues": {"type": "array", "items": {"type": "object", "additionalProperties": false,
+      "required": ["code"], "properties": {
+        "code": {"type": "string"}, "message": {"type": "string"}, "line": {"type": "integer", "minimum": 1},
+        "event_id": {"type": "string"}, "run_id": {"type": "string"}, "artifact_path": {"type": "string"}
+      }}},
+    "invocations": {"type": "array", "items": {"$ref": "#/$defs/invocation"}},
+    "operations": {"type": "array", "items": {"$ref": "#/$defs/operation"}},
+    "static_links": {"type": "array", "items": {"type": "object", "additionalProperties": false,
+      "required": ["io_id", "operation_id", "run_id", "invocation_id", "status"], "properties": {
+        "io_id": {"type": "string"}, "operation_id": {"type": "string"}, "run_id": {"type": "string"},
+        "invocation_id": {"$ref": "#/$defs/nullable_string"}, "status": {"enum": ["returned", "failed", "incomplete"]}
+      }}},
+    "files": {"type": "array", "items": {"type": "object", "additionalProperties": false,
+      "required": ["id", "observed_path", "logical_path", "scope", "identity"], "properties": {
+        "id": {"type": "string"}, "observed_path": {"type": "string"}, "logical_path": {"type": "string"},
+        "scope": {"enum": ["workspace", "external"]}, "identity": {"enum": ["existing_realpath", "prospective_path"]}
+      }}},
+    "versions": {"type": "array", "items": {"type": "object", "additionalProperties": false,
+      "required": ["id", "file_id", "operation_id", "kind", "previous_version_id", "status", "state", "overlapping_operation_ids"], "properties": {
+        "id": {"type": "string"}, "file_id": {"type": "string"}, "operation_id": {"$ref": "#/$defs/nullable_string"},
+        "kind": {"enum": ["first_observed_state", "write_attempt", "replace", "append", "unknown"]},
+        "previous_version_id": {"$ref": "#/$defs/nullable_string"},
+        "status": {"enum": ["present_origin_unknown", "absent_or_unknown", "api_returned", "failed_write_state_uncertain", "incomplete_write_state_uncertain", "overlapping_writes_uncertain"]},
+        "overlapping_operation_ids": {"$ref": "#/$defs/strings"},
+        "state": {"anyOf": [{"$ref": "#/$defs/state"}, {"type": "null"}]}
+      }}},
+    "dependencies": {"type": "array", "items": {"type": "object", "additionalProperties": false,
+      "required": ["operation_id", "file_id", "status", "candidate_version_ids", "basis"], "properties": {
+        "operation_id": {"type": "string"}, "file_id": {"type": "string"},
+        "status": {"enum": ["returned", "failed", "incomplete"]}, "candidate_version_ids": {"$ref": "#/$defs/strings"},
+        "basis": {"const": "ordered_R_API_observations_only"}
+      }}},
+    "overwrites": {"type": "array", "items": {"type": "object", "additionalProperties": false,
+      "required": ["file_id", "operation_id", "previous_operation_id", "previous_version_id", "version_id", "relation", "basis"], "properties": {
+        "file_id": {"type": "string"}, "operation_id": {"type": "string"},
+        "previous_operation_id": {"$ref": "#/$defs/nullable_string"}, "previous_version_id": {"type": "string"}, "version_id": {"type": "string"},
+        "relation": {"enum": ["preexisting_or_unobserved_origin", "different_source_sites", "same_site_repeat", "same_site_different_invocation"]},
+        "basis": {"const": "replace_API_returned_and_path_existed_before_call"}
+      }}},
+    "copied_symlinks": {"type": "array", "items": {"type": "object", "additionalProperties": false,
+      "required": ["path", "original_target", "workspace_target"], "properties": {
+        "path": {"type": "string"}, "original_target": {"type": "string"}, "workspace_target": {"type": "string"}
+      }}},
+    "copy_exclusions": {"$ref": "#/$defs/strings"}
+  },
+  "$defs": {
+    "strings": {"type": "array", "items": {"type": "string"}},
+    "nullable_string": {"type": ["string", "null"]},
+    "state": {"$ref": "audit.schema.json#/$defs/graph_file/properties/state"},
+    "path": {
+      "type": "object", "additionalProperties": false,
+      "required": ["value", "cwd", "resolved_path", "match_path", "identity", "scope", "state", "relative", "reason"],
+      "properties": {
+        "value": {"$ref": "#/$defs/nullable_string"}, "cwd": {"$ref": "#/$defs/nullable_string"},
+        "resolved_path": {"$ref": "#/$defs/nullable_string"}, "match_path": {"$ref": "#/$defs/nullable_string"},
+        "identity": {"enum": ["existing_realpath", "prospective_path", "unresolved"]}, "scope": {"enum": ["workspace", "external", "unknown"]},
+        "state": {"anyOf": [{"$ref": "#/$defs/state"}, {"type": "null"}]}, "relative": {"type": "boolean"},
+        "reason": {"$ref": "#/$defs/nullable_string"}
+      }
+    },
+    "source": {
+      "type": "object", "additionalProperties": false,
+      "required": ["path", "location", "md5", "static_io_ids", "match", "caller"],
+      "properties": {
+        "path": {"$ref": "#/$defs/nullable_string"}, "md5": {"$ref": "#/$defs/nullable_string"},
+        "location": {"anyOf": [{"$ref": "audit.schema.json#/$defs/location"}, {"type": "null"}]},
+        "static_io_ids": {"$ref": "#/$defs/strings"}, "match": {"enum": ["none", "unique", "ambiguous", "source_changed_or_unlisted"]},
+        "caller": {"anyOf": [{"type": "null"}, {"type": "object", "additionalProperties": false,
+          "required": ["path", "location"], "properties": {"path": {"type": "string"}, "location": {"$ref": "audit.schema.json#/$defs/location"}}}]}
+      }
+    },
+    "run": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "script", "source_md5", "status", "reason", "working_directory", "args", "timeout_seconds", "pid", "exit_status", "elapsed_seconds", "stdout_file", "stderr_file", "descendants_terminated", "cleanup"],
+      "properties": {
+        "id": {"type": "string"}, "script": {"type": "string"}, "source_md5": {"$ref": "#/$defs/nullable_string"},
+        "status": {"enum": ["excluded", "unavailable", "pending", "running", "succeeded", "failed", "timed_out", "children_terminated", "launch_failed", "observer_failed", "source_changed", "not_run"]},
+        "reason": {"$ref": "#/$defs/nullable_string"}, "working_directory": {"type": "string"}, "args": {"$ref": "#/$defs/strings"},
+        "timeout_seconds": {"type": "number", "exclusiveMinimum": 0}, "pid": {"type": ["integer", "null"]},
+        "exit_status": {"type": ["integer", "null"]}, "elapsed_seconds": {"type": ["number", "null"]},
+        "stdout_file": {"type": "string"}, "stderr_file": {"type": "string"},
+        "descendants_terminated": {"type": "array", "items": {"type": "integer"}},
+        "cleanup": {"enum": ["not_started", "process_group_and_known_descendants_stopped", "unconfirmed"]}
+      }
+    },
+    "invocation": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "parent_id", "parent_operation_id", "kind", "target", "run_id", "status", "path", "message"],
+      "properties": {
+        "id": {"type": "string"}, "parent_id": {"$ref": "#/$defs/nullable_string"}, "parent_operation_id": {"$ref": "#/$defs/nullable_string"},
+        "kind": {"enum": ["entry", "source", "sys.source"]}, "target": {"$ref": "#/$defs/nullable_string"}, "run_id": {"type": "string"},
+        "status": {"enum": ["succeeded", "returned", "failed", "incomplete"]}, "message": {"$ref": "#/$defs/nullable_string"},
+        "path": {"anyOf": [{"$ref": "#/$defs/path"}, {"type": "null"}]}
+      }
+    },
+    "operation": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "invocation_id", "target_invocation_id", "internal_to", "rule", "operation", "resource", "counts_as_access", "source", "call", "run_id", "pid", "start_sequence", "end_sequence", "status", "path", "path_reason", "effect", "after", "message"],
+      "properties": {
+        "id": {"type": "string"}, "invocation_id": {"$ref": "#/$defs/nullable_string"}, "target_invocation_id": {"$ref": "#/$defs/nullable_string"},
+        "internal_to": {"$ref": "#/$defs/nullable_string"}, "rule": {"type": "string"},
+        "operation": {"enum": ["read", "write", "working_directory"]}, "resource": {"enum": ["data", "code", "plot", "environment"]},
+        "counts_as_access": {"type": "boolean"}, "source": {"$ref": "#/$defs/source"}, "call": {"$ref": "#/$defs/nullable_string"},
+        "run_id": {"type": "string"}, "pid": {"type": "integer"}, "start_sequence": {"type": "integer", "minimum": 1},
+        "end_sequence": {"type": ["integer", "null"]}, "status": {"enum": ["returned", "failed", "incomplete"]},
+        "path": {"anyOf": [{"$ref": "#/$defs/path"}, {"type": "null"}]}, "path_reason": {"$ref": "#/$defs/nullable_string"},
+        "effect": {"enum": ["unknown", "read", "replace", "append", "device_open", "control"]},
+        "after": {"anyOf": [{"$ref": "#/$defs/state"}, {"type": "null"}]}, "message": {"$ref": "#/$defs/nullable_string"}
+      }
+    }
+  }
+}

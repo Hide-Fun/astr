@@ -1,18 +1,18 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "astr static audit 0.3.0",
+  "title": "astr audit 0.4.0",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "tool", "mode", "status", "root", "configuration", "files", "scripts", "exclusions", "io", "diagnostics", "graph", "findings", "coverage", "summary"],
   "properties": {
-    "schema_version": {"const": "0.3.0"},
+    "schema_version": {"const": "0.4.0"},
     "tool": {
       "type": "object", "additionalProperties": false,
       "required": ["name", "version", "rule_version", "r_version"],
       "properties": {"name": {"const": "astr"}, "version": {"type": "string"}, "rule_version": {"type": "string"}, "r_version": {"type": "string"}}
     },
-    "mode": {"const": "static"},
-    "status": {"const": "completed"},
+    "mode": {"enum": ["static", "runtime"]},
+    "status": {"enum": ["completed", "partial"]},
     "root": {"type": "string"},
     "configuration": {
       "type": "object", "additionalProperties": false,
@@ -58,7 +58,8 @@
           "id": {"type": "string"}, "script": {"type": "string"}, "call": {"type": "string"}, "rule": {"type": "string"},
           "operation": {"enum": ["read", "write"]}, "resource": {"enum": ["data", "code", "plot"]},
           "location": {"$ref": "#/$defs/location"}, "context": {"$ref": "#/$defs/strings"},
-          "evidence": {"const": "static"}, "execution": {"const": "not_observed"},
+          "evidence": {"const": "static"}, "execution": {"enum": ["not_observed", "observed_call"]},
+          "runtime_operation_ids": {"$ref": "#/$defs/strings"},
           "binding": {"enum": ["namespace_qualified", "assumed_standard"]},
           "path": {
             "type": "object", "additionalProperties": false,
@@ -98,12 +99,13 @@
       }
     },
     "findings": {"type": "array", "items": {"$ref": "#/$defs/finding"}},
+    "runtime": {"$ref": "runtime.schema.json"},
     "coverage": {
       "type": "object", "additionalProperties": false,
       "required": ["scope", "target_code_executed", "runtime", "dependency_graph", "limitations"],
       "properties": {
-        "scope": {"const": "static_dependencies"}, "target_code_executed": {"const": false},
-        "runtime": {"const": "not_requested"}, "dependency_graph": {"const": "static_candidates"},
+        "scope": {"enum": ["static_dependencies", "static_and_R_API"]}, "target_code_executed": {"type": "boolean"},
+        "runtime": {"enum": ["not_requested", "completed", "partial"]}, "dependency_graph": {"const": "static_candidates"},
         "limitations": {"$ref": "#/$defs/strings"}
       }
     },
@@ -115,10 +117,20 @@
         "io_candidates": {"type": "integer", "minimum": 0}, "diagnostics": {"type": "integer", "minimum": 0},
         "graph_files": {"type": "integer", "minimum": 0}, "dependencies": {"type": "integer", "minimum": 0},
         "cycles": {"type": "integer", "minimum": 0}, "findings": {"type": "integer", "minimum": 0},
-        "warning_findings": {"type": "integer", "minimum": 0}
+        "warning_findings": {"type": "integer", "minimum": 0},
+        "runtime_runs": {"type": "integer", "minimum": 0}, "runs_succeeded": {"type": "integer", "minimum": 0},
+        "runs_failed": {"type": "integer", "minimum": 0}, "runtime_operations": {"type": "integer", "minimum": 0},
+        "observed_overwrites": {"type": "integer", "minimum": 0}
       }
     }
   },
+  "allOf": [
+    {"if": {"properties": {"mode": {"const": "runtime"}}}, "then": {"required": ["runtime"]}},
+    {"if": {"properties": {"mode": {"const": "static"}}}, "then": {"properties": {
+      "status": {"const": "completed"},
+      "coverage": {"properties": {"runtime": {"const": "not_requested"}, "target_code_executed": {"const": false}}}
+    }}}
+  ],
   "$defs": {
     "strings": {"type": "array", "items": {"type": "string"}},
     "nullable_string": {"type": ["string", "null"]},
@@ -177,7 +189,8 @@
         "message": {"type": "string"}, "scripts": {"$ref": "#/$defs/strings"},
         "io_ids": {"$ref": "#/$defs/strings"}, "access_ids": {"$ref": "#/$defs/strings"},
         "file_ids": {"$ref": "#/$defs/strings"}, "dependency_ids": {"$ref": "#/$defs/strings"},
-        "cycle_ids": {"$ref": "#/$defs/strings"}
+        "cycle_ids": {"$ref": "#/$defs/strings"}, "operation_ids": {"$ref": "#/$defs/strings"},
+        "run_ids": {"$ref": "#/$defs/strings"}, "version_ids": {"$ref": "#/$defs/strings"}
       }
     },
     "reachability": {"enum": ["potential", "inactive", "deferred", "quoted"]},

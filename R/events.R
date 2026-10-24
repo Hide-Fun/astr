@@ -1,0 +1,298 @@
+read_runtime_events <- function(file, run_ids) {
+  lines <- if (file.exists(file)) readLines(file, warn = FALSE, encoding = "UTF-8") else character()
+  ended <- TRUE
+  if (file.exists(file) && file.info(file)$size > 0) {
+    stream <- base::file(file, "rb")
+    seek(stream, where = -1, origin = "end")
+    ended <- identical(readBin(stream, "raw", 1L), as.raw(10L))
+    close(stream)
+  }
+  events <- issues <- list()
+  sequences <- list()
+  for (i in seq_along(lines)) {
+    event <- tryCatch(jsonlite::fromJSON(lines[[i]], simplifyVector = FALSE), error = function(e) NULL)
+    if (is.null(event)) {
+      issues[[length(issues) + 1L]] <- list(code = if (i == length(lines) && !ended) "truncated_event" else "invalid_event",
+        line = i, message = "Event JSON could not be read.")
+      next
+    }
+    valid <- is.list(event) && identical(event$schema_version, "0.4.0") &&
+      is.character(event$run_id) && length(event$run_id) == 1L && event$run_id %in% run_ids &&
+      is.numeric(event$sequence) && length(event$sequence) == 1L && is.finite(event$sequence) &&
+      event$sequence == (sequences[[event$run_id]] %or% 0L) + 1L &&
+      identical(event$event_id, paste(event$run_id, event$sequence, sep = ":")) && is.list(event$data) &&
+      is.character(event$type) && length(event$type) == 1L && event$type %in% c("run_start", "run_end", "target_start",
+        "operation_start", "operation_path", "operation_end", "invocation_start", "invocation_path", "invocation_end", "working_directory_changed")
+    if (!isTRUE(valid)) {
+      issues[[length(issues) + 1L]] <- list(code = "invalid_event", line = i, message = "Event identity or sequence is inconsistent.")
+      next
+    }
+    required <- switch(event$type,
+      run_start = c("script", "working_directory", "r_version", "library_paths", "launcher"),
+      run_end = c("status", "message", "target_code_started"), target_start = "invocation_id",
+      operation_start = c("id", "invocation_id", "target_invocation_id", "internal_to", "rule", "operation", "resource", "counts_as_access", "source", "call"),
+      operation_path = c("id", "path"), operation_end = c("id", "status", "message", "effect", "path_reason", "after"),
+      invocation_start = c("id", "parent_id", "parent_operation_id", "kind", "target"),
+      invocation_path = c("id", "path"), invocation_end = c("id", "status", "message"),
+      working_directory_changed = c("operation_id", "working_directory"))
+    payload <- event$data
+    valid <- all(required %in% names(payload))
+    if ("id" %in% required) valid <- valid && is.character(payload$id) && length(payload$id) == 1L && startsWith(payload$id, paste0(event$run_id, ":"))
+    if ("status" %in% required) valid <- valid && is.character(payload$status) && length(payload$status) == 1L && payload$status %in% c("returned", "failed", "succeeded")
+    if (event$type == "operation_start") valid <- valid && is.list(payload$source) &&
+      is.character(payload$source$match) && length(payload$source$match) == 1L &&
+      is.logical(payload$counts_as_access) && length(payload$counts_as_access) == 1L && !is.na(payload$counts_as_access) &&
+      is.character(payload$operation) && length(payload$operation) == 1L && payload$operation %in% c("read", "write", "working_directory")
+    if ("path" %in% required) valid <- valid && is.list(payload$path) && all(c("value", "cwd", "resolved_path", "match_path", "identity", "scope", "state", "relative", "reason") %in% names(payload$path))
+    if (!isTRUE(valid)) {
+      issues[[length(issues) + 1L]] <- list(code = "invalid_event_payload", line = i, message = "Event payload is incomplete or inconsistent.")
+      next
+    }
+    sequences[[event$run_id]] <- event$sequence
+    events[[length(events) + 1L]] <- event
+  }
+  list(events = events, issues = issues)
+}
+
+preserve_interrupted_event_tail <- function(file, run_id, output_dir) {
+  size <- file.info(file)$size
+  if (is.na(size) || size == 0) return(NULL)
+  bytes <- readBin(file, "raw", n = size)
+  if (utils::tail(bytes, 1L) == as.raw(10L)) return(NULL)
+  newline <- which(bytes == as.raw(10L))
+  boundary <- if (length(newline)) utils::tail(newline, 1L) else 0L
+  tail <- bytes[seq.int(boundary + 1L, length(bytes))]
+  valid <- tryCatch(jsonlite::validate(rawToChar(tail)), error = function(e) FALSE)
+  if (isTRUE(valid)) {
+    stream <- base::file(file, "ab")
+    writeBin(as.raw(10L), stream)
+    close(stream)
+    return(NULL)
+  }
+  artifact <- file.path(output_dir, "logs", paste0(run_id, ".interrupted-event.bin"))
+  writeBin(tail, artifact)
+  stream <- base::file(file, "r+b")
+  seek(stream, where = boundary, origin = "start", rw = "write")
+  truncate(stream)
+  close(stream)
+  list(code = "event_record_interrupted", run_id = run_id, artifact_path = artifact,
+       message = "An unfinished final record was preserved separately after a controlled timeout.")
+}
+
+runtime_journal_complete <- function(events, run_id, outcome) {
+  current <- Filter(function(x) x$run_id == run_id, events)
+  types <- vapply(current, function(x) x$type, "")
+  ends <- Filter(function(x) x$type == "run_end", current)
+  sum(types == "run_start") == 1L && length(ends) == 1L &&
+    identical(ends[[1L]]$data$status, outcome$status) &&
+    identical(ends[[1L]]$data$target_code_started, outcome$target_code_started) &&
+    sum(types == "target_start") == as.integer(outcome$target_code_started)
+}
+
+runtime_records <- function(events) {
+  operations <- invocations <- links <- issues <- list()
+  started <- character()
+  for (event in events) {
+    data <- event$data
+    key <- data$id
+    if (event$type == "target_start") started <- unique(c(started, event$run_id))
+    if (event$type == "operation_start") {
+      if (is.null(key) || !is.null(operations[[key]])) {
+        issues[[length(issues) + 1L]] <- list(code = "invalid_operation", event_id = event$event_id)
+        next
+      }
+      operations[[key]] <- c(data, list(run_id = event$run_id, pid = event$pid,
+        start_sequence = event$sequence, end_sequence = NULL, status = "incomplete",
+        path = NULL, path_reason = NULL, effect = "unknown", after = NULL, message = NULL))
+    } else if (event$type %in% c("operation_path", "operation_end")) {
+      if (is.null(key) || is.null(operations[[key]])) {
+        issues[[length(issues) + 1L]] <- list(code = "unknown_operation", event_id = event$event_id)
+        next
+      }
+      operation <- operations[[key]]
+      if (event$type == "operation_path") operation$path <- data$path else {
+        operation$status <- data$status
+        operation$effect <- data$effect
+        operation["message"] <- list(data$message)
+        operation["path_reason"] <- list(data$path_reason)
+        operation["after"] <- list(data$after)
+        operation$end_sequence <- event$sequence
+      }
+      operations[[key]] <- operation
+    } else if (event$type == "working_directory_changed") {
+      for (id in names(operations)) {
+        op <- operations[[id]]
+        if (op$run_id == event$run_id && op$status == "incomplete" &&
+            isTRUE(op$path$relative) && op$resource != "code") {
+          operations[[id]]$path_reason <- "working_directory_changed_during_operation"
+        }
+      }
+    } else if (event$type == "invocation_start") {
+      invocations[[key]] <- c(data, list(run_id = event$run_id, status = "incomplete", path = NULL, message = NULL))
+    } else if (event$type %in% c("invocation_path", "invocation_end")) {
+      if (is.null(key) || is.null(invocations[[key]])) {
+        issues[[length(issues) + 1L]] <- list(code = "unknown_invocation", event_id = event$event_id)
+        next
+      }
+      if (event$type == "invocation_path") invocations[[key]]$path <- data$path else {
+        invocations[[key]]$status <- data$status
+        invocations[[key]]["message"] <- list(data$message)
+      }
+    }
+  }
+  for (operation in operations) {
+    if (is.null(operation$internal_to) && identical(operation$source$match, "unique")) {
+      links[[length(links) + 1L]] <- list(io_id = operation$source$static_io_ids[[1L]],
+        operation_id = operation$id, run_id = operation$run_id, invocation_id = operation$invocation_id,
+        status = operation$status)
+    }
+  }
+  list(operations = operations, invocations = unname(invocations), links = links, issues = issues,
+       started_run_ids = as.list(started))
+}
+
+runtime_dependencies <- function(events, operations, workspace, source_root) {
+  files <- versions <- reads <- overwrites <- list()
+  file_index <- latest <- pending <- active_reads <- writes <- list()
+  new_version <- function(file_id, operation_id, kind, state, previous = NULL, status = "pending") {
+    id <- paste0("version:", length(versions) + 1L)
+    versions[[id]] <<- list(id = id, file_id = file_id, operation_id = operation_id, kind = kind,
+                            previous_version_id = previous, status = status, state = state,
+                            overlapping_operation_ids = list())
+    id
+  }
+  usable <- function(operation) {
+    isTRUE(operation$counts_as_access) && operation$operation %in% c("read", "write") &&
+      !is.null(operation$path$match_path) && is.null(operation$path$reason) &&
+      is.null(operation$path_reason) && operation$path$identity != "unresolved"
+  }
+  for (event in events) {
+    if (!event$type %in% c("operation_path", "operation_end")) next
+    id <- event$data$id
+    operation <- operations[[id]]
+    if (is.null(operation) || !usable(operation)) next
+    path <- operation$path$match_path
+    if (event$type == "operation_path") {
+      file_id <- file_index[[path]]
+      if (is.null(file_id)) {
+        file_id <- paste0("runtime-file:", length(files) + 1L)
+        file_index[[path]] <- file_id
+        logical_path <- if (is_within(path, workspace)) file.path(source_root, substring(path, nchar(workspace) + 2L)) else path
+        files[[file_id]] <- list(id = file_id, observed_path = path, logical_path = logical_path,
+          scope = operation$path$scope, identity = operation$path$identity)
+        latest[[file_id]] <- new_version(file_id, NULL, "first_observed_state", operation$path$state,
+          status = if (isTRUE(operation$path$state$exists)) "present_origin_unknown" else "absent_or_unknown")
+      }
+      if (operation$operation == "read") {
+        overlap <- unlist(versions[[latest[[file_id]]]]$overlapping_operation_ids, use.names = FALSE)
+        reads[[id]] <- list(operation_id = id, file_id = file_id, status = operation$status,
+          candidate_version_ids = as.list(unique(c(latest[[file_id]], unlist(writes[overlap], use.names = FALSE), pending[[file_id]]))),
+          basis = "ordered_R_API_observations_only")
+        active_reads[[file_id]] <- c(active_reads[[file_id]], id)
+      } else {
+        version <- new_version(file_id, id, "write_attempt", NULL, latest[[file_id]])
+        for (previous in pending[[file_id]]) {
+          versions[[version]]$overlapping_operation_ids <- c(versions[[version]]$overlapping_operation_ids, list(versions[[previous]]$operation_id))
+          versions[[previous]]$overlapping_operation_ids <- c(versions[[previous]]$overlapping_operation_ids, list(id))
+        }
+        writes[[id]] <- version
+        pending[[file_id]] <- c(pending[[file_id]], version)
+        for (read_id in active_reads[[file_id]]) {
+          reads[[read_id]]$candidate_version_ids <- as.list(unique(c(unlist(reads[[read_id]]$candidate_version_ids), version)))
+        }
+      }
+    } else if (operation$operation == "read") {
+      file_id <- file_index[[path]]
+      active_reads[[file_id]] <- setdiff(active_reads[[file_id]], id)
+    } else if (!is.null(writes[[id]])) {
+      version_id <- writes[[id]]
+      version <- versions[[version_id]]
+      version$kind <- operation$effect
+      version$status <- if (length(version$overlapping_operation_ids)) "overlapping_writes_uncertain" else if (
+        operation$status == "returned") "api_returned" else "failed_write_state_uncertain"
+      version["state"] <- list(operation$after)
+      versions[[version_id]] <- version
+      if (!length(version$overlapping_operation_ids) && operation$status == "returned" && operation$effect == "replace" && isTRUE(operation$path$state$exists)) {
+        previous <- versions[[version$previous_version_id]]
+        previous_operation <- if (is.null(previous$operation_id)) NULL else operations[[previous$operation_id]]
+        same_site <- !is.null(previous_operation) && !is.null(operation$source$path) &&
+          identical(previous_operation$source$path, operation$source$path) &&
+          !is.null(operation$source$location) && identical(previous_operation$source$location, operation$source$location)
+        relation <- if (is.null(previous_operation)) "preexisting_or_unobserved_origin" else if (!same_site) "different_source_sites" else if (
+          identical(previous_operation$invocation_id, operation$invocation_id)) "same_site_repeat" else "same_site_different_invocation"
+        overwrites[[length(overwrites) + 1L]] <- list(file_id = version$file_id, operation_id = id,
+          previous_operation_id = previous$operation_id, previous_version_id = previous$id,
+          version_id = version$id, relation = relation,
+          basis = "replace_API_returned_and_path_existed_before_call")
+      }
+      latest[[version$file_id]] <- version_id
+      pending[[version$file_id]] <- setdiff(pending[[version$file_id]], version_id)
+    }
+  }
+  for (id in names(writes)) {
+    version_id <- writes[[id]]
+    if (versions[[version_id]]$status == "pending") {
+      versions[[version_id]]$status <- "incomplete_write_state_uncertain"
+    }
+  }
+  list(files = unname(files), versions = unname(versions), dependencies = unname(reads), overwrites = overwrites)
+}
+
+integrate_runtime <- function(plan, runs, event_file, workspace, output_dir, copy_inventory, process_issues = list()) {
+  result <- plan$audit
+  raw <- read_runtime_events(event_file, vapply(runs, function(x) x$id, ""))
+  records <- runtime_records(raw$events)
+  graph <- runtime_dependencies(raw$events, records$operations, workspace, plan$audit$root)
+  issues <- c(process_issues, raw$issues, records$issues)
+  for (i in seq_along(result$io)) {
+    links <- Filter(function(x) x$io_id == result$io[[i]]$id, records$links)
+    result$io[[i]]$runtime_operation_ids <- lapply(links, function(x) x$operation_id)
+    if (length(links)) result$io[[i]]$execution <- "observed_call"
+  }
+  runtime_findings <- list()
+  add <- function(code, severity, message, operation_ids, file_ids = list(), version_ids = list()) {
+    observed <- records$operations[operation_ids]
+    runtime_findings[[length(runtime_findings) + 1L]] <<- list(
+      id = paste0("runtime-finding:", length(runtime_findings) + 1L), code = code, severity = severity, message = message,
+      scripts = as.list(unique(unlist(lapply(observed, function(x) x$source$path), use.names = FALSE))),
+      io_ids = as.list(unique(unlist(lapply(observed, function(x) if (x$source$match == "unique") x$source$static_io_ids else list()), use.names = FALSE))),
+      access_ids = list(), file_ids = file_ids, dependency_ids = list(), cycle_ids = list(),
+      operation_ids = as.list(operation_ids), run_ids = as.list(unique(vapply(observed, function(x) x$run_id, ""))), version_ids = version_ids)
+  }
+  for (overwrite in graph$overwrites) add("observed_overwrite", "warning",
+    "A replacement API returned after targeting an existing path; see the previous version and invocation.",
+    c(overwrite$previous_operation_id, overwrite$operation_id), list(overwrite$file_id),
+    list(overwrite$previous_version_id, overwrite$version_id))
+  for (operation in records$operations) {
+    if (is.null(operation$internal_to) && operation$status == "failed") add("file_operation_failed", "warning",
+      operation$message %or% "An observed R API call failed.", operation$id)
+  }
+  result$findings <- c(result$findings, runtime_findings)
+  result$mode <- "runtime"
+  terminal <- vapply(runs, function(x) x$status, "")
+  fatal_issues <- Filter(function(x) !identical(x$code, "event_record_interrupted"), issues)
+  partial <- length(fatal_issues) || any(terminal %in% c("pending", "running", "observer_failed", "not_run", "launch_failed"))
+  result$status <- if (partial) "partial" else "completed"
+  result$coverage$target_code_executed <- length(records$started_run_ids) > 0L
+  result$coverage$scope <- "static_and_R_API"
+  result$coverage$runtime <- if (partial || length(issues) || any(!terminal %in% c("succeeded", "excluded"))) "partial" else "completed"
+  result$coverage$limitations <- c(result$coverage$limitations, list(
+    "Runtime observes supported R API calls during entry evaluation, not arbitrary native or child-process file operations; R startup and session shutdown are outside this observation window.",
+    "Successful API return is recorded separately from attempted, failed and incomplete calls; graphics events only report device opening.",
+    "Supplied path expressions are forced once at the API's normal evaluation point; omitted paths and connection objects may remain unresolved.",
+    "The source-expression launcher and wrapped calls preserve tested argument/local-environment behavior, but are not identical to an uninstrumented Rscript invocation.",
+    "Runtime versions describe observed API history. Read-to-version links remain candidates because unobserved writes and alias changes may exist.",
+    "macOS limits direct filesystem writes and network access for the worker and inherited children; this is not a general hostile-code isolation claim."))
+  result$runtime <- c(list(plan_file = file.path(output_dir, "plan.json"), events_file = event_file,
+    workspace = workspace, source_root = plan$audit$root, protection = plan$execution$protection,
+    initial_files = copy_inventory$files, runs = runs, issues = issues,
+    invocations = records$invocations, operations = unname(records$operations), static_links = records$links), graph)
+  result$summary$findings <- length(result$findings)
+  result$summary$warning_findings <- sum(vapply(result$findings, function(x) x$severity == "warning", logical(1)))
+  result$summary$runtime_runs <- length(runs)
+  result$summary$runs_succeeded <- sum(terminal == "succeeded")
+  result$summary$runs_failed <- sum(terminal %in% c("failed", "timed_out", "source_changed", "children_terminated", "launch_failed", "observer_failed"))
+  result$summary$runtime_operations <- length(records$operations)
+  result$summary$observed_overwrites <- length(graph$overwrites)
+  result
+}

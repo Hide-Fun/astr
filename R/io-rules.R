@@ -19,7 +19,11 @@ io_rules <- function() {
           operation = if (operation == "source") "read" else operation,
           resource = if (operation == "source") "code" else if (package == "grDevices") "plot" else "data",
           formals = names(formals(getExportedValue(package, signature_name))),
-          template = package == "grDevices")
+          template = package == "grDevices",
+          runtime_target = paste(package, if (name %in% c("read.csv", "read.csv2")) "read.table" else signature_name, sep = "::"),
+          runtime_effect = if (package == "grDevices") "device_open" else if (operation == "write") {
+            if (signature_name == "write.table") "append_argument" else "replace"
+          } else "read")
       }
     }
   }

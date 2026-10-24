@@ -2,17 +2,42 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
   tryCatch({
     if (!length(args) || identical(args, "--help")) {
       cat("Usage: astr scan ROOT [--output FILE] [--include PATH] [--exclude PATH] [--max-expansions N] [--strict]\n",
+          "       astr plan ROOT [scan options] [--timeout SECONDS] [--config FILE]\n",
+          "       astr run PLAN --output-dir DIRECTORY [--strict]\n",
           "Paths for --include and --exclude are relative to ROOT; both options may repeat.\n",
-          "Without --output, JSON is written to stdout. Target code is never executed.\n",
-          "Exit: 0 report produced, 1 diagnostics/warning findings with --strict, 2 tool/configuration error.\n", sep = "")
+          "scan and plan do not execute target code. run uses a fresh protected copy on macOS.\n",
+          "Without --output, scan/plan JSON is written to stdout.\n",
+          "Exit: 0 completed, 1 target failure or strict findings, 2 tool/configuration/observation failure.\n", sep = "")
       return(0L)
     }
-    if (length(args) < 2L || args[[1L]] != "scan") stop("Expected: scan ROOT. Use --help.", call. = FALSE)
+    if (length(args) < 2L || !args[[1L]] %in% c("scan", "plan", "run")) stop("Expected scan, plan, or run. Use --help.", call. = FALSE)
+    command <- args[[1L]]
+    if (command == "run") {
+      output_dir <- NULL
+      strict <- FALSE
+      i <- 3L
+      while (i <= length(args)) {
+        if (args[[i]] == "--strict") { strict <- TRUE; i <- i + 1L; next }
+        if (args[[i]] != "--output-dir" || i == length(args) || !is.null(output_dir)) {
+          stop("run requires --output-dir DIRECTORY, optionally with --strict.", call. = FALSE)
+        }
+        output_dir <- args[[i + 1L]]
+        i <- i + 2L
+      }
+      if (is.null(output_dir)) stop("run requires --output-dir DIRECTORY.", call. = FALSE)
+      result <- run_audit(args[[2L]], output_dir)
+      cat(file.path(dirname(result$runtime$workspace), "audit.json"), "\n", sep = "")
+      if (result$status == "partial") return(2L)
+      unsuccessful <- any(vapply(result$runtime$runs, function(x) !x$status %in% c("succeeded", "excluded"), logical(1)))
+      return(if (unsuccessful || (strict && (length(result$diagnostics) || result$summary$warning_findings > 0L))) 1L else 0L)
+    }
     root <- args[[2L]]
     include <- exclude <- character()
     output <- ""
     strict <- FALSE
     max_expansions <- 100L
+    config_file <- NULL
+    timeout <- NULL
     i <- 3L
     while (i <= length(args)) {
       option <- args[[i]]
@@ -21,7 +46,8 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
         i <- i + 1L
         next
       }
-      if (!option %in% c("--include", "--exclude", "--output", "--max-expansions") || i == length(args)) {
+      allowed <- c("--include", "--exclude", "--output", "--max-expansions", if (command == "plan") c("--timeout", "--config"))
+      if (!option %in% allowed || i == length(args)) {
         stop("Unknown option or missing value: ", option, call. = FALSE)
       }
       value <- args[[i + 1L]]
@@ -29,6 +55,8 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
       if (option == "--exclude") exclude <- c(exclude, value)
       if (option == "--output") output <- value
       if (option == "--max-expansions") max_expansions <- suppressWarnings(as.numeric(value))
+      if (option == "--timeout") timeout <- suppressWarnings(as.numeric(value))
+      if (option == "--config") config_file <- value
       i <- i + 2L
     }
     if (nzchar(output)) {
@@ -39,8 +67,20 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
       output_abs <- file.path(normalizePath(dirname(output), winslash = "/", mustWork = TRUE), basename(output))
       if (is_within(output_abs, root_abs)) exclude <- c(exclude, substring(output_abs, nchar(root_abs) + 2L))
     }
-    result <- audit_project(root, include, exclude, max_expansions)
-    write_audit(result, output)
+    if (command == "plan") {
+      config <- if (is.null(config_file)) list() else jsonlite::fromJSON(config_file, simplifyVector = FALSE)
+      if (!is.list(config) || (length(config) && is.null(names(config))) ||
+          any(!names(config) %in% c("order", "skip", "settings", "timeout", "rscript", "library_paths"))) {
+        stop("Plan config supports order, skip, settings, timeout, rscript, and library_paths.", call. = FALSE)
+      }
+      if (!is.null(timeout)) config$timeout <- timeout
+      plan <- do.call(plan_audit, c(list(root = root, include = include, exclude = exclude, max_expansions = max_expansions), config))
+      write_plan(plan, output)
+      result <- plan$audit
+    } else {
+      result <- audit_project(root, include, exclude, max_expansions)
+      write_audit(result, output)
+    }
     if (strict && (length(result$diagnostics) || result$summary$warning_findings > 0L)) 1L else 0L
   }, error = function(error) {
     cat("astr: ", conditionMessage(error), "\n", sep = "", file = stderr())
