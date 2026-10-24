@@ -1,6 +1,6 @@
 Package: astr
 Title: Inspect File Input and Output Candidates in R Scripts
-Version: 0.0.5
+Version: 0.0.6
 Authors@R: person("Hidehito", "Okada", email = "58735730+Hide-Fun@users.noreply.github.com", role = c("aut", "cre"))
 Description: Statically inspects R scripts without executing them. Lists source
     files, tracks bounded path expressions, assignments, branches and finite
@@ -9,6 +9,8 @@ Description: Statically inspects R scripts without executing them. Lists source
     existing or missing inputs separately from unresolved cases as JSON.
     Creates explicit execution plans and optionally observes supported R file
     operations in separate processes with a protected working copy on macOS.
+    Generates standalone interactive HTML visualizations from saved runtime
+    audits, with optional comparisons, without executing the target project.
 License: file LICENSE
 Encoding: UTF-8
 Depends: R (>= 4.1.0)

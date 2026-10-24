@@ -4,14 +4,31 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
       cat("Usage: astr scan ROOT [--output FILE] [--include PATH] [--exclude PATH] [--max-expansions N] [--strict]\n",
           "       astr plan ROOT [scan options] [--timeout SECONDS] [--config FILE]\n",
           "       astr run PLAN --output-dir DIRECTORY [--strict]\n",
+          "       astr visualize AUDIT --output FILE [--baseline AUDIT] [--title TEXT]\n",
           "Paths for --include and --exclude are relative to ROOT; both options may repeat.\n",
-          "scan and plan do not execute target code. run uses a fresh protected copy on macOS.\n",
+          "scan, plan, and visualize do not execute target code. run uses a fresh protected copy on macOS.\n",
           "Without --output, scan/plan JSON is written to stdout.\n",
           "Exit: 0 completed, 1 target failure or strict findings, 2 tool/configuration/observation failure.\n", sep = "")
       return(0L)
     }
-    if (length(args) < 2L || !args[[1L]] %in% c("scan", "plan", "run")) stop("Expected scan, plan, or run. Use --help.", call. = FALSE)
+    if (length(args) < 2L || !args[[1L]] %in% c("scan", "plan", "run", "visualize")) stop("Expected scan, plan, run, or visualize. Use --help.", call. = FALSE)
     command <- args[[1L]]
+    if (command == "visualize") {
+      options <- list()
+      i <- 3L
+      while (i <= length(args)) {
+        option <- args[[i]]
+        if (!option %in% c("--output", "--baseline", "--title") || i == length(args) || !is.null(options[[option]])) {
+          stop("visualize requires --output FILE, optionally with --baseline AUDIT and --title TEXT.", call. = FALSE)
+        }
+        options[[option]] <- args[[i + 1L]]
+        i <- i + 2L
+      }
+      if (is.null(options[["--output"]])) stop("visualize requires --output FILE.", call. = FALSE)
+      file <- write_visualization(args[[2L]], options[["--output"]], options[["--baseline"]], options[["--title"]])
+      cat(file, "\n", sep = "")
+      return(0L)
+    }
     if (command == "run") {
       output_dir <- NULL
       strict <- FALSE

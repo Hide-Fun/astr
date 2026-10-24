@@ -1,0 +1,193 @@
+read_visualization_audit <- function(audit, label) {
+  file <- NULL
+  if (is.character(audit) && length(audit) == 1L && !is.na(audit)) {
+    file <- normalizePath(audit, winslash = "/", mustWork = TRUE)
+    audit <- jsonlite::fromJSON(file, simplifyVector = FALSE)
+  }
+  if (!is.list(audit) || length(audit$schema_version) != 1L || !audit$schema_version %in% c("0.4.0", "0.4.1") ||
+      !identical(audit$mode, "runtime") || !is.list(audit$runtime)) {
+    stop(label, " must be an astr runtime audit with schema version 0.4.0 or 0.4.1.", call. = FALSE)
+  }
+  if (!is.character(audit$root) || length(audit$root) != 1L || is.na(audit$root)) {
+    stop(label, " has no project root.", call. = FALSE)
+  }
+  for (field in c("runs", "operations", "files", "versions", "dependencies", "overwrites", "issues")) {
+    if (!is.list(audit$runtime[[field]]) || is.data.frame(audit$runtime[[field]])) {
+      stop(label, "$runtime$", field, " must be an array of records.", call. = FALSE)
+    }
+  }
+  list(audit = audit, file = file)
+}
+
+visualization_index <- function(records, field, label) {
+  keys <- vapply(records, function(record) {
+    if (!is.list(record)) stop(label, " must contain records.", call. = FALSE)
+    value <- record[[field]]
+    if (!is.character(value) || length(value) != 1L || is.na(value) || !nzchar(value)) {
+      stop(label, " contains a missing or invalid ", field, ".", call. = FALSE)
+    }
+    value
+  }, "")
+  if (anyDuplicated(keys)) stop(label, " contains duplicate ", field, " values.", call. = FALSE)
+  names(records) <- keys
+  records
+}
+
+visualization_path <- function(path, runtime, root) {
+  if (is.null(path)) return(NULL)
+  if (!is.character(path) || length(path) != 1L || is.na(path)) stop("Invalid recorded path.", call. = FALSE)
+  # These are recorded paths, not files to inspect on the current computer.
+  for (prefix in unique(c(runtime$workspace, runtime$source_root, root))) {
+    prefix <- sub("/+$", "", prefix)
+    if (identical(path, prefix)) return(".")
+    if (startsWith(path, paste0(prefix, "/"))) return(substring(path, nchar(prefix) + 2L))
+  }
+  path
+}
+
+visualization_runs <- function(audit) {
+  runs <- audit$runtime$runs
+  visualization_index(runs, "id", "runs")
+  visualization_index(runs, "script", "runs")
+  statuses <- c("excluded", "unavailable", "pending", "running", "succeeded", "failed", "timed_out",
+                "children_terminated", "launch_failed", "observer_failed", "source_changed", "not_run")
+  lapply(seq_along(runs), function(i) {
+    run <- runs[[i]]
+    if (length(run$status) != 1L || !run$status %in% statuses) stop("Invalid recorded run status.", call. = FALSE)
+    seconds <- run$elapsed_seconds
+    if (!is.null(seconds) && (!is.numeric(seconds) || length(seconds) != 1L ||
+                              is.na(seconds) || !is.finite(seconds) || seconds < 0)) {
+      stop("Invalid recorded elapsed_seconds.", call. = FALSE)
+    }
+    list(id = run$id, script = run$script, order = i, status = run$status, reason = run$reason,
+         seconds = seconds, exitCode = run$exit_status, sourceMd5 = run$source_md5,
+         workingDirectory = run$working_directory, args = run$args, timeout = run$timeout_seconds)
+  })
+}
+
+visualization_data <- function(audit, baseline = NULL, title = NULL) {
+  runtime <- audit$runtime
+  runs <- visualization_runs(audit)
+  run_ids <- vapply(runs, `[[`, "", "id")
+  ops <- visualization_index(runtime$operations, "id", "operations")
+  files <- visualization_index(runtime$files, "id", "files")
+  versions <- visualization_index(runtime$versions, "id", "versions")
+  reference <- function(index, id, label) {
+    if (!is.character(id) || length(id) != 1L || is.na(id) || is.null(index[[id]])) {
+      stop("Missing ", label, " reference in runtime audit.", call. = FALSE)
+    }
+    index[[id]]
+  }
+  path <- function(x) visualization_path(x, runtime, audit$root)
+  operations <- list()
+  for (op in ops) {
+    if (length(op$run_id) != 1L || !op$run_id %in% run_ids) stop("Missing run reference in operation.", call. = FALSE)
+    counted <- isTRUE(op$counts_as_access)
+    device <- identical(op$effect, "device_open") && is.null(op$internal_to)
+    if (!counted && !device) next
+    if (!op$operation %in% c("read", "write")) next
+    site <- if (is.null(op$source$path)) op$source$caller else op$source
+    operations[[length(operations) + 1L]] <- list(id = op$id, runId = op$run_id,
+      path = path(op$path$match_path %or% op$path$resolved_path %or% op$path$value),
+      scope = op$path$scope %or% "unknown", action = op$operation, resource = op$resource,
+      counted = counted, status = op$status, effect = op$effect, api = op$rule,
+      pathReason = op$path_reason %or% op$path$reason,
+      source = path(site$path), line = site$location$line, message = op$message)
+  }
+  for (version in versions) {
+    reference(files, version$file_id, "file")
+    if (!is.null(version$operation_id)) reference(ops, version$operation_id, "write operation")
+  }
+  edges <- list()
+  for (dependency in runtime$dependencies) {
+    read <- reference(ops, dependency$operation_id, "read operation")
+    file <- reference(files, dependency$file_id, "file")
+    candidates <- lapply(dependency$candidate_version_ids, function(id) reference(versions, id, "version"))
+    if (!identical(file$scope, "workspace") || !identical(read$resource, "data") ||
+        !identical(read$operation, "read") || !isTRUE(read$counts_as_access) ||
+        !identical(read$status, "returned")) next
+    for (version in candidates) {
+      if (!identical(version$file_id, file$id)) stop("Dependency and version refer to different files.", call. = FALSE)
+      if (is.null(version$operation_id)) next
+      write <- ops[[version$operation_id]]
+      if (!identical(write$operation, "write") || !isTRUE(write$counts_as_access)) {
+        stop("Version does not refer to a counted write operation.", call. = FALSE)
+      }
+      if (identical(write$run_id, read$run_id)) next
+      edges[[length(edges) + 1L]] <- list(from = write$run_id, to = read$run_id,
+        path = path(file$logical_path), fileId = file$id,
+        writeOperation = write$id, readOperation = read$id, versionId = version$id,
+        writeStatus = write$status, versionStatus = version$status,
+        uncertain = !identical(version$status, "api_returned") || !identical(write$status, "returned"),
+        basis = dependency$basis)
+    }
+  }
+  overwrites <- lapply(runtime$overwrites, function(overwrite) {
+    op <- reference(ops, overwrite$operation_id, "overwrite operation")
+    file <- reference(files, overwrite$file_id, "overwrite file")
+    list(operationId = op$id, runId = op$run_id, path = path(file$logical_path), scope = file$scope,
+         previousOperation = overwrite$previous_operation_id, previousVersion = overwrite$previous_version_id,
+         versionId = overwrite$version_id, relation = overwrite$relation)
+  })
+  before <- if (is.null(baseline)) list() else visualization_runs(baseline)
+  names(before) <- vapply(before, `[[`, "", "script")
+  runs <- lapply(runs, function(run) {
+    run["before"] <- list(before[[run$script]])
+    own <- Filter(function(op) identical(op$runId, run$id) && op$counted &&
+                    identical(op$scope, "workspace") && identical(op$status, "returned") && !is.null(op$path), operations)
+    run$readFiles <- length(unique(unlist(lapply(Filter(function(op) op$action == "read", own), `[[`, "path"))))
+    run$writeFiles <- length(unique(unlist(lapply(Filter(function(op) op$action == "write", own), `[[`, "path"))))
+    run$overwrites <- sum(vapply(overwrites, function(op) op$runId == run$id && op$scope == "workspace", logical(1)))
+    run$sourceComparison <- if (is.null(run$before) || is.null(run$sourceMd5) || is.null(run$before$sourceMd5)) "unknown" else if (
+      identical(run$sourceMd5, run$before$sourceMd5)) "same" else "changed"
+    run$settingsChanged <- !is.null(run$before) && !isTRUE(all.equal(run[c("workingDirectory", "args", "timeout")],
+      run$before[c("workingDirectory", "args", "timeout")], check.attributes = FALSE, tolerance = 0))
+    run
+  })
+  list(formatVersion = 1L, title = title %or% paste0("astr \u2014 ", basename(audit$root)),
+       project = basename(audit$root), schemaVersion = audit$schema_version, toolVersion = audit$tool$version,
+       status = audit$status, coverage = audit$coverage$runtime, limitations = audit$coverage$limitations,
+       generatedAt = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"),
+       runs = runs, operations = operations, dependencies = edges, overwrites = overwrites,
+       issues = runtime$issues, baseline = !is.null(baseline),
+       baselineOnly = as.list(setdiff(names(before), vapply(runs, `[[`, "", "script"))))
+}
+
+write_visualization <- function(audit, file, baseline = NULL, title = NULL) {
+  if (!is.character(file) || length(file) != 1L || is.na(file) || !nzchar(file) || dir.exists(file)) {
+    stop("file must be an HTML output path.", call. = FALSE)
+  }
+  if (!is.null(title) && (!is.character(title) || length(title) != 1L || is.na(title) || !nzchar(title))) {
+    stop("title must be NULL or a nonempty string.", call. = FALSE)
+  }
+  current <- read_visualization_audit(audit, "audit")
+  previous <- if (is.null(baseline)) NULL else read_visualization_audit(baseline, "baseline")
+  data <- visualization_data(current$audit, previous$audit, title)
+  source_label <- function(x) if (is.null(x$file)) "R object" else paste(basename(dirname(x$file)), basename(x$file), sep = "/")
+  data$sources <- list(audit = source_label(current), baseline = if (is.null(previous)) NULL else source_label(previous))
+  scope <- environment(write_visualization)
+  source_root <- get0(".astr_package_root", envir = scope, inherits = FALSE)
+  assets <- if (is.null(source_root)) system.file("visualization", package = "astr", mustWork = TRUE) else file.path(source_root, "inst", "visualization")
+  read_asset <- function(name) paste(readLines(file.path(assets, name), warn = FALSE, encoding = "UTF-8"), collapse = "\n")
+  template <- read_asset("index.html")
+  json <- as.character(jsonlite::toJSON(data, auto_unbox = TRUE, null = "null", na = "null", digits = NA))
+  # A JSON string must not terminate its containing HTML script element.
+  json <- gsub("<", "\\u003c", json, fixed = TRUE)
+  json <- gsub("&", "\\u0026", json, fixed = TRUE)
+  substitute <- function(text, marker, replacement) {
+    parts <- strsplit(text, marker, fixed = TRUE)[[1L]]
+    if (length(parts) != 2L) stop("Invalid visualization template.", call. = FALSE)
+    paste0(parts[[1L]], replacement, parts[[2L]])
+  }
+  html <- substitute(template, "@@ASTR_CSS@@", read_asset("viewer.css"))
+  html <- substitute(html, "@@ASTR_JS@@", read_asset("viewer.js"))
+  html <- substitute(html, "@@ASTR_DATA@@", json)
+  if (!dir.exists(dirname(file)) && !dir.create(dirname(file), recursive = TRUE)) {
+    stop("Could not create the output directory.", call. = FALSE)
+  }
+  target <- if (file.exists(file)) normalizePath(file, winslash = "/", mustWork = TRUE) else
+    file.path(normalizePath(dirname(file), winslash = "/", mustWork = TRUE), basename(file))
+  if (target %in% c(current$file, previous$file)) stop("HTML output must not overwrite an input audit.", call. = FALSE)
+  writeLines(enc2utf8(html), file, useBytes = TRUE)
+  invisible(target)
+}

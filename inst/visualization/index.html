@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>astr</title>
+  <style>@@ASTR_CSS@@</style>
+</head>
+<body>
+  <div id="app"></div>
+  <noscript>この可視化を操作するにはJavaScriptを有効にしてください。元のaudit.jsonでも実行記録を確認できます。</noscript>
+  <dialog id="detail" aria-labelledby="detail-title">
+    <div class="dialog-header"><h2 id="detail-title"></h2><button id="close-detail" type="button" aria-label="詳細を閉じる">閉じる ×</button></div>
+    <div id="detail-body"></div>
+  </dialog>
+  <script id="astr-data" type="application/json">@@ASTR_DATA@@</script>
+  <script>@@ASTR_JS@@</script>
+</body>
+</html>
