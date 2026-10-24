@@ -40,6 +40,16 @@ test_that("protected runs retain overwrites, intermediate versions, failures, an
   expect_error(run_audit(plan_audit(root), dirname(result$runtime$workspace)), "new or empty")
 })
 
+test_that("non-ASCII project filenames survive the protected working copy", {
+  runtime_macos()
+  root <- project(list("入力/測定.txt" = "value", "入力/標本.txt" = "other",
+                       "解析.R" = 'writeLines(readLines("入力/測定.txt"), "結果.txt")'))
+  result <- execute_fixture(root)
+  expect_equal(result$runtime$runs[[1L]]$status, "succeeded")
+  expect_equal(readLines(file.path(result$runtime$workspace, "結果.txt")), "value")
+  expect_false(file.exists(file.path(root, "結果.txt")))
+})
+
 test_that("supplied promises, local source environments, chdir, load and save retain their behavior", {
   runtime_macos()
   root <- project(list("main.R" = c(

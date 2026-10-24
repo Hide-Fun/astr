@@ -5,7 +5,7 @@ copy_execution_workspace <- function(root, workspace, exclude) {
       stop("Could not create workspace directory: ", to, call. = FALSE)
     }
     if (file.access(from, 4L) != 0L) stop("Source directory is unreadable: ", from, call. = FALSE)
-    for (name in sort(list.files(from, all.files = TRUE, no.. = TRUE), method = "radix")) {
+    for (name in sort(enc2utf8(list.files(from, all.files = TRUE, no.. = TRUE)), method = "radix")) {
       relative <- if (nzchar(prefix)) paste0(prefix, "/", name) else name
       if (!is.null(excluded_by(relative, exclude))) next
       source <- file.path(from, name)

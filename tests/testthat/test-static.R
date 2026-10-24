@@ -16,6 +16,15 @@ test_that("inventory includes archived, hidden, and untracked scripts without ex
   expect_false(result$coverage$target_code_executed)
 })
 
+test_that("non-ASCII source and input filenames can be inventoried", {
+  root <- project(list("入力/測定.csv" = "value", "入力/標本.csv" = "other",
+                       "解析.R" = 'readLines("入力/測定.csv")'))
+  result <- audit_project(root)
+  expect_equal(vapply(result$scripts, `[[`, "", "path"), "解析.R")
+  expect_setequal(vapply(result$files, `[[`, "", "path"), c("入力/測定.csv", "入力/標本.csv", "解析.R"))
+  expect_equal(result$io[[1L]]$path$literal, "入力/測定.csv")
+})
+
 test_that("literal calls carry exact source spans and never claim runtime evidence", {
   root <- project(list("main.R" = c(
     '# readRDS("comment.rds")',

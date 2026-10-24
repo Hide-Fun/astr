@@ -9,7 +9,7 @@ scan_project <- function(root, include, exclude) {
         "directory_unreadable", prefix, "Directory could not be listed.")
       return(invisible(NULL))
     }
-    entries <- sort(list.files(directory, all.files = TRUE, no.. = TRUE), method = "radix")
+    entries <- sort(enc2utf8(list.files(directory, all.files = TRUE, no.. = TRUE)), method = "radix")
     for (name in entries) {
       relative <- if (nzchar(prefix)) paste0(prefix, "/", name) else name
       rule <- excluded_by(relative, exclude)
