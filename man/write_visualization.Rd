@@ -19,6 +19,10 @@ need not be available. No JavaScript build tools, network access, or web server
 are required to generate or open the document.
 }
 \details{
+Runs below \code{.git}, \code{.worktree}, or \code{.worktrees} at any depth,
+and the root \code{.astr} directory, are omitted from display, aggregation, and
+baseline comparisons, including when these runs occur in older saved audits.
+
 The dependency view follows successful, counted data reads within the recorded
 workspace to their candidate versions and write operations in other runs.
 Failed, incomplete, and overlapping write candidates are distinguished from

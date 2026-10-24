@@ -18,8 +18,10 @@ Never executes inspected code or loads target packages.
 }
 \details{
 Discovery includes hidden and archived files with extensions \code{.R} and
-\code{.r}, independently of Git ignore rules. Git metadata and the root
-\code{.astr} directory are excluded and reported. Directory symlinks are not
+\code{.r}, independently of Git ignore rules. Git metadata, \code{.worktree}
+and \code{.worktrees} at any depth, and the root \code{.astr} directory are
+excluded and reported. These exclusions also apply to execution planning and
+workspace copying. Directory symlinks are not
 followed. Fixed, in-root source references can add extensionless scripts.
 
 Tracks simple assignments, supported base string functions, correlated branches,

@@ -29,6 +29,24 @@ test_that("ambiguous, conditional, and custom-directory dependencies do not fix 
   expect_equal(plan$ordering$ignored_dependencies[[1L]]$reason, "writer_working_directory_differs_from_static_root")
 })
 
+test_that("worktree copies do not enter plans or execution workspaces", {
+  root <- project(list("main.R" = 'saveRDS(1, "fit.rds")',
+    ".worktrees/branch/duplicate.R" = 'saveRDS(2, "fit.rds")',
+    "nested/.worktree/branch/duplicate.R" = 'saveRDS(3, "fit.rds")',
+    "archive/old.R" = 'readRDS("fit.rds")', "input.csv" = "value"))
+  plan <- plan_audit(root)
+  expect_equal(vapply(plan$runs, `[[`, "", "script"), c("main.R", "archive/old.R"))
+  expect_length(plan$ordering$used_dependency_ids, 1L)
+  workspace <- tempfile("astr-copy-")
+  on.exit(unlink(workspace, recursive = TRUE), add = TRUE)
+  astr:::copy_execution_workspace(root, workspace, unlist(plan$audit$configuration$exclude))
+  expect_false(dir.exists(file.path(workspace, ".worktrees")))
+  expect_false(dir.exists(file.path(workspace, "nested/.worktree")))
+  expect_true(file.exists(file.path(workspace, "archive/old.R")))
+  expect_equal(readLines(file.path(workspace, "input.csv")), "value")
+  expect_true(file.exists(file.path(root, ".worktrees/branch/duplicate.R")))
+})
+
 test_that("cycles keep a stable internal order and explicit order includes all targets", {
   root <- project(list("a.R" = c('readRDS("b.rds")', 'saveRDS(1, "a.rds")'),
                        "b.R" = c('readRDS("a.rds")', 'saveRDS(1, "b.rds")'),

@@ -1,4 +1,4 @@
-.astr_version <- "0.0.6"
+.astr_version <- "0.0.7"
 
 audit_project <- function(root = ".", include = character(), exclude = character(), max_expansions = 100L) {
   if (!is.character(root) || length(root) != 1L || is.na(root) || !dir.exists(root)) {

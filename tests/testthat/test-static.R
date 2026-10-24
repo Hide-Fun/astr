@@ -25,6 +25,24 @@ test_that("non-ASCII source and input filenames can be inventoried", {
   expect_equal(result$io[[1L]]$path$literal, "入力/測定.csv")
 })
 
+test_that("worktrees are excluded from discovery, explicit includes, and source following", {
+  root <- project(list(
+    "main.R" = 'source("nested/.worktrees/branch/helper")',
+    ".worktree/branch/main.R" = 'stop("not a project script")',
+    "nested/.worktrees/branch/main.R" = 'stop("not a project script")',
+    "nested/.worktrees/branch/helper" = 'stop("not a project source")',
+    ".worktree.R" = 'readRDS("input.rds")',
+    ".worktrees-backup/keep.R" = 'readRDS("input.rds")'))
+  result <- audit_project(root, include = "nested/.worktrees/branch/helper")
+  expect_setequal(vapply(result$scripts, `[[`, "", "path"),
+                  c("main.R", ".worktree.R", ".worktrees-backup/keep.R"))
+  expect_false(any(grepl("(^|/)\\.worktrees?/", vapply(result$files, `[[`, "", "path"))))
+  expect_setequal(vapply(result$exclusions, `[[`, "", "path"),
+                  c(".worktree", "nested/.worktrees", "nested/.worktrees/branch/helper"))
+  expect_true(all(vapply(result$exclusions, function(item) item$rule == "worktree", TRUE)))
+  expect_true("source_excluded" %in% codes(result))
+})
+
 test_that("literal calls carry exact source spans and never claim runtime evidence", {
   root <- project(list("main.R" = c(
     '# readRDS("comment.rds")',

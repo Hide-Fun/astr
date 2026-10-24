@@ -106,6 +106,37 @@ test_that("multiple and uncertain candidate writers are retained", {
   expect_length(astr:::visualization_data(audit)$dependencies, 0L)
 })
 
+test_that("saved worktree runs are removed from HTML counts, evidence, and comparisons", {
+  audit <- visualization_fixture()
+  audit$runtime$runs[[1L]]$script <- ".worktrees/branch/pipeline/write.R"
+  audit$runtime$runs[[3L]]$script <- "nested/.worktree/branch/archive/legacy.R"
+  audit$runtime$issues <- list(list(code = "excluded_issue", run_id = "run-a"),
+    list(code = "retained_issue", run_id = "run-b"), list(code = "global_issue"))
+  baseline <- audit
+  baseline$runtime$runs[[4L]]$script <- ".worktrees/old/not_started.R"
+  output <- tempfile(fileext = ".html")
+  write_visualization(audit, output, baseline = baseline)
+  data <- embedded_visualization(output)
+  expect_equal(vapply(data$runs, `[[`, "", "script"), c("pipeline/read.R", "not_started.R"))
+  expect_equal(data$runs[[1L]]$order, 2L)
+  expect_equal(data$runs[[1L]]$readFiles, 1L)
+  expect_equal(data$runs[[1L]]$writeFiles, 1L)
+  expect_equal(data$runs[[1L]]$before$script, "pipeline/read.R")
+  expect_null(data$runs[[2L]]$before)
+  expect_length(data$baselineOnly, 0L)
+  expect_length(data$dependencies, 0L)
+  expect_length(data$overwrites, 0L)
+  expect_true(all(vapply(data$operations, function(op) op$runId == "run-b", TRUE)))
+  expect_equal(vapply(data$issues, `[[`, "", "code"), c("retained_issue", "global_issue"))
+
+  audit$runtime$runs[[1L]]$script <- "pipeline/write.R"
+  audit$runtime$runs[[2L]]$script <- ".worktree/branch/pipeline/read.R"
+  expect_length(astr:::visualization_data(audit)$dependencies, 0L)
+  audit$runtime$runs[[1L]]$script <- ".worktrees-backup/write.R"
+  audit$runtime$runs[[2L]]$script <- ".worktree.R"
+  expect_length(astr:::visualization_data(audit)$dependencies, 1L)
+})
+
 test_that("comparison uses script paths and preserves absent or changed counterparts", {
   audit <- visualization_fixture()
   baseline <- visualization_fixture()

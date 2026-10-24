@@ -18,7 +18,9 @@ is_within <- function(path, root) {
 }
 
 excluded_by <- function(path, exclude) {
-  if (".git" %in% strsplit(path, "/", fixed = TRUE)[[1L]]) return("git_metadata")
+  parts <- strsplit(path, "/", fixed = TRUE)[[1L]]
+  if (".git" %in% parts) return("git_metadata")
+  if (any(parts %in% c(".worktree", ".worktrees"))) return("worktree")
   for (item in exclude) {
     if (identical(path, item) || startsWith(path, paste0(item, "/"))) return(item)
   }

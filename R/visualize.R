@@ -51,7 +51,7 @@ visualization_runs <- function(audit) {
   visualization_index(runs, "script", "runs")
   statuses <- c("excluded", "unavailable", "pending", "running", "succeeded", "failed", "timed_out",
                 "children_terminated", "launch_failed", "observer_failed", "source_changed", "not_run")
-  lapply(seq_along(runs), function(i) {
+  runs <- lapply(seq_along(runs), function(i) {
     run <- runs[[i]]
     if (length(run$status) != 1L || !run$status %in% statuses) stop("Invalid recorded run status.", call. = FALSE)
     seconds <- run$elapsed_seconds
@@ -63,12 +63,14 @@ visualization_runs <- function(audit) {
          seconds = seconds, exitCode = run$exit_status, sourceMd5 = run$source_md5,
          workingDirectory = run$working_directory, args = run$args, timeout = run$timeout_seconds)
   })
+  Filter(function(run) is.null(excluded_by(run$script, ".astr")), runs)
 }
 
 visualization_data <- function(audit, baseline = NULL, title = NULL) {
   runtime <- audit$runtime
   runs <- visualization_runs(audit)
   run_ids <- vapply(runs, `[[`, "", "id")
+  recorded_run_ids <- vapply(runtime$runs, `[[`, "", "id")
   ops <- visualization_index(runtime$operations, "id", "operations")
   files <- visualization_index(runtime$files, "id", "files")
   versions <- visualization_index(runtime$versions, "id", "versions")
@@ -81,7 +83,8 @@ visualization_data <- function(audit, baseline = NULL, title = NULL) {
   path <- function(x) visualization_path(x, runtime, audit$root)
   operations <- list()
   for (op in ops) {
-    if (length(op$run_id) != 1L || !op$run_id %in% run_ids) stop("Missing run reference in operation.", call. = FALSE)
+    if (length(op$run_id) != 1L || !op$run_id %in% recorded_run_ids) stop("Missing run reference in operation.", call. = FALSE)
+    if (!op$run_id %in% run_ids) next
     counted <- isTRUE(op$counts_as_access)
     device <- identical(op$effect, "device_open") && is.null(op$internal_to)
     if (!counted && !device) next
@@ -103,7 +106,7 @@ visualization_data <- function(audit, baseline = NULL, title = NULL) {
     read <- reference(ops, dependency$operation_id, "read operation")
     file <- reference(files, dependency$file_id, "file")
     candidates <- lapply(dependency$candidate_version_ids, function(id) reference(versions, id, "version"))
-    if (!identical(file$scope, "workspace") || !identical(read$resource, "data") ||
+    if (!read$run_id %in% run_ids || !identical(file$scope, "workspace") || !identical(read$resource, "data") ||
         !identical(read$operation, "read") || !isTRUE(read$counts_as_access) ||
         !identical(read$status, "returned")) next
     for (version in candidates) {
@@ -113,7 +116,7 @@ visualization_data <- function(audit, baseline = NULL, title = NULL) {
       if (!identical(write$operation, "write") || !isTRUE(write$counts_as_access)) {
         stop("Version does not refer to a counted write operation.", call. = FALSE)
       }
-      if (identical(write$run_id, read$run_id)) next
+      if (!write$run_id %in% run_ids || identical(write$run_id, read$run_id)) next
       edges[[length(edges) + 1L]] <- list(from = write$run_id, to = read$run_id,
         path = path(file$logical_path), fileId = file$id,
         writeOperation = write$id, readOperation = read$id, versionId = version$id,
@@ -129,6 +132,8 @@ visualization_data <- function(audit, baseline = NULL, title = NULL) {
          previousOperation = overwrite$previous_operation_id, previousVersion = overwrite$previous_version_id,
          versionId = overwrite$version_id, relation = overwrite$relation)
   })
+  overwrites <- Filter(function(overwrite) overwrite$runId %in% run_ids, overwrites)
+  issues <- Filter(function(issue) is.null(issue$run_id) || issue$run_id %in% run_ids, runtime$issues)
   before <- if (is.null(baseline)) list() else visualization_runs(baseline)
   names(before) <- vapply(before, `[[`, "", "script")
   runs <- lapply(runs, function(run) {
@@ -149,7 +154,7 @@ visualization_data <- function(audit, baseline = NULL, title = NULL) {
        status = audit$status, coverage = audit$coverage$runtime, limitations = audit$coverage$limitations,
        generatedAt = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"),
        runs = runs, operations = operations, dependencies = edges, overwrites = overwrites,
-       issues = runtime$issues, baseline = !is.null(baseline),
+       issues = issues, baseline = !is.null(baseline),
        baselineOnly = as.list(setdiff(names(before), vapply(runs, `[[`, "", "script"))))
 }
 

@@ -66,7 +66,6 @@
   }
   function inScope(script) {
     if (state.scope === "all") return true;
-    if (state.scope === "project") return !script.startsWith(".worktrees/");
     return script.startsWith(`${state.scope.slice(5)}/`);
   }
   function currentView() {
@@ -157,9 +156,6 @@
   scopeSelect.setAttribute("aria-label", "表示範囲");
   const addScope = (value, label) => { const option = el("option", "", label); option.value = value; scopeSelect.append(option); };
   addScope("all", `すべて (${data.runs.length}本)`);
-  if (data.runs.some(run => run.script.startsWith(".worktrees/"))) {
-    addScope("project", `プロジェクト本体 (${data.runs.filter(run => !run.script.startsWith(".worktrees/")).length}本)`);
-  }
   const directories = new Set();
   for (const run of data.runs) {
     const parts = run.script.split("/");
