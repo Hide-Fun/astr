@@ -1,5 +1,5 @@
 event_line <- function(run, sequence, type, data) {
-  jsonlite::toJSON(list(schema_version = "0.4.0", run_id = run,
+  jsonlite::toJSON(list(schema_version = "0.4.1", run_id = run,
     event_id = paste(run, sequence, sep = ":"), sequence = sequence, pid = 1L, time = 0,
     type = type, data = data), auto_unbox = TRUE, null = "null")
 }
@@ -55,7 +55,7 @@ test_that("a truncated event is preserved before the next run appends its journa
   dir.create(file.path(output, "logs"))
   path <- file.path(output, "events.jsonl")
   first <- event_line("run-0001", 1L, "run_start", start_data())
-  tail <- charToRaw('{"schema_version":"0.4.0","run_id":')
+  tail <- charToRaw('{"schema_version":"0.4.1","run_id":')
   writeBin(c(charToRaw(paste0(first, "\n")), tail), path)
   before <- astr:::read_runtime_events(path, "run-0001")
   expect_equal(before$issues[[1L]]$code, "truncated_event")

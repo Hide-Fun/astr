@@ -16,13 +16,13 @@ read_runtime_events <- function(file, run_ids) {
         line = i, message = "Event JSON could not be read.")
       next
     }
-    valid <- is.list(event) && identical(event$schema_version, "0.4.0") &&
+    valid <- is.list(event) && identical(event$schema_version, "0.4.1") &&
       is.character(event$run_id) && length(event$run_id) == 1L && event$run_id %in% run_ids &&
       is.numeric(event$sequence) && length(event$sequence) == 1L && is.finite(event$sequence) &&
       event$sequence == (sequences[[event$run_id]] %or% 0L) + 1L &&
       identical(event$event_id, paste(event$run_id, event$sequence, sep = ":")) && is.list(event$data) &&
       is.character(event$type) && length(event$type) == 1L && event$type %in% c("run_start", "run_end", "target_start",
-        "operation_start", "operation_path", "operation_end", "invocation_start", "invocation_path", "invocation_end", "working_directory_changed")
+        "operation_start", "operation_path", "operation_end", "invocation_start", "invocation_path", "invocation_end", "working_directory_changed", "exit_request", "exit_cancelled")
     if (!isTRUE(valid)) {
       issues[[length(issues) + 1L]] <- list(code = "invalid_event", line = i, message = "Event identity or sequence is inconsistent.")
       next
@@ -34,7 +34,8 @@ read_runtime_events <- function(file, run_ids) {
       operation_path = c("id", "path"), operation_end = c("id", "status", "message", "effect", "path_reason", "after"),
       invocation_start = c("id", "parent_id", "parent_operation_id", "kind", "target"),
       invocation_path = c("id", "path"), invocation_end = c("id", "status", "message"),
-      working_directory_changed = c("operation_id", "working_directory"))
+      working_directory_changed = c("operation_id", "working_directory"),
+      exit_request = "id", exit_cancelled = c("id", "message"))
     payload <- event$data
     valid <- all(required %in% names(payload))
     if ("id" %in% required) valid <- valid && is.character(payload$id) && length(payload$id) == 1L && startsWith(payload$id, paste0(event$run_id, ":"))
@@ -87,6 +88,18 @@ runtime_journal_complete <- function(events, run_id, outcome) {
     identical(ends[[1L]]$data$status, outcome$status) &&
     identical(ends[[1L]]$data$target_code_started, outcome$target_code_started) &&
     sum(types == "target_start") == as.integer(outcome$target_code_started)
+}
+
+runtime_exit_requested <- function(events, run_id) {
+  current <- Filter(function(x) x$run_id == run_id, events)
+  types <- vapply(current, function(x) x$type, "")
+  if (sum(types == "run_start") != 1L || sum(types == "target_start") != 1L || "run_end" %in% types) return(FALSE)
+  pending <- character()
+  for (event in current) {
+    if (event$type == "exit_request") pending <- c(pending, event$data$id)
+    if (event$type == "exit_cancelled") pending <- setdiff(pending, event$data$id)
+  }
+  length(pending) > 0L
 }
 
 runtime_records <- function(events) {
@@ -275,12 +288,15 @@ integrate_runtime <- function(plan, runs, event_file, workspace, output_dir, cop
   result$status <- if (partial) "partial" else "completed"
   result$coverage$target_code_executed <- length(records$started_run_ids) > 0L
   result$coverage$scope <- "static_and_R_API"
-  result$coverage$runtime <- if (partial || length(issues) || any(!terminal %in% c("succeeded", "excluded"))) "partial" else "completed"
+  explicit_exit <- any(vapply(runs, function(x) identical(x$reason, "target_called_quit"), logical(1)))
+  result$coverage$runtime <- if (partial || length(issues) || explicit_exit || any(!terminal %in% c("succeeded", "excluded"))) "partial" else "completed"
   result$coverage$limitations <- c(result$coverage$limitations, list(
-    "Runtime observes supported R API calls during entry evaluation, not arbitrary native or child-process file operations; R startup and session shutdown are outside this observation window.",
+    "Runtime observes supported R API calls during entry evaluation, not arbitrary native or child-process file operations; complete startup and shutdown coverage is not guaranteed.",
     "Successful API return is recorded separately from attempted, failed and incomplete calls; graphics events only report device opening.",
     "Supplied path expressions are forced once at the API's normal evaluation point; omitted paths and connection objects may remain unresolved.",
     "The source-expression launcher and wrapped calls preserve tested argument/local-environment behavior, but are not identical to an uninstrumented Rscript invocation.",
+    "During observation, the public commandArgs API identifies the workspace entry script and preserves trailing arguments; native process arguments still identify the observer launcher.",
+    "Explicit quit/q requests are paired with the process exit status. Active calls may remain incomplete, and shutdown coverage is partial even when the process exits successfully.",
     "Runtime versions describe observed API history. Read-to-version links remain candidates because unobserved writes and alias changes may exist.",
     "macOS limits direct filesystem writes and network access for the worker and inherited children; this is not a general hostile-code isolation claim."))
   result$runtime <- c(list(plan_file = file.path(output_dir, "plan.json"), events_file = event_file,

@@ -1,11 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "astr audit 0.4.0",
+  "title": "astr audit 0.4.1",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "tool", "mode", "status", "root", "configuration", "files", "scripts", "exclusions", "io", "diagnostics", "graph", "findings", "coverage", "summary"],
   "properties": {
-    "schema_version": {"const": "0.4.0"},
+    "schema_version": {"const": "0.4.1"},
     "tool": {
       "type": "object", "additionalProperties": false,
       "required": ["name", "version", "rule_version", "r_version"],

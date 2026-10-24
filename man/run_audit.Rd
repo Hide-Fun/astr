@@ -25,6 +25,10 @@ next entry. Process groups, inherited tracking markers, and known descendants
 are used for cleanup. Observation or process-control failures stop later entries.
 Background processes stopped at entry exit are reported separately. Changed
 workspace source files are not silently substituted for the planned code.
+Explicit \code{quit()} and \code{q()} requests retain the native exit status and
+\code{runLast} behavior. A recorded request followed by a normal process exit
+continues with the next entry; rejected requests are recorded as cancelled.
+Coverage remains partial because active calls and shutdown may be incomplete.
 
 Operations record start, supplied-path evaluation, and completion or failure.
 Path expressions are forced once at the API's normal evaluation point. Source
@@ -34,10 +38,15 @@ unobserved candidates remain. Runtime argument values are not dumped as call tex
 
 Versions describe observed API history. Read-to-version links remain candidates,
 and failed, incomplete, or overlapping writes retain uncertainty. Native and
-child-process file operations, R startup, and session shutdown are outside this
-observation window. Graphics calls report device opening, not completed files.
+child-process file operations and complete startup/shutdown behavior are not
+covered. Graphics calls report device opening, not completed files.
 Omitted paths and connection objects can remain unresolved. A source-expression
 launcher and wrapped call stack differ from direct Rscript execution.
+During observation, \code{commandArgs()} and \code{base::commandArgs()} identify
+the workspace entry script in the pre-\code{--args} \code{--file} argument.
+Trailing arguments are preserved, including values beginning with \code{--file=}.
+Nested source calls retain the entry script's arguments. Native process arguments
+and \code{.Internal(commandArgs())} still identify the observer launcher.
 }
 \value{
 An audit result with \code{mode = "runtime"}, per-run statuses, invocations,

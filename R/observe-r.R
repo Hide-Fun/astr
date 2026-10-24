@@ -78,7 +78,7 @@ runtime_source <- function(site, calls, job, rule, rules) {
 
 new_runtime_observer <- function(job) {
   state <- new.env(parent = emptyenv())
-  state$sequence <- state$operation <- state$invocation <- state$cwd_epoch <- 0L
+  state$sequence <- state$operation <- state$invocation <- state$cwd_epoch <- state$exit_request <- 0L
   state$fault <- NULL
   state$busy <- FALSE
   state$active <- list()
@@ -103,7 +103,7 @@ new_runtime_observer <- function(job) {
     on.exit({ state$busy <- previous }, add = TRUE)
     tryCatch({
       state$sequence <- state$sequence + 1L
-      event <- list(schema_version = "0.4.0", run_id = job$run$id,
+      event <- list(schema_version = "0.4.1", run_id = job$run$id,
         event_id = paste(job$run$id, state$sequence, sep = ":"), sequence = state$sequence,
         pid = Sys.getpid(), time = as.numeric(Sys.time()), type = type, data = data)
       text <- to_json(event, auto_unbox = TRUE, null = "null", na = "null", digits = NA)
@@ -207,6 +207,22 @@ new_runtime_observer <- function(job) {
     finish("returned")
     if (answer$visible) answer$value else invisible(answer$value)
   }
+  install <- function(rule, wrapper) {
+    locations <- list(asNamespace(rule$package))
+    if (rule$package == "base") locations <- c(locations, list(baseenv()))
+    attached <- paste0("package:", rule$package)
+    if (attached %in% search() && rule$package != "base") locations <- c(locations, list(as.environment(attached)))
+    for (location in locations) {
+      # Only the worker installs these wrappers. Explicit binding replacement
+      # preserves lazy arguments without trace exit hooks changing on.exit().
+      locked <- bindingIsLocked(rule$name, location)
+      state$bindings[[length(state$bindings) + 1L]] <- list(environment = location, name = rule$name,
+        original = get(rule$name, location, inherits = FALSE), wrapper = wrapper, locked = locked)
+      if (locked) unlockBinding(rule$name, location)
+      assign(rule$name, wrapper, location)
+      if (locked) lockBinding(rule$name, location)
+    }
+  }
   for (key in names(primary)) {
     rule <- primary[[key]]
     scope <- new.env(parent = environment(originals[[key]]))
@@ -222,23 +238,41 @@ new_runtime_observer <- function(job) {
       .astr_calls <- sys.calls()
       .astr_invoke(.astr_key, .astr_call, .astr_caller, .astr_parent, .astr_site, .astr_calls)
     })
-    locations <- list(asNamespace(rule$package))
-    if (rule$package == "base") locations <- c(locations, list(baseenv()))
-    attached <- paste0("package:", rule$package)
-    if (attached %in% search() && rule$package != "base") locations <- c(locations, list(as.environment(attached)))
-    for (location in locations) {
-      # Only the worker installs these wrappers. Explicit binding replacement
-      # preserves lazy arguments without trace exit hooks changing on.exit().
-      locked <- bindingIsLocked(rule$name, location)
-      state$bindings[[length(state$bindings) + 1L]] <- list(environment = location, name = rule$name,
-        original = originals[[key]], wrapper = wrapper, locked = locked)
-      if (locked) unlockBinding(rule$name, location)
-      assign(rule$name, wrapper, location)
-      if (locked) lockBinding(rule$name, location)
-    }
+    install(rule, wrapper)
   }
+  # Rscript starts the observer file, so its native argv names worker.R.
+  # Present the entry script through the public R API without changing user
+  # arguments after --args, including an argument that itself starts --file=.
+  arguments <- base::commandArgs()
+  separator <- match("--args", arguments, length(arguments) + 1L)
+  entry_argument <- which(startsWith(arguments[seq_len(separator - 1L)], "--file="))
+  if (length(entry_argument) != 1L) observer_error("Worker Rscript entry argument could not be identified.")
+  arguments[[entry_argument]] <- paste0("--file=", file.path(job$workspace, job$run$script))
+  command_args <- function(trailingOnly = FALSE) {
+    if (trailingOnly) {
+      position <- match("--args", arguments, 0L)
+      if (position) arguments[-seq_len(position)] else character()
+    } else arguments
+  }
+  install(list(package = "base", name = "commandArgs"), command_args)
   intact <- function() all(vapply(state$bindings, function(x)
     identical(get(x$name, x$environment, inherits = FALSE), x$wrapper), logical(1)))
+  original_quit <- base::quit
+  quit_session <- function(save = "default", status = 0, runLast = TRUE) {
+    save <- save
+    status <- status
+    runLast <- runLast
+    if (!intact()) observer_error("R observation hooks were changed before quit().")
+    state$exit_request <- state$exit_request + 1L
+    id <- paste0(job$run$id, ":exit:", state$exit_request)
+    record("exit_request", list(id = id))
+    tryCatch(original_quit(save, status, runLast), error = function(error) {
+      record("exit_cancelled", list(id = id, message = conditionMessage(error)))
+      stop(error)
+    })
+  }
+  install(list(package = "base", name = "quit"), quit_session)
+  install(list(package = "base", name = "q"), quit_session)
   close_observer <- function() {
     for (binding in rev(state$bindings)) {
       if (bindingIsLocked(binding$name, binding$environment)) unlockBinding(binding$name, binding$environment)

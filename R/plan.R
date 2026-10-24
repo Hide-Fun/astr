@@ -112,7 +112,7 @@ plan_audit <- function(root = ".", include = character(), exclude = character(),
       reason = if (status == "excluded") "user_requested" else if (status == "unavailable") script$status else NULL,
       working_directory = wd, args = as.list(args), timeout_seconds = timeout)
   }
-  list(schema_version = "0.4.0", type = "execution_plan", audit = audit,
+  list(schema_version = "0.4.1", type = "execution_plan", audit = audit,
        execution = list(rscript = rscript, library_paths = as.list(library_paths), startup_flags = list("--vanilla"),
          launcher = "Rscript_source_expressions", environment = "inherited_values_not_recorded",
          stdin = "closed", protection = "macos_write_restricted", network = "denied",
@@ -127,9 +127,9 @@ plan_audit <- function(root = ".", include = character(), exclude = character(),
 }
 
 validate_execution_plan <- function(plan) {
-  if (!is.list(plan) || !identical(plan$schema_version, "0.4.0") || !identical(plan$type, "execution_plan") ||
-      !identical(plan$audit$schema_version, "0.4.0") || !identical(plan$audit$mode, "static") ||
-      !identical(plan$audit$tool$version, .astr_version)) stop("Expected an astr 0.4.0 execution plan from this tool version.", call. = FALSE)
+  if (!is.list(plan) || !identical(plan$schema_version, "0.4.1") || !identical(plan$type, "execution_plan") ||
+      !identical(plan$audit$schema_version, "0.4.1") || !identical(plan$audit$mode, "static") ||
+      !identical(plan$audit$tool$version, .astr_version)) stop("Expected an astr 0.4.1 execution plan from this tool version.", call. = FALSE)
   if (!identical(plan$execution$protection, "macos_write_restricted") ||
       !identical(plan$execution$network, "denied") ||
       !identical(plan$execution$startup_flags, list("--vanilla")) ||

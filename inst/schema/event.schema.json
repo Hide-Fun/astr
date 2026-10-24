@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "astr R API event 0.4.0",
+  "title": "astr R API event 0.4.1",
   "type": "object", "additionalProperties": false,
   "required": ["schema_version", "run_id", "event_id", "sequence", "pid", "time", "type", "data"],
   "properties": {
-    "schema_version": {"const": "0.4.0"}, "run_id": {"type": "string"}, "event_id": {"type": "string"},
+    "schema_version": {"const": "0.4.1"}, "run_id": {"type": "string"}, "event_id": {"type": "string"},
     "sequence": {"type": "integer", "minimum": 1}, "pid": {"type": "integer", "minimum": 1}, "time": {"type": "number"},
-    "type": {"enum": ["run_start", "run_end", "target_start", "operation_start", "operation_path", "operation_end", "invocation_start", "invocation_path", "invocation_end", "working_directory_changed"]},
+    "type": {"enum": ["run_start", "run_end", "target_start", "operation_start", "operation_path", "operation_end", "invocation_start", "invocation_path", "invocation_end", "working_directory_changed", "exit_request", "exit_cancelled"]},
     "data": {
       "type": "object", "additionalProperties": false,
       "properties": {
@@ -37,7 +37,9 @@
     {"if": {"properties": {"type": {"const": "invocation_start"}}}, "then": {"properties": {"data": {"required": ["id", "parent_id", "parent_operation_id", "kind", "target"]}}}},
     {"if": {"properties": {"type": {"const": "invocation_path"}}}, "then": {"properties": {"data": {"required": ["id", "path"]}}}},
     {"if": {"properties": {"type": {"const": "invocation_end"}}}, "then": {"properties": {"data": {"required": ["id", "status", "message"]}}}},
-    {"if": {"properties": {"type": {"const": "working_directory_changed"}}}, "then": {"properties": {"data": {"required": ["operation_id", "working_directory"]}}}}
+    {"if": {"properties": {"type": {"const": "working_directory_changed"}}}, "then": {"properties": {"data": {"required": ["operation_id", "working_directory"]}}}},
+    {"if": {"properties": {"type": {"const": "exit_request"}}}, "then": {"properties": {"data": {"required": ["id"]}}}},
+    {"if": {"properties": {"type": {"const": "exit_cancelled"}}}, "then": {"properties": {"data": {"required": ["id", "message"]}}}}
   ],
   "$defs": {"nullable_string": {"type": ["string", "null"]}}
 }

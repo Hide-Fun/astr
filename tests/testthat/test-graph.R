@@ -158,7 +158,7 @@ test_that("graph and finding references survive JSON and remain deterministic", 
   output <- tempfile(fileext = ".json")
   write_audit(result, output)
   parsed <- jsonlite::fromJSON(output, simplifyVector = FALSE)
-  expect_equal(parsed$schema_version, "0.4.0")
+  expect_equal(parsed$schema_version, "0.4.1")
   access_ids <- vapply(parsed$graph$accesses, `[[`, "", "id")
   io_ids <- vapply(parsed$io, `[[`, "", "id")
   expect_true(all(vapply(parsed$graph$accesses, function(x) x$io_id %in% io_ids, logical(1))))

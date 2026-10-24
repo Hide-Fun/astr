@@ -1,4 +1,4 @@
-.astr_version <- "0.0.4"
+.astr_version <- "0.0.5"
 
 audit_project <- function(root = ".", include = character(), exclude = character(), max_expansions = 100L) {
   if (!is.character(root) || length(root) != 1L || is.na(root) || !dir.exists(root)) {
@@ -54,7 +54,7 @@ audit_project <- function(root = ".", include = character(), exclude = character
   }
   if (length(scripts)) scripts <- scripts[order(vapply(scripts, `[[`, "", "path"), method = "radix")]
   relationships <- build_dependency_graph(io, scripts, root)
-  list(schema_version = "0.4.0", tool = list(name = "astr", version = .astr_version,
+  list(schema_version = "0.4.1", tool = list(name = "astr", version = .astr_version,
        rule_version = "4", r_version = as.character(getRversion())),
        mode = "static", status = "completed", root = root,
        configuration = list(include = as.list(include), exclude = as.list(exclude),
@@ -86,8 +86,8 @@ audit_project <- function(root = ".", include = character(), exclude = character
 }
 
 write_audit <- function(audit, file = "") {
-  if (!is.list(audit) || !identical(audit$schema_version, "0.4.0")) {
-    stop("audit must be an astr audit result with schema version 0.4.0.", call. = FALSE)
+  if (!is.list(audit) || !identical(audit$schema_version, "0.4.1")) {
+    stop("audit must be an astr audit result with schema version 0.4.1.", call. = FALSE)
   }
   write_json_document(audit, file)
   invisible(audit)

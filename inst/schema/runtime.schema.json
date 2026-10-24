@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "astr runtime observation 0.4.0",
+  "title": "astr runtime observation 0.4.1",
   "type": "object", "additionalProperties": false,
   "required": ["plan_file", "events_file", "workspace", "source_root", "protection", "initial_files", "runs", "issues", "invocations", "operations", "static_links", "files", "versions", "dependencies", "overwrites", "copied_symlinks", "copy_exclusions"],
   "properties": {

@@ -288,10 +288,21 @@ run_audit <- function(plan, output_dir) {
       if (!is.null(interrupted)) issues[[length(issues) + 1L]] <- interrupted
     } else if (!completed_valid) {
       recorded <- read_runtime_events(events_file, vapply(runs, function(x) x$id, ""))
-      worker_started <- any(vapply(recorded$events, function(x) x$run_id == run$id && x$type == "run_start", logical(1)))
-      runs[[i]]$status <- if (worker_started) "observer_failed" else "launch_failed"
-      runs[[i]]$reason <- if (worker_started) "worker_completion_not_recorded" else "worker_start_not_recorded"
-      aborted <- TRUE
+      exit_status <- runs[[i]]$exit_status
+      if (!length(recorded$issues) && runtime_exit_requested(recorded$events, run$id) &&
+          length(exit_status) == 1L && is.finite(exit_status) && exit_status >= 0L) {
+        runs[[i]]$status <- if (exit_status == 0L) "succeeded" else "failed"
+        runs[[i]]$reason <- "target_called_quit"
+        if (exit_status == 0L && length(killed)) {
+          runs[[i]]$status <- "children_terminated"
+          runs[[i]]$reason <- "background_work_stopped_at_entry_exit"
+        }
+      } else {
+        worker_started <- any(vapply(recorded$events, function(x) x$run_id == run$id && x$type == "run_start", logical(1)))
+        runs[[i]]$status <- if (worker_started) "observer_failed" else "launch_failed"
+        runs[[i]]$reason <- if (worker_started) "worker_completion_not_recorded" else "worker_start_not_recorded"
+        aborted <- TRUE
+      }
     } else {
       runs[[i]]$status <- completed$status
       runs[[i]]["reason"] <- list(completed$message)

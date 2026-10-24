@@ -1,10 +1,10 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "astr execution plan 0.4.0",
+  "title": "astr execution plan 0.4.1",
   "type": "object", "additionalProperties": false,
   "required": ["schema_version", "type", "audit", "execution", "ordering", "runs"],
   "properties": {
-    "schema_version": {"const": "0.4.0"}, "type": {"const": "execution_plan"},
+    "schema_version": {"const": "0.4.1"}, "type": {"const": "execution_plan"},
     "audit": {"allOf": [{"$ref": "audit.schema.json"}, {"properties": {"mode": {"const": "static"}}}]},
     "execution": {
       "type": "object", "additionalProperties": false,

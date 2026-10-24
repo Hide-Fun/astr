@@ -50,6 +50,36 @@ test_that("non-ASCII project filenames survive the protected working copy", {
   expect_false(file.exists(file.path(root, "結果.txt")))
 })
 
+test_that("commandArgs identifies the entry script while preserving trailing arguments", {
+  runtime_macos()
+  root <- project(list(
+    "project.marker" = "test",
+    "scripts/解析 step.R" = c(
+      'argv <- commandArgs()',
+      'stopifnot(identical(argv, base::commandArgs()))',
+      'prefix <- argv[seq_len(match("--args", argv, length(argv) + 1L) - 1L)]',
+      'entry <- normalizePath(sub("^--file=", "", grep("^--file=", prefix, value = TRUE)), mustWork = TRUE)',
+      'root <- dirname(dirname(entry))',
+      'stopifnot(file.exists(file.path(root, "project.marker")))',
+      'source(file.path(dirname(entry), "helper.R"))',
+      'saveRDS(list(entry = entry, argv = argv, args = commandArgs(TRUE), helper = helper_value), "observed.rds")'),
+    "scripts/helper.R" = c(
+      'stopifnot(identical(commandArgs(), argv))',
+      'helper_value <- 17')))
+  dir.create(file.path(root, "run from"))
+  args <- c("alpha space", "--file=user-value", "日本語", "--args", "")
+  result <- execute_fixture(root, skip = "scripts/helper.R",
+    settings = list("scripts/解析 step.R" = list(working_directory = "run from", args = args)))
+  expect_equal(result$runtime$runs[[1L]]$status, "succeeded")
+  observed <- readRDS(file.path(result$runtime$workspace, "run from", "observed.rds"))
+  expect_equal(observed$entry, file.path(result$runtime$workspace, "scripts", "解析 step.R"))
+  expect_equal(observed$args, args)
+  expect_equal(observed$helper, 17)
+  expect_false(any(grepl("worker.R", observed$argv, fixed = TRUE)))
+  expect_false(file.exists(file.path(root, "run from", "observed.rds")))
+  expect_length(result$runtime$issues, 0L)
+})
+
 test_that("supplied promises, local source environments, chdir, load and save retain their behavior", {
   runtime_macos()
   root <- project(list("main.R" = c(
@@ -161,6 +191,33 @@ test_that("background work stopped at entry exit is reported separately", {
   expect_equal(result$runtime$runs[[1L]]$status, "children_terminated")
   expect_true(length(result$runtime$runs[[1L]]$descendants_terminated) >= 1L)
   expect_equal(result$coverage$runtime, "partial")
+})
+
+test_that("explicit quit preserves exit status and shutdown behavior without stopping later entries", {
+  runtime_macos()
+  root <- project(list(
+    "a-success.R" = c('.Last <- function() writeLines("shutdown", "last.txt")',
+      'saveRDS(1, "before.rds")', 'q(save = "no", status = 0L)', 'stop("not reached")'),
+    "b-failure.R" = c('.Last <- function() writeLines("unexpected", "unexpected.txt")',
+      'base::quit(save = "no", status = 7L, runLast = FALSE)', 'stop("not reached")'),
+    "c-cancelled.R" = c('try(quit(save = "invalid"), silent = TRUE)',
+      'writeLines("continued", "cancelled.txt")'),
+    "d-after.R" = 'writeLines("after", "after.txt")'))
+  result <- execute_fixture(root)
+  expect_equal(vapply(result$runtime$runs, `[[`, "", "status"), c("succeeded", "failed", "succeeded", "succeeded"))
+  expect_equal(vapply(result$runtime$runs, `[[`, 0L, "exit_status"), c(0L, 7L, 0L, 0L))
+  expect_equal(result$runtime$runs[[1L]]$reason, "target_called_quit")
+  expect_equal(result$runtime$runs[[2L]]$reason, "target_called_quit")
+  expect_equal(readLines(file.path(result$runtime$workspace, "last.txt")), "shutdown")
+  expect_false(file.exists(file.path(result$runtime$workspace, "unexpected.txt")))
+  expect_equal(readLines(file.path(result$runtime$workspace, "cancelled.txt")), "continued")
+  expect_equal(readLines(file.path(result$runtime$workspace, "after.txt")), "after")
+  expect_equal(result$status, "completed")
+  expect_equal(result$coverage$runtime, "partial")
+  expect_length(result$runtime$issues, 0L)
+  events <- astr:::read_runtime_events(result$runtime$events_file, vapply(result$runtime$runs, `[[`, "", "id"))$events
+  expect_true(astr:::runtime_exit_requested(events, result$runtime$runs[[1L]]$id))
+  expect_false(astr:::runtime_exit_requested(events, result$runtime$runs[[3L]]$id))
 })
 
 test_that("observer failure stops later entries and launch failure is distinct", {
