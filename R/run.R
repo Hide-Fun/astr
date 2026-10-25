@@ -50,8 +50,8 @@ write_runtime_snapshot <- function(result, output_dir, json_cache = NULL) {
   target <- file.path(output_dir, "audit.json")
   temporary <- paste0(target, ".tmp")
   if (is.null(json_cache)) write_audit(result, temporary) else {
-    text <- runtime_snapshot_json(result, json_cache)
-    writeLines(text, temporary, useBytes = TRUE)
+    fragments <- runtime_json_fragments(result, json_cache)
+    writeLines(c(fragments, "\n"), temporary, sep = "", useBytes = TRUE)
   }
   if (!file.rename(temporary, target)) stop("Could not save the runtime audit.", call. = FALSE)
   invisible(result)

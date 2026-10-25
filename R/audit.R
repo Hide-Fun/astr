@@ -94,8 +94,8 @@ write_audit <- function(audit, file = "") {
 }
 
 write_json_document <- function(value, file) {
-  text <- jsonlite::toJSON(value, auto_unbox = TRUE, null = "null", na = "null",
-                           pretty = TRUE, digits = NA)
+  text <- yyjsonr::write_json_str(value, auto_unbox = TRUE,
+    num_specials = "null", str_specials = "null", pretty = TRUE, digits = -1L)
   if (identical(file, "")) {
     cat(text, "\n", sep = "")
   } else {

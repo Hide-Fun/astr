@@ -61,6 +61,8 @@ Aggregation consumes each worker's records once and retains file versions and
 dependencies across workers. Status-only snapshots reuse the observed result.
 JSON snapshots also reuse encoded fields and unchanged chunks of record arrays.
 Changed or appended chunks are encoded again, including edits to earlier records.
+Encoded fragments are retained in memory for the run and written directly without
+assembling a new document-wide string.
 Every snapshot still writes the complete JSON document through a temporary file.
 A controlled timeout can preserve an unfinished final event separately before
 the next worker starts.
