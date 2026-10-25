@@ -16,7 +16,7 @@ Rの抽象構文木（AST）をたどり、入出力とファイルパスを調�
 
 ## 現在の使い方
 
-R 4.1以降と`jsonlite`、`igraph`、`processx`、`ps`が必要です。
+R 4.1以降と`jsonlite`、`yyjsonr`、`igraph`、`processx`、`ps`が必要です。
 実行観測は現在macOSの`/usr/bin/sandbox-exec`を使います。静的解析と計画作成は対象コードを実行しません。
 ソースを取得したディレクトリから、パッケージをインストールせずにCLIを使えます。
 
