@@ -46,10 +46,13 @@ runtime_implementation <- function() {
        root = normalizePath(root, winslash = "/", mustWork = TRUE))
 }
 
-write_runtime_snapshot <- function(result, output_dir) {
+write_runtime_snapshot <- function(result, output_dir, json_cache = NULL) {
   target <- file.path(output_dir, "audit.json")
   temporary <- paste0(target, ".tmp")
-  write_audit(result, temporary)
+  if (is.null(json_cache)) write_audit(result, temporary) else {
+    text <- runtime_snapshot_json(result, json_cache)
+    writeLines(text, temporary, useBytes = TRUE)
+  }
   if (!file.rename(temporary, target)) stop("Could not save the runtime audit.", call. = FALSE)
   invisible(result)
 }
@@ -133,6 +136,7 @@ run_audit <- function(plan, output_dir) {
   })
   issues <- list()
   aggregation <- new_runtime_aggregation(workspace, root)
+  json_cache <- new.env(parent = emptyenv())
   active_process <- NULL
   active_group <- NULL
   on.exit({
@@ -146,7 +150,7 @@ run_audit <- function(plan, output_dir) {
     result <- integrate_runtime(plan, runs, events_file, workspace, output_dir, copy$inventory, issues, aggregation)
     result$runtime$copied_symlinks <- copy$links
     result$runtime$copy_exclusions <- as.list(exclude)
-    write_runtime_snapshot(result, output_dir)
+    write_runtime_snapshot(result, output_dir, json_cache)
     result
   }
   save_result()

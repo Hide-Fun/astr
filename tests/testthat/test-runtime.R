@@ -56,6 +56,9 @@ test_that("protected runs retain overwrites, intermediate versions, failures, an
   expect_equal(result$runtime[names(graph)], graph)
   saved <- jsonlite::fromJSON(file.path(dirname(result$runtime$workspace), "audit.json"), simplifyVector = FALSE)
   expect_equal(saved$summary$observed_overwrites, 4L)
+  expect_identical(paste(readLines(file.path(dirname(result$runtime$workspace), "audit.json"),
+    warn = FALSE, encoding = "UTF-8"), collapse = "\n"),
+    as.character(jsonlite::toJSON(result, auto_unbox = TRUE, null = "null", na = "null", pretty = TRUE, digits = NA)))
   expect_error(run_audit(plan_audit(root), dirname(result$runtime$workspace)), "new or empty")
 })
 

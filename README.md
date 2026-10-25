@@ -281,6 +281,8 @@ APIの`max_expansions`またはCLIの`--max-expansions`で、状態数、候補�
 
 集計は終了したスクリプトの追加記録を一度ずつ読み、ファイルの版と依存関係を引き継ぎます。
 次のスクリプトの開始前や最終保存では集計済みの結果を再利用します。
+JSON保存でも、変更のない項目の変換結果を再利用します。操作履歴などの配列は小さなまとまりごとに比較し、追加や変更があった部分だけを再変換します。
+各保存時点の`audit.json`には従来どおり全体を出力し、一時ファイルから置き換えます。
 
 `runtime.invocations`で単独実行と`source()`ごとの呼び出しを、`runtime.operations`で各API操作を区別します。
 ソース参照が一意に対応した場合は`runtime.static_links`と`io[].runtime_operation_ids`で結び、`io[].execution`を`observed_call`にします。
