@@ -8,7 +8,7 @@ read_runtime_events <- function(file, run_ids) {
     close(stream)
   }
   events <- issues <- list()
-  sequences <- list()
+  sequences <- new.env(parent = emptyenv())
   for (i in seq_along(lines)) {
     event <- tryCatch(jsonlite::fromJSON(lines[[i]], simplifyVector = FALSE), error = function(e) NULL)
     if (is.null(event)) {
@@ -52,7 +52,7 @@ read_runtime_events <- function(file, run_ids) {
     sequences[[event$run_id]] <- event$sequence
     events[[length(events) + 1L]] <- event
   }
-  list(events = events, issues = issues)
+  list(events = events, issues = issues, line_count = length(lines))
 }
 
 preserve_interrupted_event_tail <- function(file, run_id, output_dir) {
@@ -102,8 +102,21 @@ runtime_exit_requested <- function(events, run_id) {
   length(pending) > 0L
 }
 
-runtime_records <- function(events) {
-  operations <- invocations <- links <- issues <- list()
+new_runtime_records <- function() {
+  state <- new.env(parent = emptyenv())
+  for (name in c("operations", "invocations", "active")) state[[name]] <- new.env(parent = emptyenv())
+  state$operation_ids <- state$invocation_ids <- character()
+  state$links <- state$issues <- state$started_run_ids <- list()
+  state
+}
+
+runtime_records <- function(events, state = new_runtime_records()) {
+  operations <- state$operations
+  invocations <- state$invocations
+  active <- state$active
+  links <- issues <- list()
+  operation_ids <- invocation_ids <- character(length(events))
+  operation_count <- invocation_count <- 0L
   started <- character()
   for (event in events) {
     data <- event$data
@@ -117,6 +130,9 @@ runtime_records <- function(events) {
       operations[[key]] <- c(data, list(run_id = event$run_id, pid = event$pid,
         start_sequence = event$sequence, end_sequence = NULL, status = "incomplete",
         path = NULL, path_reason = NULL, effect = "unknown", after = NULL, message = NULL))
+      active[[key]] <- TRUE
+      operation_count <- operation_count + 1L
+      operation_ids[[operation_count]] <- key
     } else if (event$type %in% c("operation_path", "operation_end")) {
       if (is.null(key) || is.null(operations[[key]])) {
         issues[[length(issues) + 1L]] <- list(code = "unknown_operation", event_id = event$event_id)
@@ -133,10 +149,11 @@ runtime_records <- function(events) {
         operation["path_reason"] <- list(data$path_reason)
         operation["after"] <- list(data$after)
         operation$end_sequence <- event$sequence
+        if (exists(key, active, inherits = FALSE)) rm(list = key, envir = active)
       }
       operations[[key]] <- operation
     } else if (event$type == "working_directory_changed") {
-      for (id in names(operations)) {
+      for (id in ls(active, all.names = TRUE, sorted = FALSE)) {
         op <- operations[[id]]
         if (op$run_id == event$run_id && op$status == "incomplete" &&
             isTRUE(op$path$relative) && op$resource != "code") {
@@ -144,6 +161,10 @@ runtime_records <- function(events) {
         }
       }
     } else if (event$type == "invocation_start") {
+      if (is.null(invocations[[key]])) {
+        invocation_count <- invocation_count + 1L
+        invocation_ids[[invocation_count]] <- key
+      }
       invocations[[key]] <- c(data, list(run_id = event$run_id, status = "incomplete", path = NULL, message = NULL))
     } else if (event$type %in% c("invocation_path", "invocation_end")) {
       if (is.null(key) || is.null(invocations[[key]])) {
@@ -156,23 +177,44 @@ runtime_records <- function(events) {
       }
     }
   }
-  for (operation in operations) {
+  operation_ids <- operation_ids[seq_len(operation_count)]
+  invocation_ids <- invocation_ids[seq_len(invocation_count)]
+  for (id in operation_ids) {
+    operation <- operations[[id]]
     if (is.null(operation$internal_to) && identical(operation$source$match, "unique")) {
       links[[length(links) + 1L]] <- list(io_id = operation$source$static_io_ids[[1L]],
         operation_id = operation$id, run_id = operation$run_id, invocation_id = operation$invocation_id,
         status = operation$status)
     }
   }
-  list(operations = operations, invocations = unname(invocations), links = links, issues = issues,
-       started_run_ids = as.list(started))
+  state$operation_ids <- c(state$operation_ids, operation_ids)
+  state$invocation_ids <- c(state$invocation_ids, invocation_ids)
+  state$links <- c(state$links, links)
+  state$issues <- c(state$issues, issues)
+  state$started_run_ids <- as.list(unique(c(unlist(state$started_run_ids, use.names = FALSE), started)))
+  list(operations = mget(state$operation_ids, operations, inherits = FALSE),
+       invocations = unname(mget(state$invocation_ids, invocations, inherits = FALSE)),
+       links = state$links, issues = state$issues, started_run_ids = state$started_run_ids)
 }
 
-runtime_dependencies <- function(events, operations, workspace, source_root) {
-  files <- versions <- reads <- overwrites <- list()
-  file_index <- latest <- pending <- active_reads <- writes <- list()
+new_runtime_graph <- function() {
+  state <- new.env(parent = emptyenv())
+  for (name in c("files", "versions", "reads", "overwrites", "file_index", "latest", "pending", "active_reads", "writes")) {
+    state[[name]] <- new.env(parent = emptyenv())
+  }
+  state$read_ids <- character()
+  state
+}
+
+runtime_dependencies <- function(events, operations, workspace, source_root, state = new_runtime_graph()) {
+  files <- state$files; versions <- state$versions; reads <- state$reads; overwrites <- state$overwrites
+  file_index <- state$file_index; latest <- state$latest; pending <- state$pending
+  active_reads <- state$active_reads; writes <- state$writes
+  read_ids <- write_ids <- character(length(events))
+  read_count <- write_count <- 0L
   new_version <- function(file_id, operation_id, kind, state, previous = NULL, status = "pending") {
     id <- paste0("version:", length(versions) + 1L)
-    versions[[id]] <<- list(id = id, file_id = file_id, operation_id = operation_id, kind = kind,
+    versions[[id]] <- list(id = id, file_id = file_id, operation_id = operation_id, kind = kind,
                             previous_version_id = previous, status = status, state = state,
                             overlapping_operation_ids = list())
     id
@@ -200,9 +242,13 @@ runtime_dependencies <- function(events, operations, workspace, source_root) {
           status = if (isTRUE(operation$path$state$exists)) "present_origin_unknown" else "absent_or_unknown")
       }
       if (operation$operation == "read") {
+        if (is.null(reads[[id]])) {
+          read_count <- read_count + 1L
+          read_ids[[read_count]] <- id
+        }
         overlap <- unlist(versions[[latest[[file_id]]]]$overlapping_operation_ids, use.names = FALSE)
         reads[[id]] <- list(operation_id = id, file_id = file_id, status = operation$status,
-          candidate_version_ids = as.list(unique(c(latest[[file_id]], unlist(writes[overlap], use.names = FALSE), pending[[file_id]]))),
+          candidate_version_ids = as.list(unique(c(latest[[file_id]], unlist(mget(as.character(overlap), writes, ifnotfound = list(NULL), inherits = FALSE), use.names = FALSE), pending[[file_id]]))),
           basis = "ordered_R_API_observations_only")
         active_reads[[file_id]] <- c(active_reads[[file_id]], id)
       } else {
@@ -212,6 +258,8 @@ runtime_dependencies <- function(events, operations, workspace, source_root) {
           versions[[previous]]$overlapping_operation_ids <- c(versions[[previous]]$overlapping_operation_ids, list(id))
         }
         writes[[id]] <- version
+        write_count <- write_count + 1L
+        write_ids[[write_count]] <- id
         pending[[file_id]] <- c(pending[[file_id]], version)
         for (read_id in active_reads[[file_id]]) {
           reads[[read_id]]$candidate_version_ids <- as.list(unique(c(unlist(reads[[read_id]]$candidate_version_ids), version)))
@@ -236,7 +284,7 @@ runtime_dependencies <- function(events, operations, workspace, source_root) {
           !is.null(operation$source$location) && identical(previous_operation$source$location, operation$source$location)
         relation <- if (is.null(previous_operation)) "preexisting_or_unobserved_origin" else if (!same_site) "different_source_sites" else if (
           identical(previous_operation$invocation_id, operation$invocation_id)) "same_site_repeat" else "same_site_different_invocation"
-        overwrites[[length(overwrites) + 1L]] <- list(file_id = version$file_id, operation_id = id,
+        overwrites[[as.character(length(overwrites) + 1L)]] <- list(file_id = version$file_id, operation_id = id,
           previous_operation_id = previous$operation_id, previous_version_id = previous$id,
           version_id = version$id, relation = relation,
           basis = "replace_API_returned_and_path_existed_before_call")
@@ -245,29 +293,59 @@ runtime_dependencies <- function(events, operations, workspace, source_root) {
       pending[[version$file_id]] <- setdiff(pending[[version$file_id]], version_id)
     }
   }
-  for (id in names(writes)) {
+  for (id in write_ids[seq_len(write_count)]) {
     version_id <- writes[[id]]
     if (versions[[version_id]]$status == "pending") {
       versions[[version_id]]$status <- "incomplete_write_state_uncertain"
     }
   }
-  list(files = unname(files), versions = unname(versions), dependencies = unname(reads), overwrites = overwrites)
+  state$read_ids <- c(state$read_ids, read_ids[seq_len(read_count)])
+  ordered <- function(table, ids) if (length(table)) unname(mget(ids, table, inherits = FALSE)) else list()
+  list(files = ordered(files, paste0("runtime-file:", seq_len(length(files)))),
+       versions = ordered(versions, paste0("version:", seq_len(length(versions)))),
+       dependencies = ordered(reads, state$read_ids),
+       overwrites = ordered(overwrites, as.character(seq_len(length(overwrites)))))
 }
 
-integrate_runtime <- function(plan, runs, event_file, workspace, output_dir, copy_inventory, process_issues = list()) {
+new_runtime_aggregation <- function(workspace, source_root) {
+  state <- new.env(parent = emptyenv())
+  state$workspace <- workspace
+  state$source_root <- source_root
+  state$record_state <- new_runtime_records()
+  state$graph_state <- new_runtime_graph()
+  state$records <- runtime_records(list(), state$record_state)
+  state$graph <- runtime_dependencies(list(), state$record_state$operations, workspace, source_root, state$graph_state)
+  state$event_issues <- list()
+  state$line_count <- 0L
+  state$derived <- NULL
+  state
+}
+
+# Append a stopped worker's complete batch once. Later workers cannot change it.
+append_runtime_aggregation <- function(state, raw) {
+  for (i in seq_along(raw$issues)) raw$issues[[i]]$line <- raw$issues[[i]]$line + state$line_count
+  state$event_issues <- c(state$event_issues, raw$issues)
+  state$line_count <- state$line_count + raw$line_count
+  state$records <- runtime_records(raw$events, state$record_state)
+  state$graph <- runtime_dependencies(raw$events, state$record_state$operations,
+    state$workspace, state$source_root, state$graph_state)
+  state$derived <- NULL
+  invisible(state)
+}
+
+runtime_observed_result <- function(plan, state) {
   result <- plan$audit
-  raw <- read_runtime_events(event_file, vapply(runs, function(x) x$id, ""))
-  records <- runtime_records(raw$events)
-  graph <- runtime_dependencies(raw$events, records$operations, workspace, plan$audit$root)
-  issues <- c(process_issues, raw$issues, records$issues)
+  records <- state$records
+  graph <- state$graph
+  links_by_io <- split(records$links, vapply(records$links, function(x) x$io_id, ""))
   for (i in seq_along(result$io)) {
-    links <- Filter(function(x) x$io_id == result$io[[i]]$id, records$links)
+    links <- links_by_io[[result$io[[i]]$id]] %or% list()
     result$io[[i]]$runtime_operation_ids <- lapply(links, function(x) x$operation_id)
     if (length(links)) result$io[[i]]$execution <- "observed_call"
   }
   runtime_findings <- list()
   add <- function(code, severity, message, operation_ids, file_ids = list(), version_ids = list()) {
-    observed <- records$operations[operation_ids]
+    observed <- mget(operation_ids, state$record_state$operations, inherits = FALSE)
     runtime_findings[[length(runtime_findings) + 1L]] <<- list(
       id = paste0("runtime-finding:", length(runtime_findings) + 1L), code = code, severity = severity, message = message,
       scripts = as.list(unique(unlist(lapply(observed, function(x) x$source$path), use.names = FALSE))),
@@ -284,6 +362,19 @@ integrate_runtime <- function(plan, runs, event_file, workspace, output_dir, cop
       operation$message %or% "An observed R API call failed.", operation$id)
   }
   result$findings <- c(result$findings, runtime_findings)
+  result
+}
+
+integrate_runtime <- function(plan, runs, event_file, workspace, output_dir, copy_inventory, process_issues = list(), aggregation = NULL) {
+  if (is.null(aggregation)) {
+    aggregation <- new_runtime_aggregation(workspace, plan$audit$root)
+    append_runtime_aggregation(aggregation, read_runtime_events(event_file, vapply(runs, function(x) x$id, "")))
+  }
+  if (is.null(aggregation$derived)) aggregation$derived <- runtime_observed_result(plan, aggregation)
+  result <- aggregation$derived
+  records <- aggregation$records
+  graph <- aggregation$graph
+  issues <- c(process_issues, aggregation$event_issues, records$issues)
   result$mode <- "runtime"
   terminal <- vapply(runs, function(x) x$status, "")
   fatal_issues <- Filter(function(x) !identical(x$code, "event_record_interrupted"), issues)

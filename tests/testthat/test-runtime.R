@@ -5,6 +5,19 @@ indexed <- function(items) {
 
 test_that("protected runs retain overwrites, intermediate versions, failures, and source invocations", {
   runtime_macos()
+  read_events <- astr:::read_runtime_events
+  read_paths <- character()
+  derive <- astr:::runtime_observed_result
+  derivations <- 0L
+  local_mocked_bindings(
+    read_runtime_events = function(file, run_ids) {
+      read_paths <<- c(read_paths, file)
+      read_events(file, run_ids)
+    },
+    runtime_observed_result = function(plan, state) {
+      derivations <<- derivations + 1L
+      derive(plan, state)
+    }, .package = "astr")
   root <- project(list(
     "main.R" = c('saveRDS(1, "shared.rds")', 'source("helper.R")', 'source("helper.R")'),
     "helper.R" = 'saveRDS(2, "shared.rds")',
@@ -33,6 +46,14 @@ test_that("protected runs retain overwrites, intermediate versions, failures, an
   expect_true(result$coverage$target_code_executed)
   expect_length(result$runtime$issues, 0L)
   expect_true(all(file.exists(vapply(result$runtime$runs, `[[`, "", "stdout_file"))))
+  expect_equal(basename(read_paths), paste0(vapply(result$runtime$runs, `[[`, "", "id"), ".events.jsonl"))
+  expect_equal(derivations, 1L + length(result$runtime$runs))
+  expect_false(any(file.exists(read_paths)))
+  events <- read_events(result$runtime$events_file, vapply(result$runtime$runs, `[[`, "", "id"))$events
+  records <- astr:::runtime_records(events)
+  graph <- astr:::runtime_dependencies(events, records$operations, result$runtime$workspace, root)
+  expect_equal(result$runtime$operations, unname(records$operations))
+  expect_equal(result$runtime[names(graph)], graph)
   saved <- jsonlite::fromJSON(file.path(dirname(result$runtime$workspace), "audit.json"), simplifyVector = FALSE)
   expect_equal(saved$summary$observed_overwrites, 4L)
   expect_error(run_audit(plan_audit(root), dirname(result$runtime$workspace)), "new or empty")
@@ -107,6 +128,44 @@ test_that("supplied promises, local source environments, chdir, load and save re
   expect_equal(output$input_value, 17)
 })
 
+test_that("entry on.exit matches Rscript without changing function cleanup or source locations", {
+  runtime_macos()
+  entry <- c(
+    'dir.create("temporary")',
+    'on.exit(unlink("temporary", recursive = TRUE), add = TRUE)',
+    'base::on.exit(writeLines("unexpected", "top-cleanup.txt"), add = TRUE)',
+    'cleanup <- base::on.exit',
+    'cleanup(writeLines("unexpected", "alias-cleanup.txt"), add = TRUE)',
+    'writeLines(c(">test", "ACGT"), "temporary/input.fasta")',
+    'stopifnot(readLines("temporary/input.fasta")[[2L]] == "ACGT")',
+    'f <- function(fail = FALSE) {',
+    '  on.exit(cat("first\\n", file = "function-cleanup.txt", append = TRUE))',
+    '  on.exit(cat("last\\n", file = "function-cleanup.txt", append = TRUE), add = TRUE)',
+    '  on.exit(cat("before\\n", file = "function-cleanup.txt", append = TRUE), add = TRUE, after = FALSE)',
+    '  cat("body\\n", file = "function-cleanup.txt", append = TRUE)',
+    '  if (fail) stop("function failure")',
+    '}',
+    'f()',
+    'try(f(TRUE), silent = TRUE)',
+    'on.exit <- tryCatch <- function(...) stop("shadowed function")',
+    'writeLines("finished", "finished.txt")')
+  root <- project(list("main.R" = entry, "fail.R" = c(entry, 'stop("entry failure")')))
+  result <- execute_fixture(root, order = c("main.R", "fail.R"))
+  expect_equal(vapply(result$runtime$runs, `[[`, "", "status"), c("succeeded", "failed"))
+  expect_equal(result$runtime$runs[[2L]]$reason, "entry failure")
+  workspace <- result$runtime$workspace
+  expect_equal(readLines(file.path(workspace, "temporary/input.fasta")), c(">test", "ACGT"))
+  expect_false(file.exists(file.path(workspace, "top-cleanup.txt")))
+  expect_false(file.exists(file.path(workspace, "alias-cleanup.txt")))
+  expect_equal(readLines(file.path(workspace, "function-cleanup.txt")), rep(c("body", "before", "first", "last"), 4L))
+  write <- Filter(function(x) identical(x$path$value, "temporary/input.fasta") &&
+    x$run_id == result$runtime$runs[[1L]]$id && x$operation == "write", result$runtime$operations)[[1L]]
+  expect_equal(write$source$path, "main.R")
+  expect_equal(write$source$location$line, 6L)
+  expect_equal(write$source$match, "unique")
+  expect_length(result$runtime$issues, 0L)
+})
+
 test_that("internal table writes, shadowed names and uncalled functions are not extra writes", {
   runtime_macos()
   root <- project(list("main.R" = c(
@@ -154,7 +213,9 @@ test_that("OS write protection covers absolute original paths and inherited chil
   command <- paste("echo child >", shQuote(original))
   code <- c(sprintf('try(writeLines("R write", %s), silent = TRUE)', dQuote(original, q = FALSE)),
             sprintf('status <- system2("/bin/sh", c("-c", shQuote(%s)))', dQuote(command, q = FALSE)),
-            'stopifnot(status != 0)')
+            'stopifnot(status != 0)',
+            'journal <- file.path(dirname(getwd()), "events.jsonl")',
+            'stopifnot(inherits(try(writeLines("replace journal", journal), silent = TRUE), "try-error"))')
   writeLines(code, file.path(root, "main.R"))
   result <- execute_fixture(root)
   expect_equal(result$runtime$runs[[1L]]$status, "succeeded")
@@ -163,6 +224,7 @@ test_that("OS write protection covers absolute original paths and inherited chil
   expect_equal(operation$status, "failed")
   expect_equal(operation$path$scope, "external")
   expect_length(result$runtime$overwrites, 0L)
+  expect_length(result$runtime$issues, 0L)
 })
 
 test_that("timeouts stop descendants and continue with the next entry", {

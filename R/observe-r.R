@@ -335,8 +335,17 @@ new_runtime_observer <- function(job) {
   list(record = record, begin_invocation = begin_invocation, state = state, intact = intact, close = close_observer)
 }
 
+evaluate_runtime_entry <- function(expressions) {
+  block <- as.call(c(list(as.name("{")), as.list(expressions)))
+  attr(block, "srcref") <- c(list(attr(expressions, "wholeSrcref")), attr(expressions, "srcref"))
+  attr(block, "srcfile") <- attr(expressions, "srcfile")
+  # eval() supplies a function context that native Rscript's top level lacks.
+  # Clear only that context's exit handlers, including when evaluation fails.
+  call <- as.call(list(base::tryCatch, block, finally = as.call(list(base::on.exit, NULL))))
+  eval(call, .GlobalEnv)
+}
+
 run_worker <- function(job) {
-  original_source <- base::source
   options(keep.source = TRUE, keep.source.pkgs = TRUE)
   observer <- NULL
   executed <- FALSE
@@ -356,7 +365,7 @@ run_worker <- function(job) {
       if (length(expressions)) {
         executed <- TRUE
         observer$record("target_start", list(invocation_id = invocation))
-        original_source(exprs = expressions, local = .GlobalEnv, echo = FALSE, print.eval = FALSE, keep.source = TRUE)
+        evaluate_runtime_entry(expressions)
       }
       NULL
     }, error = function(error) error)

@@ -16,5 +16,5 @@ Encoding: UTF-8
 Depends: R (>= 4.1.0)
 Imports: jsonlite, igraph, processx, ps, utils, tools, grDevices
 SystemRequirements: macOS with sandbox-exec for optional runtime observation
-Suggests: testthat (>= 3.0.0), readr, readxl, ggplot2, ragg
+Suggests: testthat (>= 3.1.7), readr, readxl, ggplot2, ragg
 Config/testthat/edition: 3

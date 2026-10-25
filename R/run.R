@@ -132,6 +132,7 @@ run_audit <- function(plan, output_dir) {
       descendants_terminated = list(), cleanup = "not_started"))
   })
   issues <- list()
+  aggregation <- new_runtime_aggregation(workspace, root)
   active_process <- NULL
   active_group <- NULL
   on.exit({
@@ -142,7 +143,7 @@ run_audit <- function(plan, output_dir) {
     if (!is.null(active_group)) try(tools::pskill(-active_group, signal = 9L), silent = TRUE)
   }, add = TRUE)
   save_result <- function() {
-    result <- integrate_runtime(plan, runs, events_file, workspace, output_dir, copy$inventory, issues)
+    result <- integrate_runtime(plan, runs, events_file, workspace, output_dir, copy$inventory, issues, aggregation)
     result$runtime$copied_symlinks <- copy$links
     result$runtime$copy_exclusions <- as.list(exclude)
     write_runtime_snapshot(result, output_dir)
@@ -177,11 +178,12 @@ run_audit <- function(plan, output_dir) {
     start_file <- file.path(control, paste0(run$id, ".start"))
     manifest <- file.path(control, paste0(run$id, ".rds"))
     profile <- file.path(control, paste0(run$id, ".sb"))
-    job <- list(run = run, workspace = workspace, events_file = events_file, outcome_file = outcome, start_file = start_file,
+    run_events <- file.path(control, paste0(run$id, ".events.jsonl"))
+    job <- list(run = run, workspace = workspace, events_file = run_events, outcome_file = outcome, start_file = start_file,
       library_paths = plan$execution$library_paths, implementation = implementation,
       scripts = plan$audit$scripts, io = plan$audit$io)
     saveRDS(job, manifest)
-    writeLines(runtime_sandbox_profile(workspace, run_temporary, c(events_file, outcome, run$stdout_file, run$stderr_file)), profile)
+    writeLines(runtime_sandbox_profile(workspace, run_temporary, c(run_events, outcome, run$stdout_file, run$stderr_file)), profile)
     marker <- ps::ps_mark_tree()
     Sys.unsetenv(marker)
     child_env <- Sys.getenv()
@@ -276,6 +278,16 @@ run_audit <- function(plan, output_dir) {
     completed_valid <- is.list(completed) && is.character(completed$status) && length(completed$status) == 1L &&
       completed$status %in% c("succeeded", "failed", "observer_failed") &&
       is.logical(completed$target_code_started) && length(completed$target_code_started) == 1L && !is.na(completed$target_code_started)
+    if (timed_out && is.null(control_error) && is.null(cleanup_error)) {
+      interrupted <- preserve_interrupted_event_tail(run_events, run$id, output_dir)
+      if (!is.null(interrupted)) issues[[length(issues) + 1L]] <- interrupted
+    }
+    recorded <- read_runtime_events(run_events, run$id)
+    if (file.exists(run_events)) {
+      if (!file.append(events_file, run_events)) stop("Could not save the worker event journal.", call. = FALSE)
+      if (is.null(cleanup_error)) unlink(run_events)
+    }
+    append_runtime_aggregation(aggregation, recorded)
     if (!is.null(control_error) || !is.null(cleanup_error)) {
       runs[[i]]$status <- "observer_failed"
       runs[[i]]$reason <- control_error %or% cleanup_error
@@ -284,10 +296,7 @@ run_audit <- function(plan, output_dir) {
     } else if (timed_out) {
       runs[[i]]$status <- "timed_out"
       runs[[i]]$reason <- "time_limit_exceeded"
-      interrupted <- preserve_interrupted_event_tail(events_file, run$id, output_dir)
-      if (!is.null(interrupted)) issues[[length(issues) + 1L]] <- interrupted
     } else if (!completed_valid) {
-      recorded <- read_runtime_events(events_file, vapply(runs, function(x) x$id, ""))
       exit_status <- runs[[i]]$exit_status
       if (!length(recorded$issues) && runtime_exit_requested(recorded$events, run$id) &&
           length(exit_status) == 1L && is.finite(exit_status) && exit_status >= 0L) {
@@ -316,7 +325,6 @@ run_audit <- function(plan, output_dir) {
       }
     }
     if (completed_valid && completed$status %in% c("succeeded", "failed") && !timed_out) {
-      recorded <- read_runtime_events(events_file, vapply(runs, function(x) x$id, ""))
       if (!runtime_journal_complete(recorded$events, run$id, completed)) {
         runs[[i]]$status <- "observer_failed"
         runs[[i]]$reason <- "event_journal_incomplete"

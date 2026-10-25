@@ -42,6 +42,9 @@ child-process file operations and complete startup/shutdown behavior are not
 covered. Graphics calls report device opening, not completed files.
 Omitted paths and connection objects can remain unresolved. A source-expression
 launcher and wrapped call stack differ from direct Rscript execution.
+Entry expressions are evaluated as one block with source references retained.
+As in direct Rscript execution, top-level \code{on.exit()} handlers are not run;
+handlers inside target functions still run when those functions exit.
 During observation, \code{commandArgs()} and \code{base::commandArgs()} identify
 the workspace entry script in the pre-\code{--args} \code{--file} argument.
 Trailing arguments are preserved, including values beginning with \code{--file=}.
@@ -51,8 +54,12 @@ and \code{.Internal(commandArgs())} still identify the observer launcher.
 \value{
 An audit result with \code{mode = "runtime"}, per-run statuses, invocations,
 operations, version candidates, overwrites, logs, and coverage limitations.
-The result is also saved to \code{audit.json}; \code{events.jsonl} is appended
-during execution. A controlled timeout can preserve an unfinished final event
-separately before the next worker continues the journal.
+The result is also saved to \code{audit.json}. Each worker appends events to its
+own journal under \code{control/}; after it stops, the controller merges that
+journal into \code{events.jsonl} and removes the worker journal.
+Aggregation consumes each worker's records once and retains file versions and
+dependencies across workers. Status-only snapshots reuse the observed result.
+A controlled timeout can preserve an unfinished final event separately before
+the next worker starts.
 }
 \seealso{\code{plan_audit()}, \code{write_plan()}, \code{astr_cli()}}

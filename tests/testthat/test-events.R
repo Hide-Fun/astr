@@ -84,3 +84,50 @@ test_that("overlapping API writes retain uncertainty instead of a false overwrit
   expect_equal(vapply(graph$versions[-1L], `[[`, "", "status"), rep("overlapping_writes_uncertain", 2L))
   expect_length(graph$dependencies[[1L]]$candidate_version_ids, 2L)
 })
+
+test_that("incremental aggregation retains earlier failures and incomplete writes across runs", {
+  file_state <- list(exists = TRUE, type = "file", size = 1, modified = 0)
+  path <- list(match_path = "/workspace/shared.rds", scope = "workspace", identity = "existing_realpath",
+    state = file_state, reason = NULL, relative = TRUE)
+  batch <- function(run, kinds, statuses) {
+    events <- list()
+    emit <- function(type, data) {
+      sequence <- length(events) + 1L
+      events[[sequence]] <<- list(run_id = run, event_id = paste(run, sequence, sep = ":"),
+        sequence = sequence, pid = 1L, type = type, data = data)
+    }
+    emit("target_start", list(invocation_id = paste0(run, ":invocation:1")))
+    for (i in seq_along(kinds)) {
+      id <- paste0(run, ":operation:", i)
+      emit("operation_start", list(id = id, invocation_id = paste0(run, ":invocation:1"),
+        internal_to = NULL, rule = "base::saveRDS", operation = kinds[[i]], resource = "data",
+        counts_as_access = TRUE, source = list(path = "main.R", location = list(line = i),
+          match = "unique", static_io_ids = list(paste0("io:", i)))))
+      emit("operation_path", list(id = id, path = path))
+      if (statuses[[i]] != "incomplete") emit("operation_end", list(id = id,
+        status = statuses[[i]], message = NULL, effect = "replace", path_reason = NULL, after = file_state))
+    }
+    list(events = events, issues = list(), line_count = length(events))
+  }
+  first <- batch("run-0001", c("write", "write"), c("failed", "incomplete"))
+  second <- batch("run-0002", c("read", "write", "read"), rep("returned", 3L))
+  state <- astr:::new_runtime_aggregation("/workspace", "/source")
+  astr:::append_runtime_aggregation(state, first)
+  before <- state$graph
+  astr:::append_runtime_aggregation(state, second)
+  events <- c(first$events, second$events)
+  records <- astr:::runtime_records(events)
+  expected <- astr:::runtime_dependencies(events, records$operations, "/workspace", "/source")
+  expect_equal(state$records, records)
+  expect_equal(state$graph, expected)
+  expect_equal(state$records$started_run_ids, list("run-0001", "run-0002"))
+  expect_equal(state$graph$versions[[2L]]$status, "failed_write_state_uncertain")
+  expect_equal(state$graph$versions[[3L]]$status, "incomplete_write_state_uncertain")
+  expect_equal(state$graph$versions[[4L]]$status, "overlapping_writes_uncertain")
+  expect_equal(state$graph$dependencies[[1L]]$candidate_version_ids, list("version:2", "version:3"))
+  expect_equal(state$graph$dependencies[[2L]]$candidate_version_ids, list("version:4", "version:3"))
+  expect_length(before$versions[[3L]]$overlapping_operation_ids, 0L)
+  invalid <- list(events = list(), issues = list(list(code = "invalid_event", line = 1L)), line_count = 1L)
+  astr:::append_runtime_aggregation(state, invalid)
+  expect_equal(state$event_issues[[1L]]$line, first$line_count + second$line_count + 1L)
+})
