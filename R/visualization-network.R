@@ -1,29 +1,62 @@
 visualization_network <- function(runs, operations) {
-  nodes <- lapply(runs, function(run) list(id = paste0("run:", run$id), kind = "script",
-    runId = run$id, path = run$script, scope = "workspace", resolved = TRUE))
+  nodes <- lapply(runs, function(run) {
+    list(
+      id = paste0("run:", run$id),
+      kind = "script",
+      runId = run$id,
+      path = run$script,
+      scope = "workspace",
+      resolved = TRUE
+    )
+  })
   edges <- list()
   file_index <- edge_index <- list()
   for (op in operations) {
-    key <- if (isTRUE(op$resolved)) paste(op$scope, op$path, sep = "\n") else paste0("unresolved:", op$id)
+    key <- if (isTRUE(op$resolved)) {
+      paste(op$scope, op$path, sep = "\n")
+    } else {
+      paste0("unresolved:", op$id)
+    }
     file_id <- file_index[[key]]
     if (is.null(file_id)) {
       file_id <- paste0("file:", length(file_index) + 1L)
       file_index[[key]] <- file_id
-      nodes[[length(nodes) + 1L]] <- list(id = file_id, kind = "file", runId = NULL,
-        path = op$path, scope = op$scope, resolved = isTRUE(op$resolved))
+      nodes[[length(nodes) + 1L]] <- list(
+        id = file_id,
+        kind = "file",
+        runId = NULL,
+        path = op$path,
+        scope = op$scope,
+        resolved = isTRUE(op$resolved)
+      )
     }
-    kind <- if (op$counted) op$action else if (op$effect == "stream_open") "stream" else "device"
+    kind <- if (op$counted) {
+      op$action
+    } else if (op$effect == "stream_open") {
+      "stream"
+    } else {
+      "device"
+    }
     edge_key <- paste(op$runId, file_id, kind, op$resource, sep = "\n")
     index <- edge_index[[edge_key]]
-    uncertain <- !identical(op$status, "returned") || !isTRUE(op$resolved) || !op$counted
+    uncertain <- !identical(op$status, "returned") ||
+      !isTRUE(op$resolved) ||
+      !op$counted
     if (is.null(index)) {
       index <- length(edges) + 1L
       edge_index[[edge_key]] <- index
       run_id <- paste0("run:", op$runId)
-      edges[[index]] <- list(id = paste0("access:", index), runId = op$runId, fileId = file_id,
+      edges[[index]] <- list(
+        id = paste0("access:", index),
+        runId = op$runId,
+        fileId = file_id,
         from = if (op$action == "read") file_id else run_id,
         to = if (op$action == "read") run_id else file_id,
-        kind = kind, resource = op$resource, uncertain = uncertain, operationIds = list(op$id))
+        kind = kind,
+        resource = op$resource,
+        uncertain = uncertain,
+        operationIds = list(op$id)
+      )
     } else {
       edges[[index]]$operationIds <- c(edges[[index]]$operationIds, list(op$id))
       edges[[index]]$uncertain <- edges[[index]]$uncertain || uncertain
@@ -32,27 +65,61 @@ visualization_network <- function(runs, operations) {
   layouts <- list()
   node_index <- nodes
   names(node_index) <- vapply(nodes, `[[`, "", "id")
-  for (external in c(FALSE, TRUE)) for (code in c(FALSE, TRUE)) {
-    selected_edges <- Filter(function(edge) (code || edge$resource != "code") &&
-      (external || node_index[[edge$fileId]]$scope != "external"), edges)
-    ids <- unique(c(vapply(nodes[vapply(nodes, function(node) node$kind == "script", TRUE)], `[[`, "", "id"),
-                    vapply(selected_edges, `[[`, "", "fileId")))
-    key <- paste(if (external) "all" else "workspace", if (code) "all" else "data", sep = "-")
-    layouts[[key]] <- network_positions(ids, selected_edges)
+  for (external in c(FALSE, TRUE)) {
+    for (code in c(FALSE, TRUE)) {
+      selected_edges <- Filter(
+        function(edge) {
+          (code || edge$resource != "code") &&
+            (external || node_index[[edge$fileId]]$scope != "external")
+        },
+        edges
+      )
+      ids <- unique(c(
+        vapply(
+          nodes[vapply(nodes, function(node) node$kind == "script", TRUE)],
+          `[[`,
+          "",
+          "id"
+        ),
+        vapply(selected_edges, `[[`, "", "fileId")
+      ))
+      key <- paste(
+        if (external) "all" else "workspace",
+        if (code) "all" else "data",
+        sep = "-"
+      )
+      layouts[[key]] <- network_positions(ids, selected_edges)
+    }
   }
   list(nodes = nodes, edges = edges, layouts = layouts)
 }
 
 network_positions <- function(ids, edges) {
-  if (!length(ids)) return(list())
-  pairs <- data.frame(from = vapply(edges, `[[`, "", "from"), to = vapply(edges, `[[`, "", "to"))
-  graph <- igraph::graph_from_data_frame(pairs, directed = TRUE, vertices = data.frame(name = ids))
+  if (!length(ids)) {
+    return(list())
+  }
+  pairs <- data.frame(
+    from = vapply(edges, `[[`, "", "from"),
+    to = vapply(edges, `[[`, "", "to")
+  )
+  graph <- igraph::graph_from_data_frame(
+    pairs,
+    directed = TRUE,
+    vertices = data.frame(name = ids)
+  )
   components <- split(ids, igraph::components(graph, mode = "weak")$membership)
-  components <- components[order(-lengths(components), names(components), method = "radix")]
+  components <- components[order(
+    -lengths(components),
+    names(components),
+    method = "radix"
+  )]
   blocks <- lapply(components, function(component) {
     subgraph <- igraph::induced_subgraph(graph, component)
-    layout <- if (length(component) == 1L) matrix(c(0, 0), nrow = 1L) else
+    layout <- if (length(component) == 1L) {
+      matrix(c(0, 0), nrow = 1L)
+    } else {
       igraph::layout_with_sugiyama(subgraph, maxiter = 50)$layout
+    }
     # Keep the flow left to right, wrapping wide fan-outs within each layer.
     x <- y <- numeric(length(component))
     left <- 0
@@ -67,7 +134,13 @@ network_positions <- function(ids, edges) {
       left <- left + ceiling(length(members) / rows) * 250 + 60
     }
     y <- y - min(y)
-    list(ids = igraph::V(subgraph)$name, x = x, y = y, width = max(x) + 220, height = max(y) + 64)
+    list(
+      ids = igraph::V(subgraph)$name,
+      x = x,
+      y = y,
+      width = max(x) + 220,
+      height = max(y) + 64
+    )
   })
   row_width <- max(1120, vapply(blocks, `[[`, 0, "width"))
   left <- top <- row_height <- 0
@@ -77,8 +150,13 @@ network_positions <- function(ids, edges) {
       top <- top + row_height + 70
       left <- row_height <- 0
     }
-    for (i in seq_along(block$ids)) positions[[length(positions) + 1L]] <- list(
-      id = block$ids[[i]], x = left + block$x[[i]] + 110, y = top + block$y[[i]] + 32)
+    for (i in seq_along(block$ids)) {
+      positions[[length(positions) + 1L]] <- list(
+        id = block$ids[[i]],
+        x = left + block$x[[i]] + 110,
+        y = top + block$y[[i]] + 32
+      )
+    }
     left <- left + block$width + 60
     row_height <- max(row_height, block$height)
   }

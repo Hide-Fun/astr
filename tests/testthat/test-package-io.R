@@ -1,21 +1,39 @@
 test_that("optional I/O rules resolve paths without loading their packages", {
   loaded <- loadedNamespaces()
-  root <- project(list("main.R" = c(
-    'readr::read_csv("input.csv", show_col_types = FALSE)',
-    'readr::write_excel_csv(x, "output.csv", append = TRUE)',
-    'readxl::read_excel(sheet = "data", path = "input.xlsx")',
-    'readxl::read_xls("legacy.xls")',
-    'readxl::read_xlsx("modern.xlsx")',
-    'ragg::agg_png("figure.png")',
-    'grDevices::cairo_pdf("figure.pdf")',
-    'sink("report.txt")')))
+  root <- project(list(
+    "main.R" = c(
+      'readr::read_csv("input.csv", show_col_types = FALSE)',
+      'readr::write_excel_csv(x, "output.csv", append = TRUE)',
+      'readxl::read_excel(sheet = "data", path = "input.xlsx")',
+      'readxl::read_xls("legacy.xls")',
+      'readxl::read_xlsx("modern.xlsx")',
+      'ragg::agg_png("figure.png")',
+      'grDevices::cairo_pdf("figure.pdf")',
+      'sink("report.txt")'
+    )
+  ))
   result <- audit_project(root)
   expect_setequal(loadedNamespaces(), loaded)
-  expect_equal(paths(result), c("input.csv", "output.csv", "input.xlsx", "legacy.xls",
-                               "modern.xlsx", "figure.png", "figure.pdf", "report.txt"))
-  expect_equal(vapply(result$io, `[[`, "", "operation"),
-               c("read", "write", "read", "read", "read", "write", "write", "write"))
-  literal <- audit_project(project(list("main.R" = 'readr::read_csv("value\\n1")')))
+  expect_equal(
+    paths(result),
+    c(
+      "input.csv",
+      "output.csv",
+      "input.xlsx",
+      "legacy.xls",
+      "modern.xlsx",
+      "figure.png",
+      "figure.pdf",
+      "report.txt"
+    )
+  )
+  expect_equal(
+    vapply(result$io, `[[`, "", "operation"),
+    c("read", "write", "read", "read", "read", "write", "write", "write")
+  )
+  literal <- audit_project(project(list(
+    "main.R" = 'readr::read_csv("value\\n1")'
+  )))
   expect_equal(literal$io[[1L]]$path$reason, "literal_data_not_file")
   expect_length(literal$graph$files, 0L)
 })
@@ -23,83 +41,154 @@ test_that("optional I/O rules resolve paths without loading their packages", {
 test_that("late readr loading preserves promises, append, aliases, and failed reads", {
   runtime_macos()
   skip_if_not_installed("readr")
-  root <- project(list("main.R" = c(
-    'stopifnot(!"readr" %in% loadedNamespaces(), !"readxl" %in% loadedNamespaces())',
-    'hits <- 0L',
-    'readr::write_csv(data.frame(value = 1), {hits <- hits + 1L; "table.csv"})',
-    'library(readr)',
-    'writer <- write_csv',
-    'writer(data.frame(value = 2), "table.csv", append = TRUE)',
-    'x <- read_csv({hits <- hits + 1L; "table.csv"}, show_col_types = FALSE)',
-    'stopifnot(hits == 2L, identical(x$value, c(1, 2)))',
-    'readr::write_rds(x, "table.rds")',
-    'stopifnot(isTRUE(all.equal(readr::read_rds("table.rds"), x)))',
-    'try(readr::read_csv("missing.csv", show_col_types = FALSE), silent = TRUE)',
-    'try(readr::write_delim(NULL, stop("path must not be forced")), silent = TRUE)',
-    'readr::write_lines("ok", "lines.txt")',
-    'stopifnot(readr::read_lines("lines.txt") == "ok")',
-    'invisible(readr::read_csv(I(paste0("private-", "inline\\n1")), show_col_types = FALSE))')))
+  root <- project(list(
+    "main.R" = c(
+      'stopifnot(!"readr" %in% loadedNamespaces(), !"readxl" %in% loadedNamespaces())',
+      'hits <- 0L',
+      'readr::write_csv(data.frame(value = 1), {hits <- hits + 1L; "table.csv"})',
+      'library(readr)',
+      'writer <- write_csv',
+      'writer(data.frame(value = 2), "table.csv", append = TRUE)',
+      'x <- read_csv({hits <- hits + 1L; "table.csv"}, show_col_types = FALSE)',
+      'stopifnot(hits == 2L, identical(x$value, c(1, 2)))',
+      'readr::write_rds(x, "table.rds")',
+      'stopifnot(isTRUE(all.equal(readr::read_rds("table.rds"), x)))',
+      'try(readr::read_csv("missing.csv", show_col_types = FALSE), silent = TRUE)',
+      'try(readr::write_delim(NULL, stop("path must not be forced")), silent = TRUE)',
+      'readr::write_lines("ok", "lines.txt")',
+      'stopifnot(readr::read_lines("lines.txt") == "ok")',
+      'invisible(readr::read_csv(I(paste0("private-", "inline\\n1")), show_col_types = FALSE))'
+    )
+  ))
   result <- execute_fixture(root)
-  expect_equal(result$runtime$runs[[1L]]$status, "succeeded", info = result$runtime$runs[[1L]]$reason)
+  expect_equal(
+    result$runtime$runs[[1L]]$status,
+    "succeeded",
+    info = result$runtime$runs[[1L]]$reason
+  )
   expect_length(result$runtime$issues, 0L)
-  expect_equal(readLines(file.path(result$runtime$workspace, "table.csv")), c("value", "1", "2"))
+  expect_equal(
+    readLines(file.path(result$runtime$workspace, "table.csv")),
+    c("value", "1", "2")
+  )
   operations <- result$runtime$operations
-  counted <- Filter(function(x) x$counts_as_access && startsWith(x$rule, "readr::"), operations)
+  counted <- Filter(
+    function(x) x$counts_as_access && startsWith(x$rule, "readr::"),
+    operations
+  )
   csv <- Filter(function(x) x$rule == "readr::write_csv", counted)
   expect_length(csv, 2L)
   expect_equal(vapply(csv, `[[`, "", "effect"), c("replace", "append"))
-  child <- Filter(function(x) x$rule == "readr::write_delim" && !is.null(x$internal_to), operations)
+  child <- Filter(
+    function(x) x$rule == "readr::write_delim" && !is.null(x$internal_to),
+    operations
+  )
   expect_length(child, 2L)
   expect_false(any(vapply(child, `[[`, TRUE, "counts_as_access")))
-  failure <- Filter(function(x) x$rule == "readr::read_csv" && x$status == "failed", counted)[[1L]]
+  failure <- Filter(
+    function(x) x$rule == "readr::read_csv" && x$status == "failed",
+    counted
+  )[[1L]]
   expect_equal(failure$path$value, "missing.csv")
-  not_forced <- Filter(function(x) x$rule == "readr::write_delim" && x$status == "failed", counted)[[1L]]
+  not_forced <- Filter(
+    function(x) x$rule == "readr::write_delim" && x$status == "failed",
+    counted
+  )[[1L]]
   expect_null(not_forced$path)
   expect_match(not_forced$message, "is.data.frame")
-  literal <- Filter(function(x) identical(x$path$reason, "literal_data_not_file"), operations)
+  literal <- Filter(
+    function(x) identical(x$path$reason, "literal_data_not_file"),
+    operations
+  )
   expect_length(literal, 1L)
   expect_false(literal[[1L]]$counts_as_access)
-  expect_false(grepl("private-inline", paste(readLines(result$runtime$events_file), collapse = "\n"), fixed = TRUE))
+  expect_false(grepl(
+    "private-inline",
+    paste(readLines(result$runtime$events_file), collapse = "\n"),
+    fixed = TRUE
+  ))
   expect_false(file.exists(file.path(root, "table.csv")))
 })
 
 test_that("readxl records workbook paths with sheets and range arguments", {
   runtime_macos()
   skip_if_not_installed("readxl")
-  root <- project(list("main.R" = c(
-    'stopifnot(!"readxl" %in% loadedNamespaces())',
-    'hits <- 0L',
-    'x <- readxl::read_excel({hits <- hits + 1L; "input.xlsx"}, sheet = "mtcars")',
-    'library(readxl)',
-    'y <- read_xlsx("input.xlsx", range = "mtcars!A1:B4")',
-    'z <- read_xls("input.xls", sheet = "mtcars", n_max = 3)',
-    'stopifnot(hits == 1L, nrow(x) == 32L, nrow(y) == 3L, nrow(z) == 3L)',
-    'try(read_excel("absent.xlsx"), silent = TRUE)')))
-  expect_true(file.copy(system.file("extdata", "datasets.xlsx", package = "readxl"), file.path(root, "input.xlsx")))
-  expect_true(file.copy(system.file("extdata", "datasets.xls", package = "readxl"), file.path(root, "input.xls")))
+  root <- project(list(
+    "main.R" = c(
+      'stopifnot(!"readxl" %in% loadedNamespaces())',
+      'hits <- 0L',
+      'x <- readxl::read_excel({hits <- hits + 1L; "input.xlsx"}, sheet = "mtcars")',
+      'library(readxl)',
+      'y <- read_xlsx("input.xlsx", range = "mtcars!A1:B4")',
+      'z <- read_xls("input.xls", sheet = "mtcars", n_max = 3)',
+      'stopifnot(hits == 1L, nrow(x) == 32L, nrow(y) == 3L, nrow(z) == 3L)',
+      'try(read_excel("absent.xlsx"), silent = TRUE)'
+    )
+  ))
+  expect_true(file.copy(
+    system.file("extdata", "datasets.xlsx", package = "readxl"),
+    file.path(root, "input.xlsx")
+  ))
+  expect_true(file.copy(
+    system.file("extdata", "datasets.xls", package = "readxl"),
+    file.path(root, "input.xls")
+  ))
   result <- execute_fixture(root)
-  expect_equal(result$runtime$runs[[1L]]$status, "succeeded", info = result$runtime$runs[[1L]]$reason)
+  expect_equal(
+    result$runtime$runs[[1L]]$status,
+    "succeeded",
+    info = result$runtime$runs[[1L]]$reason
+  )
   expect_length(result$runtime$issues, 0L)
-  reads <- Filter(function(x) x$counts_as_access && startsWith(x$rule, "readxl::"), result$runtime$operations)
-  expect_equal(vapply(reads, function(x) x$path$value, ""), c("input.xlsx", "input.xlsx", "input.xls", "absent.xlsx"))
-  expect_equal(vapply(reads, `[[`, "", "status"), c("returned", "returned", "returned", "failed"))
+  reads <- Filter(
+    function(x) x$counts_as_access && startsWith(x$rule, "readxl::"),
+    result$runtime$operations
+  )
+  expect_equal(
+    vapply(reads, function(x) x$path$value, ""),
+    c("input.xlsx", "input.xlsx", "input.xls", "absent.xlsx")
+  )
+  expect_equal(
+    vapply(reads, `[[`, "", "status"),
+    c("returned", "returned", "returned", "failed")
+  )
 })
 
 test_that("sink records file destinations without counting closure or in-memory capture", {
   runtime_macos()
-  root <- project(list("main.R" = c(
-    'hits <- 0L',
-    'sink({hits <- hits + 1L; "report.txt"})', 'cat("first\\n")', 'sink()',
-    'sink("report.txt", append = TRUE)', 'cat("second\\n")', 'sink(file = NULL)',
-    'stopifnot(hits == 1L, identical(capture.output(cat("memory")), "memory"))',
-    'try(sink("absent/failed.txt"), silent = TRUE)')))
+  root <- project(list(
+    "main.R" = c(
+      'hits <- 0L',
+      'sink({hits <- hits + 1L; "report.txt"})',
+      'cat("first\\n")',
+      'sink()',
+      'sink("report.txt", append = TRUE)',
+      'cat("second\\n")',
+      'sink(file = NULL)',
+      'stopifnot(hits == 1L, identical(capture.output(cat("memory")), "memory"))',
+      'try(sink("absent/failed.txt"), silent = TRUE)'
+    )
+  ))
   result <- execute_fixture(root)
-  expect_equal(result$runtime$runs[[1L]]$status, "succeeded", info = result$runtime$runs[[1L]]$reason)
-  expect_equal(readLines(file.path(result$runtime$workspace, "report.txt")), c("first", "second"))
-  opens <- Filter(function(x) x$effect == "stream_open", result$runtime$operations)
+  expect_equal(
+    result$runtime$runs[[1L]]$status,
+    "succeeded",
+    info = result$runtime$runs[[1L]]$reason
+  )
+  expect_equal(
+    readLines(file.path(result$runtime$workspace, "report.txt")),
+    c("first", "second")
+  )
+  opens <- Filter(
+    function(x) x$effect == "stream_open",
+    result$runtime$operations
+  )
   expect_length(opens, 3L)
   expect_false(any(vapply(opens, `[[`, TRUE, "counts_as_access")))
-  expect_equal(vapply(opens, `[[`, "", "status"), c("returned", "returned", "failed"))
+  expect_equal(
+    vapply(opens, `[[`, "", "status"),
+    c("returned", "returned", "failed")
+  )
   expect_length(result$runtime$overwrites, 0L)
   data <- astr:::visualization_data(result)
   edges <- Filter(function(x) x$kind == "stream", data$network$edges)
@@ -113,19 +202,42 @@ test_that("ggsave paths are observed through ragg and cairo devices", {
   skip_if_not_installed("ggplot2")
   skip_if_not_installed("ragg")
   skip_if_not(capabilities("cairo"))
-  root <- project(list("main.R" = c(
-    'stopifnot(!"ragg" %in% loadedNamespaces())',
-    'library(ggplot2)',
-    'p <- ggplot(data.frame(x = 1:3, y = 1:3), aes(x, y)) + geom_point()',
-    'ggsave("figure.png", p, path = "plots", device = ragg::agg_png, width = 2, height = 2)',
-    'ggsave("figure.pdf", p, path = "plots", device = grDevices::cairo_pdf, width = 2, height = 2)')))
+  root <- project(list(
+    "main.R" = c(
+      'stopifnot(!"ragg" %in% loadedNamespaces())',
+      'library(ggplot2)',
+      'p <- ggplot(data.frame(x = 1:3, y = 1:3), aes(x, y)) + geom_point()',
+      'ggsave("figure.png", p, path = "plots", device = ragg::agg_png, width = 2, height = 2)',
+      'ggsave("figure.pdf", p, path = "plots", device = grDevices::cairo_pdf, width = 2, height = 2)'
+    )
+  ))
   dir.create(file.path(root, "plots"))
   result <- execute_fixture(root)
-  expect_equal(result$runtime$runs[[1L]]$status, "succeeded", info = result$runtime$runs[[1L]]$reason)
+  expect_equal(
+    result$runtime$runs[[1L]]$status,
+    "succeeded",
+    info = result$runtime$runs[[1L]]$reason
+  )
   expect_length(result$runtime$issues, 0L)
-  devices <- Filter(function(x) x$effect == "device_open", result$runtime$operations)
-  expect_equal(vapply(devices, `[[`, "", "rule"), c("ragg::agg_png", "grDevices::cairo_pdf"))
-  expect_equal(vapply(devices, function(x) x$path$value, ""), c("plots/figure.png", "plots/figure.pdf"))
+  devices <- Filter(
+    function(x) x$effect == "device_open",
+    result$runtime$operations
+  )
+  expect_equal(
+    vapply(devices, `[[`, "", "rule"),
+    c("ragg::agg_png", "grDevices::cairo_pdf")
+  )
+  expect_equal(
+    vapply(devices, function(x) x$path$value, ""),
+    c("plots/figure.png", "plots/figure.pdf")
+  )
   expect_false(any(vapply(devices, `[[`, TRUE, "counts_as_access")))
-  expect_true(all(file.info(file.path(result$runtime$workspace, "plots", c("figure.png", "figure.pdf")))$size > 0))
+  expect_true(all(
+    file.info(file.path(
+      result$runtime$workspace,
+      "plots",
+      c("figure.png", "figure.pdf")
+    ))$size >
+      0
+  ))
 })

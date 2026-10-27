@@ -3,49 +3,187 @@ visualization_fixture <- function() {
   audit$root <- "/recorded/project"
   audit$mode <- "runtime"
   audit$coverage$runtime <- "partial"
-  run <- function(id, script, status, elapsed = NULL) list(
-    id = id, script = script, source_md5 = paste0("hash-", id), status = status,
-    reason = if (status == "failed") "an expected error" else NULL,
-    working_directory = ".", args = list(), timeout_seconds = 10,
-    pid = NULL, exit_status = if (status == "succeeded") 0L else NULL,
-    elapsed_seconds = elapsed, stdout_file = "/unavailable/stdout.log", stderr_file = "/unavailable/stderr.log",
-    descendants_terminated = list(), cleanup = "not_started")
+  run <- function(id, script, status, elapsed = NULL) {
+    list(
+      id = id,
+      script = script,
+      source_md5 = paste0("hash-", id),
+      status = status,
+      reason = if (status == "failed") "an expected error" else NULL,
+      working_directory = ".",
+      args = list(),
+      timeout_seconds = 10,
+      pid = NULL,
+      exit_status = if (status == "succeeded") 0L else NULL,
+      elapsed_seconds = elapsed,
+      stdout_file = "/unavailable/stdout.log",
+      stderr_file = "/unavailable/stderr.log",
+      descendants_terminated = list(),
+      cleanup = "not_started"
+    )
+  }
   state <- list(exists = TRUE, type = "file", size = 5, modified = 0)
-  path <- function(value, scope = "workspace") list(value = value, cwd = "/recorded/copy", resolved_path = value,
-    match_path = value, identity = "existing_realpath", scope = scope, state = state, relative = FALSE, reason = NULL)
-  operation <- function(id, run, action, target, counted = TRUE, resource = "data", scope = "workspace") list(
-    id = id, invocation_id = NULL, target_invocation_id = NULL, internal_to = NULL,
-    rule = if (action == "read") "base::readRDS" else "base::saveRDS", operation = action, resource = resource,
-    counts_as_access = counted, source = list(path = NULL, location = NULL, md5 = NULL,
-      static_io_ids = list(), match = "none", caller = list(path = "helper/io.R", location = list(line = 7L))),
-    call = NULL, run_id = run, pid = 1L, start_sequence = 1L, end_sequence = 2L,
-    status = "returned", path = path(target, scope), path_reason = NULL,
-    effect = if (action == "read") "read" else "replace", after = state, message = NULL)
-  file <- function(id, name, scope = "workspace") list(id = id, observed_path = name,
-    logical_path = sub("/recorded/copy", "/recorded/project", name, fixed = TRUE), scope = scope, identity = "existing_realpath")
-  version <- function(id, operation = NULL, file = "f1") list(id = id, file_id = file, operation_id = operation,
-    kind = if (is.null(operation)) "first_observed_state" else "replace", previous_version_id = NULL,
-    status = if (is.null(operation)) "present_origin_unknown" else "api_returned", state = state, overlapping_operation_ids = list())
-  dependency <- function(operation, version, file = "f1") list(operation_id = operation, file_id = file,
-    status = "returned", candidate_version_ids = list(version), basis = "ordered_R_API_observations_only")
-  runtime <- list(plan_file = "/unavailable/plan.json", events_file = "/unavailable/events.jsonl",
-    workspace = "/recorded/copy", source_root = audit$root, protection = "macos_write_restricted", initial_files = list(),
-    runs = list(run("run-a", "pipeline/write.R", "succeeded", 1.125), run("run-b", "pipeline/read.R", "failed", 2.875),
-                run("run-c", "archive/legacy.R", "excluded"), run("run-d", "not_started.R", "not_run")),
-    issues = list(), invocations = list(), static_links = list(),
-    operations = list(operation("w1", "run-a", "write", "/recorded/copy/results/shared.rds"),
+  path <- function(value, scope = "workspace") {
+    list(
+      value = value,
+      cwd = "/recorded/copy",
+      resolved_path = value,
+      match_path = value,
+      identity = "existing_realpath",
+      scope = scope,
+      state = state,
+      relative = FALSE,
+      reason = NULL
+    )
+  }
+  operation <- function(
+    id,
+    run,
+    action,
+    target,
+    counted = TRUE,
+    resource = "data",
+    scope = "workspace"
+  ) {
+    list(
+      id = id,
+      invocation_id = NULL,
+      target_invocation_id = NULL,
+      internal_to = NULL,
+      rule = if (action == "read") "base::readRDS" else "base::saveRDS",
+      operation = action,
+      resource = resource,
+      counts_as_access = counted,
+      source = list(
+        path = NULL,
+        location = NULL,
+        md5 = NULL,
+        static_io_ids = list(),
+        match = "none",
+        caller = list(path = "helper/io.R", location = list(line = 7L))
+      ),
+      call = NULL,
+      run_id = run,
+      pid = 1L,
+      start_sequence = 1L,
+      end_sequence = 2L,
+      status = "returned",
+      path = path(target, scope),
+      path_reason = NULL,
+      effect = if (action == "read") "read" else "replace",
+      after = state,
+      message = NULL
+    )
+  }
+  file <- function(id, name, scope = "workspace") {
+    list(
+      id = id,
+      observed_path = name,
+      logical_path = sub(
+        "/recorded/copy",
+        "/recorded/project",
+        name,
+        fixed = TRUE
+      ),
+      scope = scope,
+      identity = "existing_realpath"
+    )
+  }
+  version <- function(id, operation = NULL, file = "f1") {
+    list(
+      id = id,
+      file_id = file,
+      operation_id = operation,
+      kind = if (is.null(operation)) "first_observed_state" else "replace",
+      previous_version_id = NULL,
+      status = if (is.null(operation)) {
+        "present_origin_unknown"
+      } else {
+        "api_returned"
+      },
+      state = state,
+      overlapping_operation_ids = list()
+    )
+  }
+  dependency <- function(operation, version, file = "f1") {
+    list(
+      operation_id = operation,
+      file_id = file,
+      status = "returned",
+      candidate_version_ids = list(version),
+      basis = "ordered_R_API_observations_only"
+    )
+  }
+  runtime <- list(
+    plan_file = "/unavailable/plan.json",
+    events_file = "/unavailable/events.jsonl",
+    workspace = "/recorded/copy",
+    source_root = audit$root,
+    protection = "macos_write_restricted",
+    initial_files = list(),
+    runs = list(
+      run("run-a", "pipeline/write.R", "succeeded", 1.125),
+      run("run-b", "pipeline/read.R", "failed", 2.875),
+      run("run-c", "archive/legacy.R", "excluded"),
+      run("run-d", "not_started.R", "not_run")
+    ),
+    issues = list(),
+    invocations = list(),
+    static_links = list(),
+    operations = list(
+      operation("w1", "run-a", "write", "/recorded/copy/results/shared.rds"),
       operation("r1", "run-b", "read", "/recorded/copy/results/shared.rds"),
       operation("w2", "run-b", "write", "/recorded/copy/results/shared.rds"),
       operation("self", "run-a", "read", "/recorded/copy/results/shared.rds"),
-      operation("external", "run-b", "read", "/recorded/library/package.rds", scope = "external"),
-      operation("internal", "run-a", "write", "/recorded/copy/results/shared.rds", counted = FALSE),
-      operation("plot", "run-b", "write", "/recorded/copy/figure.pdf", counted = FALSE, resource = "plot")),
-    files = list(file("f1", "/recorded/copy/results/shared.rds"), file("f2", "/recorded/library/package.rds", "external")),
-    versions = list(version("v0"), version("v1", "w1"), version("v2", "w2"), version("external-v0", file = "f2")),
-    dependencies = list(dependency("r1", "v1"), dependency("self", "v1"), dependency("external", "external-v0", "f2")),
-    overwrites = list(list(file_id = "f1", operation_id = "w1", previous_operation_id = NULL,
-      previous_version_id = "v0", version_id = "v1", relation = "preexisting_or_unobserved_origin")),
-    copied_symlinks = list(), copy_exclusions = list())
+      operation(
+        "external",
+        "run-b",
+        "read",
+        "/recorded/library/package.rds",
+        scope = "external"
+      ),
+      operation(
+        "internal",
+        "run-a",
+        "write",
+        "/recorded/copy/results/shared.rds",
+        counted = FALSE
+      ),
+      operation(
+        "plot",
+        "run-b",
+        "write",
+        "/recorded/copy/figure.pdf",
+        counted = FALSE,
+        resource = "plot"
+      )
+    ),
+    files = list(
+      file("f1", "/recorded/copy/results/shared.rds"),
+      file("f2", "/recorded/library/package.rds", "external")
+    ),
+    versions = list(
+      version("v0"),
+      version("v1", "w1"),
+      version("v2", "w2"),
+      version("external-v0", file = "f2")
+    ),
+    dependencies = list(
+      dependency("r1", "v1"),
+      dependency("self", "v1"),
+      dependency("external", "external-v0", "f2")
+    ),
+    overwrites = list(list(
+      file_id = "f1",
+      operation_id = "w1",
+      previous_operation_id = NULL,
+      previous_version_id = "v0",
+      version_id = "v1",
+      relation = "preexisting_or_unobserved_origin"
+    )),
+    copied_symlinks = list(),
+    copy_exclusions = list()
+  )
   runtime$operations[[6L]]$internal_to <- "w1"
   runtime$operations[[7L]]$effect <- "device_open"
   audit$runtime <- runtime
@@ -53,7 +191,10 @@ visualization_fixture <- function() {
 }
 
 embedded_visualization <- function(file) {
-  html <- paste(readLines(file, warn = FALSE, encoding = "UTF-8"), collapse = "\n")
+  html <- paste(
+    readLines(file, warn = FALSE, encoding = "UTF-8"),
+    collapse = "\n"
+  )
   start <- '<script id="astr-data" type="application/json">'
   payload <- strsplit(html, start, fixed = TRUE)[[1L]][[2L]]
   payload <- strsplit(payload, "</script>", fixed = TRUE)[[1L]][[1L]]
@@ -87,11 +228,15 @@ test_that("runtime visualization follows the read's recorded version, not the la
 test_that("multiple and uncertain candidate writers are retained", {
   audit <- visualization_fixture()
   third <- audit$runtime$operations[[1L]]
-  third$id <- "w3"; third$run_id <- "run-c"; third$status <- "failed"
+  third$id <- "w3"
+  third$run_id <- "run-c"
+  third$status <- "failed"
   audit$runtime$runs[[3L]]$status <- "failed"
   audit$runtime$operations[[8L]] <- third
   version <- audit$runtime$versions[[2L]]
-  version$id <- "v3"; version$operation_id <- "w3"; version$status <- "failed_write_state_uncertain"
+  version$id <- "v3"
+  version$operation_id <- "w3"
+  version$status <- "failed_write_state_uncertain"
   audit$runtime$versions[[5L]] <- version
   audit$runtime$dependencies[[1L]]$candidate_version_ids <- list("v1", "v3")
   data <- astr:::visualization_data(audit)
@@ -117,12 +262,21 @@ test_that("one network shares file nodes and preserves read, write, and device d
   files <- Filter(function(node) node$kind == "file", graph$nodes)
   expect_length(scripts, 4L)
   expect_length(files, 3L)
-  shared <- Filter(function(node) identical(node$path, "results/shared.rds"), files)
+  shared <- Filter(
+    function(node) identical(node$path, "results/shared.rds"),
+    files
+  )
   expect_length(shared, 1L)
   accesses <- Filter(function(edge) edge$fileId == shared[[1L]]$id, graph$edges)
   expect_length(accesses, 4L)
-  write <- Filter(function(edge) edge$runId == "run-a" && edge$kind == "write", accesses)[[1L]]
-  read <- Filter(function(edge) edge$runId == "run-b" && edge$kind == "read", accesses)[[1L]]
+  write <- Filter(
+    function(edge) edge$runId == "run-a" && edge$kind == "write",
+    accesses
+  )[[1L]]
+  read <- Filter(
+    function(edge) edge$runId == "run-b" && edge$kind == "read",
+    accesses
+  )[[1L]]
   expect_equal(write$from, "run:run-a")
   expect_equal(write$to, shared[[1L]]$id)
   expect_equal(write$operationIds, list("w1", "write-again"))
@@ -136,7 +290,13 @@ test_that("one network shares file nodes and preserves read, write, and device d
   ids <- vapply(graph$nodes, `[[`, "", "id")
   expect_false(anyDuplicated(ids) > 0L)
   for (layout in graph$layouts) {
-    expect_true(all(vapply(layout, function(point) point$id %in% ids && is.finite(point$x) && is.finite(point$y), TRUE)))
+    expect_true(all(vapply(
+      layout,
+      function(point) {
+        point$id %in% ids && is.finite(point$x) && is.finite(point$y)
+      },
+      TRUE
+    )))
     expect_false(anyDuplicated(vapply(layout, `[[`, "", "id")) > 0L)
   }
 })
@@ -155,33 +315,54 @@ test_that("network keeps failed access attempts and does not merge unresolved pa
   unresolved$id <- "unknown-b"
   audit$runtime$operations[[9L]] <- unresolved
   code <- audit$runtime$operations[[1L]]
-  code$id <- "source-read"; code$operation <- "read"; code$resource <- "code"
+  code$id <- "source-read"
+  code$operation <- "read"
+  code$resource <- "code"
   code$path$match_path <- "/recorded/copy/helper.R"
   audit$runtime$operations[[10L]] <- code
   graph <- astr:::visualization_data(audit)$network
-  unknown <- Filter(function(node) identical(node$path, "relative.rds"), graph$nodes)
+  unknown <- Filter(
+    function(node) identical(node$path, "relative.rds"),
+    graph$nodes
+  )
   expect_length(unknown, 2L)
   expect_true(all(vapply(unknown, function(node) !node$resolved, TRUE)))
-  failed <- Filter(function(edge) "r1" %in% unlist(edge$operationIds), graph$edges)
+  failed <- Filter(
+    function(edge) "r1" %in% unlist(edge$operationIds),
+    graph$edges
+  )
   expect_length(failed, 1L)
   expect_true(failed[[1L]]$uncertain)
-  code_id <- Filter(function(node) identical(node$path, "helper.R"), graph$nodes)[[1L]]$id
-  expect_false(code_id %in% vapply(graph$layouts[["workspace-data"]], `[[`, "", "id"))
-  expect_true(code_id %in% vapply(graph$layouts[["workspace-all"]], `[[`, "", "id"))
+  code_id <- Filter(
+    function(node) identical(node$path, "helper.R"),
+    graph$nodes
+  )[[1L]]$id
+  expect_false(
+    code_id %in% vapply(graph$layouts[["workspace-data"]], `[[`, "", "id")
+  )
+  expect_true(
+    code_id %in% vapply(graph$layouts[["workspace-all"]], `[[`, "", "id")
+  )
 })
 
 test_that("saved worktree runs are removed from HTML counts, evidence, and comparisons", {
   audit <- visualization_fixture()
   audit$runtime$runs[[1L]]$script <- ".worktrees/branch/pipeline/write.R"
   audit$runtime$runs[[3L]]$script <- "nested/.worktree/branch/archive/legacy.R"
-  audit$runtime$issues <- list(list(code = "excluded_issue", run_id = "run-a"),
-    list(code = "retained_issue", run_id = "run-b"), list(code = "global_issue"))
+  audit$runtime$issues <- list(
+    list(code = "excluded_issue", run_id = "run-a"),
+    list(code = "retained_issue", run_id = "run-b"),
+    list(code = "global_issue")
+  )
   baseline <- audit
   baseline$runtime$runs[[4L]]$script <- ".worktrees/old/not_started.R"
   output <- tempfile(fileext = ".html")
   write_visualization(audit, output, baseline = baseline)
   data <- embedded_visualization(output)
-  expect_equal(vapply(data$runs, `[[`, "", "script"), c("pipeline/read.R", "not_started.R"))
+  expect_equal(
+    vapply(data$runs, `[[`, "", "script"),
+    c("pipeline/read.R", "not_started.R")
+  )
   expect_equal(data$runs[[1L]]$order, 2L)
   expect_equal(data$runs[[1L]]$readFiles, 1L)
   expect_equal(data$runs[[1L]]$writeFiles, 1L)
@@ -190,10 +371,25 @@ test_that("saved worktree runs are removed from HTML counts, evidence, and compa
   expect_length(data$baselineOnly, 0L)
   expect_length(data$dependencies, 0L)
   expect_length(data$overwrites, 0L)
-  expect_true(all(vapply(data$operations, function(op) op$runId == "run-b", TRUE)))
-  expect_false(any(vapply(data$network$nodes, function(node) node$kind == "script" && node$runId %in% c("run-a", "run-c"), TRUE)))
-  expect_true(all(vapply(data$network$edges, function(edge) edge$runId == "run-b", TRUE)))
-  expect_equal(vapply(data$issues, `[[`, "", "code"), c("retained_issue", "global_issue"))
+  expect_true(all(vapply(
+    data$operations,
+    function(op) op$runId == "run-b",
+    TRUE
+  )))
+  expect_false(any(vapply(
+    data$network$nodes,
+    function(node) node$kind == "script" && node$runId %in% c("run-a", "run-c"),
+    TRUE
+  )))
+  expect_true(all(vapply(
+    data$network$edges,
+    function(edge) edge$runId == "run-b",
+    TRUE
+  )))
+  expect_equal(
+    vapply(data$issues, `[[`, "", "code"),
+    c("retained_issue", "global_issue")
+  )
 
   audit$runtime$runs[[1L]]$script <- "pipeline/write.R"
   audit$runtime$runs[[2L]]$script <- ".worktree/branch/pipeline/read.R"
@@ -214,7 +410,8 @@ test_that("comparison uses script paths and preserves absent or changed counterp
   baseline$runtime$runs[[2L]]$source_md5 <- "changed"
   baseline$runtime$runs[[2L]]$args <- list("different")
   extra <- baseline$runtime$runs[[1L]]
-  extra$id <- "removed"; extra$script <- "removed.R"
+  extra$id <- "removed"
+  extra$script <- "removed.R"
   baseline$runtime$runs[[3L]] <- extra
   data <- astr:::visualization_data(audit, baseline)
   expect_equal(data$runs[[1L]]$before$id, "other-b")
@@ -245,7 +442,11 @@ test_that("HTML is standalone, preserves exact data, and needs no project or log
   write_visualization(audit, output, baseline = input)
   compared <- embedded_visualization(output)
   expect_false(any(vapply(compared$runs, `[[`, TRUE, "settingsChanged")))
-  expect_true(all(vapply(compared$runs, function(run) run$sourceComparison == "same", TRUE)))
+  expect_true(all(vapply(
+    compared$runs,
+    function(run) run$sourceComparison == "same",
+    TRUE
+  )))
   write_visualization(audit, output, title = "Different project")
   expect_equal(embedded_visualization(output)$title, "Different project")
   html <- paste(readLines(output, warn = FALSE), collapse = "\n")
@@ -271,8 +472,20 @@ test_that("recorded strings cannot break out of the embedded JSON", {
 test_that("empty and partially observed audits retain their state", {
   audit <- visualization_fixture()
   audit$status <- "partial"
-  for (field in c("runs", "operations", "files", "versions", "dependencies", "overwrites")) audit$runtime[[field]] <- list()
-  audit$runtime$issues <- list(list(code = "observer_failed", message = "example"))
+  for (field in c(
+    "runs",
+    "operations",
+    "files",
+    "versions",
+    "dependencies",
+    "overwrites"
+  )) {
+    audit$runtime[[field]] <- list()
+  }
+  audit$runtime$issues <- list(list(
+    code = "observer_failed",
+    message = "example"
+  ))
   output <- tempfile(fileext = ".html")
   write_visualization(audit, output)
   data <- embedded_visualization(output)
@@ -291,36 +504,72 @@ test_that("invalid references and unsafe output destinations fail before replace
   expect_identical(tools::md5sum(input), original)
   output <- tempfile(fileext = ".html")
   writeLines("keep", output)
-  expect_error(write_visualization(audit, input, baseline = input), "must not overwrite")
+  expect_error(
+    write_visualization(audit, input, baseline = input),
+    "must not overwrite"
+  )
   expect_identical(tools::md5sum(input), original)
-  expect_error(write_visualization(audit_project(project()), output), "runtime audit")
+  expect_error(
+    write_visualization(audit_project(project()), output),
+    "runtime audit"
+  )
   expect_error(write_visualization(list(), output), "runtime audit")
   expect_error(write_visualization(audit, output, title = ""), "nonempty")
-  broken <- audit; broken$runtime$runs[[2L]]$script <- broken$runtime$runs[[1L]]$script
+  broken <- audit
+  broken$runtime$runs[[2L]]$script <- broken$runtime$runs[[1L]]$script
   expect_error(write_visualization(broken, output), "duplicate script")
-  broken <- audit; broken$runtime$dependencies[[1L]]$candidate_version_ids <- list("missing")
+  broken <- audit
+  broken$runtime$dependencies[[1L]]$candidate_version_ids <- list("missing")
   expect_error(write_visualization(broken, output), "Missing version reference")
-  broken <- audit; broken$runtime$operations[[1L]]$run_id <- "missing"
+  broken <- audit
+  broken$runtime$operations[[1L]]$run_id <- "missing"
   expect_error(write_visualization(broken, output), "Missing run reference")
   expect_identical(readLines(output), "keep")
 })
 
 test_that("the installed CLI generates HTML without re-running targets", {
   audit <- visualization_fixture()
-  input <- tempfile(fileext = ".json"); write_audit(audit, input)
+  input <- tempfile(fileext = ".json")
+  write_audit(audit, input)
   output <- tempfile(fileext = ".html")
   entry <- system.file("exec", "astr", package = "astr", mustWork = TRUE)
   invoke <- function(args) {
-    result <- processx::run(file.path(R.home("bin"), "Rscript"), c("--vanilla", entry, args), error_on_status = FALSE)
+    result <- processx::run(
+      file.path(R.home("bin"), "Rscript"),
+      c("--vanilla", entry, args),
+      error_on_status = FALSE
+    )
     result
   }
-  result <- invoke(c("visualize", input, "--output", output, "--baseline", input, "--title", "A second project"))
+  result <- invoke(c(
+    "visualize",
+    input,
+    "--output",
+    output,
+    "--baseline",
+    input,
+    "--title",
+    "A second project"
+  ))
   expect_equal(result$status, 0L)
   expect_equal(trimws(result$stdout), normalizePath(output, winslash = "/"))
   expect_identical(result$stderr, "")
   expect_equal(embedded_visualization(output)$title, "A second project")
   expect_true(embedded_visualization(output)$baseline)
   expect_equal(invoke(c("visualize", input))$status, 2L)
-  expect_equal(invoke(c("visualize", input, "--output", output, "--strict"))$status, 2L)
-  expect_equal(invoke(c("visualize", input, "--output", output, "--output", output))$status, 2L)
+  expect_equal(
+    invoke(c("visualize", input, "--output", output, "--strict"))$status,
+    2L
+  )
+  expect_equal(
+    invoke(c(
+      "visualize",
+      input,
+      "--output",
+      output,
+      "--output",
+      output
+    ))$status,
+    2L
+  )
 })

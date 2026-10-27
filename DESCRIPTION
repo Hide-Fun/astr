@@ -18,3 +18,4 @@ Imports: jsonlite, yyjsonr, igraph, processx, ps, utils, tools, grDevices
 SystemRequirements: macOS with sandbox-exec for optional runtime observation
 Suggests: testthat (>= 3.1.7), readr, readxl, ggplot2, ragg
 Config/testthat/edition: 3
+Config/roxygen2/version: 8.0.0

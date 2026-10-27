@@ -1,9 +1,14 @@
 test_that("planning orders unique top-level dependencies without executing targets", {
-  root <- project(list("a-use.R" = 'x <- readRDS("fit.rds")',
-                       "z-make.R" = 'saveRDS(1, "fit.rds")',
-                       "archive/old.R" = 'writeLines("archive", "old.txt")'))
+  root <- project(list(
+    "a-use.R" = 'x <- readRDS("fit.rds")',
+    "z-make.R" = 'saveRDS(1, "fit.rds")',
+    "archive/old.R" = 'writeLines("archive", "old.txt")'
+  ))
   plan <- plan_audit(root)
-  expect_equal(vapply(plan$runs, `[[`, "", "script"), c("archive/old.R", "z-make.R", "a-use.R"))
+  expect_equal(
+    vapply(plan$runs, `[[`, "", "script"),
+    c("archive/old.R", "z-make.R", "a-use.R")
+  )
   expect_length(plan$ordering$used_dependency_ids, 1L)
   expect_false(file.exists(file.path(root, "fit.rds")))
   expect_false(file.exists(file.path(root, "old.txt")))
@@ -13,33 +18,59 @@ test_that("planning orders unique top-level dependencies without executing targe
 })
 
 test_that("ambiguous, conditional, and custom-directory dependencies do not fix order", {
-  root <- project(list("a-read.R" = 'readRDS("x.rds")',
-                       "b-write.R" = 'saveRDS(1, "x.rds")',
-                       "c-write.R" = 'saveRDS(2, "x.rds")'))
+  root <- project(list(
+    "a-read.R" = 'readRDS("x.rds")',
+    "b-write.R" = 'saveRDS(1, "x.rds")',
+    "c-write.R" = 'saveRDS(2, "x.rds")'
+  ))
   plan <- plan_audit(root)
   expect_length(plan$ordering$used_dependency_ids, 0L)
-  expect_true("multiple_producers" %in% vapply(plan$ordering$ignored_dependencies, `[[`, "", "reason"))
-  conditional <- project(list("a-read.R" = 'readRDS("x.rds")',
-                              "z-write.R" = 'if (flag) saveRDS(1, "x.rds")'))
+  expect_true(
+    "multiple_producers" %in%
+      vapply(plan$ordering$ignored_dependencies, `[[`, "", "reason")
+  )
+  conditional <- project(list(
+    "a-read.R" = 'readRDS("x.rds")',
+    "z-write.R" = 'if (flag) saveRDS(1, "x.rds")'
+  ))
   expect_length(plan_audit(conditional)$ordering$used_dependency_ids, 0L)
-  changed <- project(list("a-read.R" = 'readRDS("x.rds")', "z-write.R" = 'saveRDS(1, "x.rds")'))
+  changed <- project(list(
+    "a-read.R" = 'readRDS("x.rds")',
+    "z-write.R" = 'saveRDS(1, "x.rds")'
+  ))
   dir.create(file.path(changed, "sub"))
-  plan <- plan_audit(changed, settings = list("z-write.R" = list(working_directory = "sub")))
+  plan <- plan_audit(
+    changed,
+    settings = list("z-write.R" = list(working_directory = "sub"))
+  )
   expect_length(plan$ordering$used_dependency_ids, 0L)
-  expect_equal(plan$ordering$ignored_dependencies[[1L]]$reason, "writer_working_directory_differs_from_static_root")
+  expect_equal(
+    plan$ordering$ignored_dependencies[[1L]]$reason,
+    "writer_working_directory_differs_from_static_root"
+  )
 })
 
 test_that("worktree copies do not enter plans or execution workspaces", {
-  root <- project(list("main.R" = 'saveRDS(1, "fit.rds")',
+  root <- project(list(
+    "main.R" = 'saveRDS(1, "fit.rds")',
     ".worktrees/branch/duplicate.R" = 'saveRDS(2, "fit.rds")',
     "nested/.worktree/branch/duplicate.R" = 'saveRDS(3, "fit.rds")',
-    "archive/old.R" = 'readRDS("fit.rds")', "input.csv" = "value"))
+    "archive/old.R" = 'readRDS("fit.rds")',
+    "input.csv" = "value"
+  ))
   plan <- plan_audit(root)
-  expect_equal(vapply(plan$runs, `[[`, "", "script"), c("main.R", "archive/old.R"))
+  expect_equal(
+    vapply(plan$runs, `[[`, "", "script"),
+    c("main.R", "archive/old.R")
+  )
   expect_length(plan$ordering$used_dependency_ids, 1L)
   workspace <- tempfile("astr-copy-")
   on.exit(unlink(workspace, recursive = TRUE), add = TRUE)
-  astr:::copy_execution_workspace(root, workspace, unlist(plan$audit$configuration$exclude))
+  astr:::copy_execution_workspace(
+    root,
+    workspace,
+    unlist(plan$audit$configuration$exclude)
+  )
   expect_false(dir.exists(file.path(workspace, ".worktrees")))
   expect_false(dir.exists(file.path(workspace, "nested/.worktree")))
   expect_true(file.exists(file.path(workspace, "archive/old.R")))
@@ -48,14 +79,19 @@ test_that("worktree copies do not enter plans or execution workspaces", {
 })
 
 test_that("cycles keep a stable internal order and explicit order includes all targets", {
-  root <- project(list("a.R" = c('readRDS("b.rds")', 'saveRDS(1, "a.rds")'),
-                       "b.R" = c('readRDS("a.rds")', 'saveRDS(1, "b.rds")'),
-                       "c.R" = 'readRDS("a.rds")'))
+  root <- project(list(
+    "a.R" = c('readRDS("b.rds")', 'saveRDS(1, "a.rds")'),
+    "b.R" = c('readRDS("a.rds")', 'saveRDS(1, "b.rds")'),
+    "c.R" = 'readRDS("a.rds")'
+  ))
   plan <- plan_audit(root)
   expect_equal(vapply(plan$runs, `[[`, "", "script"), c("a.R", "b.R", "c.R"))
   expect_equal(plan$ordering$cycle_groups, list(list("a.R", "b.R")))
   explicit <- plan_audit(root, order = c("c.R", "b.R", "a.R"))
-  expect_equal(vapply(explicit$runs, `[[`, "", "script"), c("c.R", "b.R", "a.R"))
+  expect_equal(
+    vapply(explicit$runs, `[[`, "", "script"),
+    c("c.R", "b.R", "a.R")
+  )
   expect_equal(explicit$ordering$method, "explicit")
   expect_length(explicit$ordering$used_dependency_ids, 0L)
   expect_error(plan_audit(root, order = "a.R"), "every planned script")
@@ -64,9 +100,17 @@ test_that("cycles keep a stable internal order and explicit order includes all t
 
 test_that("plan settings, exclusions, parse errors, and unavailable sources survive JSON", {
   root <- project(list("main.R" = 'stop("not run")', "broken.R" = 'saveRDS('))
-  plan <- plan_audit(root, include = "missing.R", skip = "main.R", timeout = 7,
-                     settings = list("main.R" = list(args = c("alpha space", "--flag"))))
-  expect_equal(vapply(plan$runs, `[[`, "", "status"), c("planned", "excluded", "unavailable"))
+  plan <- plan_audit(
+    root,
+    include = "missing.R",
+    skip = "main.R",
+    timeout = 7,
+    settings = list("main.R" = list(args = c("alpha space", "--flag")))
+  )
+  expect_equal(
+    vapply(plan$runs, `[[`, "", "status"),
+    c("planned", "excluded", "unavailable")
+  )
   expect_equal(plan$runs[[2L]]$args, list("alpha space", "--flag"))
   output <- tempfile(fileext = ".json")
   write_plan(plan, output)
@@ -76,6 +120,15 @@ test_that("plan settings, exclusions, parse errors, and unavailable sources surv
   expect_equal(saved$audit$scripts[[1L]]$status, "parse_error")
   expect_length(plan_audit(project())$runs, 0L)
   expect_error(plan_audit(root, timeout = Inf), "positive finite")
-  expect_error(plan_audit(root, settings = list("main.R" = list(working_directory = ".."))), "root-relative")
-  expect_error(plan_audit(root, settings = list("main.R" = list(unknown = TRUE))), "support only")
+  expect_error(
+    plan_audit(
+      root,
+      settings = list("main.R" = list(working_directory = ".."))
+    ),
+    "root-relative"
+  )
+  expect_error(
+    plan_audit(root, settings = list("main.R" = list(unknown = TRUE))),
+    "support only"
+  )
 })

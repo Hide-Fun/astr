@@ -1,106 +1,263 @@
+#' Run the Audit and Visualization Command Line Interface
+#'
+#' @description
+#' Accepts \code{scan ROOT}, optionally followed by \code{--output FILE},
+#' repeatable \code{--include PATH} and \code{--exclude PATH},
+#' \code{--max-expansions N}, and \code{--strict}.
+#' The \code{plan ROOT} command also accepts \code{--timeout SECONDS} and
+#' \code{--config FILE}; config fields are order, skip, settings, timeout, rscript,
+#' and library_paths. Neither scan nor plan executes target code.
+#' The \code{run PLAN --output-dir DIRECTORY} command explicitly executes the plan,
+#' optionally with \code{--strict}. Runtime currently requires macOS.
+#' The \code{visualize AUDIT --output FILE} command creates standalone HTML from
+#' saved runtime JSON, with optional \code{--baseline AUDIT} and \code{--title TEXT}.
+#' It does not execute target code or require the original project or logs.
+#' Use \code{--help} for usage. Without an output path scan and plan write JSON to
+#' standard output. Run prints the saved audit path; target output goes to its logs.
+#' Visualize prints the HTML output path.
+#' Tool errors are written to standard error.
+#'
+#' @param args Character vector of command line arguments.
+#'
+#' @returns
+#' Integer exit status: 0 for scan/plan/HTML production or successful execution, 1 for
+#' target failures or strict diagnostics/warning findings, and 2 for configuration,
+#' launch, observation, process-control, or tool failures.
+#' Informational findings alone do not cause status 1.
+#' The function does not terminate the R session.
+#'
+#' @export
 astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
-  tryCatch({
-    if (!length(args) || identical(args, "--help")) {
-      cat("Usage: astr scan ROOT [--output FILE] [--include PATH] [--exclude PATH] [--max-expansions N] [--strict]\n",
+  tryCatch(
+    {
+      if (!length(args) || identical(args, "--help")) {
+        cat(
+          "Usage: astr scan ROOT [--output FILE] [--include PATH] [--exclude PATH] [--max-expansions N] [--strict]\n",
           "       astr plan ROOT [scan options] [--timeout SECONDS] [--config FILE]\n",
           "       astr run PLAN --output-dir DIRECTORY [--strict]\n",
           "       astr visualize AUDIT --output FILE [--baseline AUDIT] [--title TEXT]\n",
           "Paths for --include and --exclude are relative to ROOT; both options may repeat.\n",
           "scan, plan, and visualize do not execute target code. run uses a fresh protected copy on macOS.\n",
           "Without --output, scan/plan JSON is written to stdout.\n",
-          "Exit: 0 completed, 1 target failure or strict findings, 2 tool/configuration/observation failure.\n", sep = "")
-      return(0L)
-    }
-    if (length(args) < 2L || !args[[1L]] %in% c("scan", "plan", "run", "visualize")) stop("Expected scan, plan, run, or visualize. Use --help.", call. = FALSE)
-    command <- args[[1L]]
-    if (command == "visualize") {
-      options <- list()
+          "Exit: 0 completed, 1 target failure or strict findings, 2 tool/configuration/observation failure.\n",
+          sep = ""
+        )
+        return(0L)
+      }
+      if (
+        length(args) < 2L ||
+          !args[[1L]] %in% c("scan", "plan", "run", "visualize")
+      ) {
+        stop(
+          "Expected scan, plan, run, or visualize. Use --help.",
+          call. = FALSE
+        )
+      }
+      command <- args[[1L]]
+      if (command == "visualize") {
+        options <- list()
+        i <- 3L
+        while (i <= length(args)) {
+          option <- args[[i]]
+          if (
+            !option %in% c("--output", "--baseline", "--title") ||
+              i == length(args) ||
+              !is.null(options[[option]])
+          ) {
+            stop(
+              "visualize requires --output FILE, optionally with --baseline AUDIT and --title TEXT.",
+              call. = FALSE
+            )
+          }
+          options[[option]] <- args[[i + 1L]]
+          i <- i + 2L
+        }
+        if (is.null(options[["--output"]])) {
+          stop("visualize requires --output FILE.", call. = FALSE)
+        }
+        file <- write_visualization(
+          args[[2L]],
+          options[["--output"]],
+          options[["--baseline"]],
+          options[["--title"]]
+        )
+        cat(file, "\n", sep = "")
+        return(0L)
+      }
+      if (command == "run") {
+        output_dir <- NULL
+        strict <- FALSE
+        i <- 3L
+        while (i <= length(args)) {
+          if (args[[i]] == "--strict") {
+            strict <- TRUE
+            i <- i + 1L
+            next
+          }
+          if (
+            args[[i]] != "--output-dir" ||
+              i == length(args) ||
+              !is.null(output_dir)
+          ) {
+            stop(
+              "run requires --output-dir DIRECTORY, optionally with --strict.",
+              call. = FALSE
+            )
+          }
+          output_dir <- args[[i + 1L]]
+          i <- i + 2L
+        }
+        if (is.null(output_dir)) {
+          stop("run requires --output-dir DIRECTORY.", call. = FALSE)
+        }
+        result <- run_audit(args[[2L]], output_dir)
+        cat(
+          file.path(dirname(result$runtime$workspace), "audit.json"),
+          "\n",
+          sep = ""
+        )
+        if (result$status == "partial") {
+          return(2L)
+        }
+        unsuccessful <- any(vapply(
+          result$runtime$runs,
+          function(x) !x$status %in% c("succeeded", "excluded"),
+          logical(1)
+        ))
+        return(
+          if (
+            unsuccessful ||
+              (strict &&
+                (length(result$diagnostics) ||
+                  result$summary$warning_findings > 0L))
+          ) {
+            1L
+          } else {
+            0L
+          }
+        )
+      }
+      root <- args[[2L]]
+      include <- exclude <- character()
+      output <- ""
+      strict <- FALSE
+      max_expansions <- 100L
+      config_file <- NULL
+      timeout <- NULL
       i <- 3L
       while (i <= length(args)) {
         option <- args[[i]]
-        if (!option %in% c("--output", "--baseline", "--title") || i == length(args) || !is.null(options[[option]])) {
-          stop("visualize requires --output FILE, optionally with --baseline AUDIT and --title TEXT.", call. = FALSE)
+        if (option == "--strict") {
+          strict <- TRUE
+          i <- i + 1L
+          next
         }
-        options[[option]] <- args[[i + 1L]]
+        allowed <- c(
+          "--include",
+          "--exclude",
+          "--output",
+          "--max-expansions",
+          if (command == "plan") c("--timeout", "--config")
+        )
+        if (!option %in% allowed || i == length(args)) {
+          stop("Unknown option or missing value: ", option, call. = FALSE)
+        }
+        value <- args[[i + 1L]]
+        if (option == "--include") {
+          include <- c(include, value)
+        }
+        if (option == "--exclude") {
+          exclude <- c(exclude, value)
+        }
+        if (option == "--output") {
+          output <- value
+        }
+        if (option == "--max-expansions") {
+          max_expansions <- suppressWarnings(as.numeric(value))
+        }
+        if (option == "--timeout") {
+          timeout <- suppressWarnings(as.numeric(value))
+        }
+        if (option == "--config") {
+          config_file <- value
+        }
         i <- i + 2L
       }
-      if (is.null(options[["--output"]])) stop("visualize requires --output FILE.", call. = FALSE)
-      file <- write_visualization(args[[2L]], options[["--output"]], options[["--baseline"]], options[["--title"]])
-      cat(file, "\n", sep = "")
-      return(0L)
-    }
-    if (command == "run") {
-      output_dir <- NULL
-      strict <- FALSE
-      i <- 3L
-      while (i <= length(args)) {
-        if (args[[i]] == "--strict") { strict <- TRUE; i <- i + 1L; next }
-        if (args[[i]] != "--output-dir" || i == length(args) || !is.null(output_dir)) {
-          stop("run requires --output-dir DIRECTORY, optionally with --strict.", call. = FALSE)
+      if (nzchar(output)) {
+        root_abs <- normalizePath(root, winslash = "/", mustWork = TRUE)
+        if (
+          !dir.exists(dirname(output)) &&
+            !dir.create(dirname(output), recursive = TRUE)
+        ) {
+          stop("Could not create the output directory.", call. = FALSE)
         }
-        output_dir <- args[[i + 1L]]
-        i <- i + 2L
+        output_abs <- file.path(
+          normalizePath(dirname(output), winslash = "/", mustWork = TRUE),
+          basename(output)
+        )
+        if (is_within(output_abs, root_abs)) {
+          exclude <- c(exclude, substring(output_abs, nchar(root_abs) + 2L))
+        }
       }
-      if (is.null(output_dir)) stop("run requires --output-dir DIRECTORY.", call. = FALSE)
-      result <- run_audit(args[[2L]], output_dir)
-      cat(file.path(dirname(result$runtime$workspace), "audit.json"), "\n", sep = "")
-      if (result$status == "partial") return(2L)
-      unsuccessful <- any(vapply(result$runtime$runs, function(x) !x$status %in% c("succeeded", "excluded"), logical(1)))
-      return(if (unsuccessful || (strict && (length(result$diagnostics) || result$summary$warning_findings > 0L))) 1L else 0L)
+      if (command == "plan") {
+        config <- if (is.null(config_file)) {
+          list()
+        } else {
+          jsonlite::fromJSON(config_file, simplifyVector = FALSE)
+        }
+        if (
+          !is.list(config) ||
+            (length(config) && is.null(names(config))) ||
+            any(
+              !names(config) %in%
+                c(
+                  "order",
+                  "skip",
+                  "settings",
+                  "timeout",
+                  "rscript",
+                  "library_paths"
+                )
+            )
+        ) {
+          stop(
+            "Plan config supports order, skip, settings, timeout, rscript, and library_paths.",
+            call. = FALSE
+          )
+        }
+        if (!is.null(timeout)) {
+          config$timeout <- timeout
+        }
+        plan <- do.call(
+          plan_audit,
+          c(
+            list(
+              root = root,
+              include = include,
+              exclude = exclude,
+              max_expansions = max_expansions
+            ),
+            config
+          )
+        )
+        write_plan(plan, output)
+        result <- plan$audit
+      } else {
+        result <- audit_project(root, include, exclude, max_expansions)
+        write_audit(result, output)
+      }
+      if (
+        strict &&
+          (length(result$diagnostics) || result$summary$warning_findings > 0L)
+      ) {
+        1L
+      } else {
+        0L
+      }
+    },
+    error = function(error) {
+      cat("astr: ", conditionMessage(error), "\n", sep = "", file = stderr())
+      2L
     }
-    root <- args[[2L]]
-    include <- exclude <- character()
-    output <- ""
-    strict <- FALSE
-    max_expansions <- 100L
-    config_file <- NULL
-    timeout <- NULL
-    i <- 3L
-    while (i <= length(args)) {
-      option <- args[[i]]
-      if (option == "--strict") {
-        strict <- TRUE
-        i <- i + 1L
-        next
-      }
-      allowed <- c("--include", "--exclude", "--output", "--max-expansions", if (command == "plan") c("--timeout", "--config"))
-      if (!option %in% allowed || i == length(args)) {
-        stop("Unknown option or missing value: ", option, call. = FALSE)
-      }
-      value <- args[[i + 1L]]
-      if (option == "--include") include <- c(include, value)
-      if (option == "--exclude") exclude <- c(exclude, value)
-      if (option == "--output") output <- value
-      if (option == "--max-expansions") max_expansions <- suppressWarnings(as.numeric(value))
-      if (option == "--timeout") timeout <- suppressWarnings(as.numeric(value))
-      if (option == "--config") config_file <- value
-      i <- i + 2L
-    }
-    if (nzchar(output)) {
-      root_abs <- normalizePath(root, winslash = "/", mustWork = TRUE)
-      if (!dir.exists(dirname(output)) && !dir.create(dirname(output), recursive = TRUE)) {
-        stop("Could not create the output directory.", call. = FALSE)
-      }
-      output_abs <- file.path(normalizePath(dirname(output), winslash = "/", mustWork = TRUE), basename(output))
-      if (is_within(output_abs, root_abs)) exclude <- c(exclude, substring(output_abs, nchar(root_abs) + 2L))
-    }
-    if (command == "plan") {
-      config <- if (is.null(config_file)) list() else jsonlite::fromJSON(config_file, simplifyVector = FALSE)
-      if (!is.list(config) || (length(config) && is.null(names(config))) ||
-          any(!names(config) %in% c("order", "skip", "settings", "timeout", "rscript", "library_paths"))) {
-        stop("Plan config supports order, skip, settings, timeout, rscript, and library_paths.", call. = FALSE)
-      }
-      if (!is.null(timeout)) config$timeout <- timeout
-      plan <- do.call(plan_audit, c(list(root = root, include = include, exclude = exclude, max_expansions = max_expansions), config))
-      write_plan(plan, output)
-      result <- plan$audit
-    } else {
-      result <- audit_project(root, include, exclude, max_expansions)
-      write_audit(result, output)
-    }
-    if (strict && (length(result$diagnostics) || result$summary$warning_findings > 0L)) 1L else 0L
-  }, error = function(error) {
-    cat("astr: ", conditionMessage(error), "\n", sep = "", file = stderr())
-    2L
-  })
+  )
 }

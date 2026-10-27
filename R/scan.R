@@ -6,15 +6,24 @@ scan_project <- function(root, include, exclude) {
   visit <- function(directory, prefix = "") {
     if (file.access(directory, 4L) != 0L) {
       diagnostics[[length(diagnostics) + 1L]] <<- diagnostic(
-        "directory_unreadable", prefix, "Directory could not be listed.")
+        "directory_unreadable",
+        prefix,
+        "Directory could not be listed."
+      )
       return(invisible(NULL))
     }
-    entries <- sort(enc2utf8(list.files(directory, all.files = TRUE, no.. = TRUE)), method = "radix")
+    entries <- sort(
+      enc2utf8(list.files(directory, all.files = TRUE, no.. = TRUE)),
+      method = "radix"
+    )
     for (name in entries) {
       relative <- if (nzchar(prefix)) paste0(prefix, "/", name) else name
       rule <- excluded_by(relative, exclude)
       if (!is.null(rule)) {
-        exclusions[[length(exclusions) + 1L]] <<- list(path = relative, rule = rule)
+        exclusions[[length(exclusions) + 1L]] <<- list(
+          path = relative,
+          rule = rule
+        )
         next
       }
       full <- file.path(root, relative)
@@ -26,12 +35,22 @@ scan_project <- function(root, include, exclude) {
         visit(full, relative)
       } else {
         files[[length(files) + 1L]] <<- list(
-          path = relative, type = if (is_link) "symlink" else "file",
-          size = unname(info$size), modified = as.numeric(info$mtime),
-          link_target = if (is_link) link else NULL)
-        if (grepl("\\.[Rr]$", name) && !directory_entry) scripts <<- c(scripts, relative)
-        if (is_link) diagnostics[[length(diagnostics) + 1L]] <<- diagnostic(
-          "symlink_not_followed", relative, "Symbolic links are inventoried but not traversed.")
+          path = relative,
+          type = if (is_link) "symlink" else "file",
+          size = unname(info$size),
+          modified = as.numeric(info$mtime),
+          link_target = if (is_link) link else NULL
+        )
+        if (grepl("\\.[Rr]$", name) && !directory_entry) {
+          scripts <<- c(scripts, relative)
+        }
+        if (is_link) {
+          diagnostics[[length(diagnostics) + 1L]] <<- diagnostic(
+            "symlink_not_followed",
+            relative,
+            "Symbolic links are inventoried but not traversed."
+          )
+        }
       }
     }
     invisible(NULL)
@@ -39,10 +58,16 @@ scan_project <- function(root, include, exclude) {
   visit(root)
   for (path in include) {
     rule <- excluded_by(path, exclude)
-    if (is.null(rule)) scripts <- c(scripts, path) else {
+    if (is.null(rule)) {
+      scripts <- c(scripts, path)
+    } else {
       exclusions[[length(exclusions) + 1L]] <- list(path = path, rule = rule)
     }
   }
-  list(files = files, scripts = sort(unique(scripts), method = "radix"),
-       exclusions = exclusions, diagnostics = diagnostics)
+  list(
+    files = files,
+    scripts = sort(unique(scripts), method = "radix"),
+    exclusions = exclusions,
+    diagnostics = diagnostics
+  )
 }
