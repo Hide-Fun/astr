@@ -253,6 +253,15 @@ test_that("multiple and uncertain candidate writers are retained", {
 
 test_that("one network shares file nodes and preserves read, write, and device directions", {
   audit <- visualization_fixture()
+  for (i in seq_along(audit$runtime$operations)) {
+    run <- audit$runtime$operations[[i]]$run_id
+    audit$runtime$operations[[i]]$source$path <- if (run == "run-a") {
+      "pipeline/write.R"
+    } else {
+      "pipeline/read.R"
+    }
+  }
+  audit$runtime$operations[[5L]]$source$path <- "/recorded/library/package.R"
   repeated <- audit$runtime$operations[[1L]]
   repeated$id <- "write-again"
   audit$runtime$operations[[8L]] <- repeated
@@ -270,11 +279,11 @@ test_that("one network shares file nodes and preserves read, write, and device d
   accesses <- Filter(function(edge) edge$fileId == shared[[1L]]$id, graph$edges)
   expect_length(accesses, 4L)
   write <- Filter(
-    function(edge) edge$runId == "run-a" && edge$kind == "write",
+    function(edge) edge$scriptId == "run:run-a" && edge$kind == "write",
     accesses
   )[[1L]]
   read <- Filter(
-    function(edge) edge$runId == "run-b" && edge$kind == "read",
+    function(edge) edge$scriptId == "run:run-b" && edge$kind == "read",
     accesses
   )[[1L]]
   expect_equal(write$from, "run:run-a")
@@ -299,6 +308,47 @@ test_that("one network shares file nodes and preserves read, write, and device d
     )))
     expect_false(anyDuplicated(vapply(layout, `[[`, "", "id")) > 0L)
   }
+})
+
+test_that("the network connects sourced scripts through files within one run", {
+  audit <- visualization_fixture()
+  audit$runtime$runs[[3L]]$script <- "pipeline/draw.R"
+  audit$runtime$operations[[1L]]$source$path <- "/recorded/copy/pipeline/draw.R"
+  audit$runtime$operations[[2L]]$run_id <- "run-a"
+  audit$runtime$operations[[2L]]$source$path <- "pipeline/submit.R"
+  audit$runtime$operations[[3L]]$source$path <- "pipeline/draw.R"
+  audit$runtime$operations[[4L]]$source$path <- "pipeline/draw.R"
+  code <- audit$runtime$operations[[2L]]
+  code$id <- "source-draw"
+  code$resource <- "code"
+  code$source$path <- "pipeline/write.R"
+  code$path$value <- code$path$resolved_path <-
+    code$path$match_path <- "/recorded/copy/pipeline/draw.R"
+  audit$runtime$operations[[8L]] <- code
+
+  data <- astr:::visualization_data(audit)
+  expect_length(data$runs, 4L)
+  expect_equal(data$runs[[3L]]$status, "excluded")
+  graph <- data$network
+  edge_for <- function(id) {
+    Filter(function(edge) id %in% edge$operationIds, graph$edges)[[1L]]
+  }
+  written <- edge_for("w1")
+  read <- edge_for("r1")
+  expect_equal(written$from, "run:run-c")
+  expect_equal(written$operationIds, list("w1", "w2"))
+  expect_equal(read$from, written$to)
+  expect_equal(read$to, "source:pipeline/submit.R")
+  expect_equal(edge_for("source-draw")$from, written$from)
+  expect_equal(edge_for("source-draw")$to, "run:run-a")
+  expect_equal(
+    data$dependencies[[1L]][c("from", "to", "fromScript", "toScript", "versionId")],
+    list(
+      from = "run-a", to = "run-a",
+      fromScript = "pipeline/draw.R", toScript = "pipeline/submit.R",
+      versionId = "v1"
+    )
+  )
 })
 
 test_that("network keeps failed access attempts and does not merge unresolved path strings", {
@@ -378,12 +428,15 @@ test_that("saved worktree runs are removed from HTML counts, evidence, and compa
   )))
   expect_false(any(vapply(
     data$network$nodes,
-    function(node) node$kind == "script" && node$runId %in% c("run-a", "run-c"),
+    function(node) identical(node$runId, "run-a") ||
+      identical(node$runId, "run-c"),
     TRUE
   )))
   expect_true(all(vapply(
     data$network$edges,
-    function(edge) edge$runId == "run-b",
+    function(edge) all(
+      unlist(edge$operationIds) %in% vapply(data$operations, `[[`, "", "id")
+    ),
     TRUE
   )))
   expect_equal(

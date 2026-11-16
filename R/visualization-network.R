@@ -9,15 +9,40 @@ visualization_network <- function(runs, operations) {
       resolved = TRUE
     )
   })
+  entry_ids <- vapply(nodes, `[[`, "", "id")
+  script_index <- structure(
+    as.list(entry_ids),
+    names = vapply(nodes, `[[`, "", "path")
+  )
+  script_node <- function(path) {
+    id <- script_index[[path]]
+    if (is.null(id)) {
+      id <- paste0("source:", path)
+      script_index[[path]] <<- id
+      nodes[[length(nodes) + 1L]] <<- list(
+        id = id,
+        kind = "script",
+        runId = NULL,
+        path = path,
+        scope = "workspace",
+        resolved = TRUE
+      )
+    }
+    id
+  }
   edges <- list()
   file_index <- edge_index <- list()
   for (op in operations) {
+    script_id <- script_node(op$script)
+    workspace_code <- op$resource == "code" &&
+      op$scope == "workspace" && isTRUE(op$resolved) &&
+      !identical(op$script, op$path) && is.null(excluded_by(op$path, ".astr"))
     key <- if (isTRUE(op$resolved)) {
       paste(op$scope, op$path, sep = "\n")
     } else {
       paste0("unresolved:", op$id)
     }
-    file_id <- file_index[[key]]
+    file_id <- if (workspace_code) script_node(op$path) else file_index[[key]]
     if (is.null(file_id)) {
       file_id <- paste0("file:", length(file_index) + 1L)
       file_index[[key]] <- file_id
@@ -37,7 +62,7 @@ visualization_network <- function(runs, operations) {
     } else {
       "device"
     }
-    edge_key <- paste(op$runId, file_id, kind, op$resource, sep = "\n")
+    edge_key <- paste(script_id, file_id, kind, op$resource, sep = "\n")
     index <- edge_index[[edge_key]]
     uncertain <- !identical(op$status, "returned") ||
       !isTRUE(op$resolved) ||
@@ -45,13 +70,12 @@ visualization_network <- function(runs, operations) {
     if (is.null(index)) {
       index <- length(edges) + 1L
       edge_index[[edge_key]] <- index
-      run_id <- paste0("run:", op$runId)
       edges[[index]] <- list(
         id = paste0("access:", index),
-        runId = op$runId,
+        scriptId = script_id,
         fileId = file_id,
-        from = if (op$action == "read") file_id else run_id,
-        to = if (op$action == "read") run_id else file_id,
+        from = if (op$action == "read") file_id else script_id,
+        to = if (op$action == "read") script_id else file_id,
         kind = kind,
         resource = op$resource,
         uncertain = uncertain,
@@ -75,13 +99,9 @@ visualization_network <- function(runs, operations) {
         edges
       )
       ids <- unique(c(
-        vapply(
-          nodes[vapply(nodes, function(node) node$kind == "script", TRUE)],
-          `[[`,
-          "",
-          "id"
-        ),
-        vapply(selected_edges, `[[`, "", "fileId")
+        entry_ids,
+        vapply(selected_edges, `[[`, "", "from"),
+        vapply(selected_edges, `[[`, "", "to")
       ))
       key <- paste(
         if (external) "all" else "workspace",

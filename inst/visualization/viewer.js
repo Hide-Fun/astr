@@ -73,8 +73,16 @@
   function currentView() {
     const runs = data.runs.filter(run => inScope(run.script));
     const ids = new Set(runs.map(run => run.id));
-    const edges = data.network.edges.filter(edge => ids.has(edge.runId));
-    const networkIds = new Set([...runs.map(run => `run:${run.id}`), ...edges.map(edge => edge.fileId)]);
+    const edges = data.network.edges.flatMap(edge => {
+      const operationIds = edge.operationIds.filter(id => ids.has(operationById.get(id).runId));
+      if (!operationIds.length) return [];
+      const uncertain = operationIds.some(id => {
+        const op = operationById.get(id);
+        return op.status !== "returned" || !op.resolved || !op.counted;
+      });
+      return [{ ...edge, operationIds, uncertain }];
+    });
+    const networkIds = new Set([...runs.map(run => `run:${run.id}`), ...edges.flatMap(edge => [edge.from, edge.to])]);
     return {
       runs,
       dependencies: data.dependencies.filter(edge => ids.has(edge.from) && ids.has(edge.to)),
@@ -106,7 +114,8 @@
     const ul = el("ul");
     for (const line of [
       "実行結果の成否はruntime.runsの記録です。未実行、除外、時間切れを成功や通常の失敗に置き換えません。",
-      "ネットワーク図はスクリプトとファイルを一度ずつ配置します。読込みはファイルからスクリプトへ、書込みはスクリプトからファイルへの矢印です。同じ処理による読み書きも表示します。",
+      "ネットワーク図は記録された呼出元のスクリプトに入出力をつなぎます。プロジェクト内の呼出元が特定できない操作は、実行入口につなぎます。",
+      "読込みはファイルからスクリプトへ、書込みはスクリプトからファイルへの矢印です。同じプロセス内のスクリプト間でも、ファイルを介した読み書きを表示します。",
       "線は保存されたR APIの観測です。失敗・未完了、パス未確定、図デバイス・sinkの開始は破線です。線のない処理にも未観測の入出力があり得ます。",
       "同じファイルの複数の版は一つのノードにまとめます。書込みと読込みの線だけでは、どの版を読んだかは決まりません。ファイルの詳細で、記録された版に基づく依存候補を確認できます。",
       "初期表示は作業コピー内のデータ・図ファイルです。外部ファイルと読込み先のRコードは切替で表示できます。パス未確定の操作は別々のノードに残します。",
@@ -214,17 +223,31 @@
     return node;
   }
   function networkDetail(node, view) {
-    if (node.kind === "script") { runDetail(byId.get(node.runId)); return; }
-    const body = el("div"), ids = new Set(view.runs.map(run => run.id));
-    const edges = data.network.edges.filter(edge => edge.fileId === node.id && ids.has(edge.runId));
-    const operations = [...new Set(edges.flatMap(edge => edge.operationIds))].map(id => operationById.get(id));
+    if (node.kind === "script") {
+      const body = el("div"), own = view.operations.filter(op => op.script === node.path && (state.external || op.scope !== "external"));
+      const sourceReads = view.operations.filter(op => op.resource === "code" && op.resolved && op.scope === "workspace" && op.path === node.path);
+      const list = el("div", "file-runs"), runIds = new Set([...own, ...sourceReads].map(op => op.runId));
+      if (view.runs.some(run => run.id === node.runId)) runIds.add(node.runId);
+      for (const id of runIds) {
+        const run = byId.get(id), item = button(run.script, () => runDetail(run), "row-link");
+        item.append(statusBadge(run.status)); list.append(item);
+      }
+      if (runIds.size) body.append(el("h3", "", "実行記録"), list);
+      body.append(fileRecords("読込みの記録", own.filter(op => op.action === "read")),
+        fileRecords("書込み・出力先の開始記録", own.filter(op => op.action === "write")));
+      if (sourceReads.length) body.append(fileRecords("このスクリプトを読み込んだ記録", sourceReads));
+      openDetail(node.path, body);
+      return;
+    }
+    const body = el("div");
+    const edges = view.network.edges.filter(edge => edge.fileId === node.id);
+    const operations = edges.flatMap(edge => edge.operationIds.map(id => operationById.get(id)));
     body.append(el("p", "detail-path", node.path || "パス未解決"));
     if (!node.resolved) body.append(el("p", "caption", "ファイルの同一性が未確定のため、この操作を独立したノードで示しています。"));
     const list = el("div", "file-runs");
-    for (const runId of new Set(edges.map(edge => edge.runId))) {
-      const run = byId.get(runId);
-      const item = button(run.script, () => runDetail(run), "row-link");
-      item.append(statusBadge(run.status)); list.append(item);
+    for (const scriptId of new Set(edges.map(edge => edge.scriptId))) {
+      const script = networkById.get(scriptId);
+      list.append(button(script.path, () => networkDetail(script, view), "row-link"));
     }
     body.append(el("h3", "", "このファイルにアクセスした処理"), list,
       fileRecords("読込みの記録", operations.filter(op => op.action === "read")),
@@ -234,7 +257,7 @@
       const block = el("div", "io-header"); block.append(el("h3", "", "記録された版に基づく依存候補"));
       for (const row of candidates) {
         const item = el("div", "evidence");
-        item.append(el("code", "", `${byId.get(row.from).script} → ${byId.get(row.to).script}`),
+        item.append(el("code", "", `${row.fromScript} → ${row.toScript}`),
           el("span", "", `${row.versionId} · ${row.versionStatus}`),
           el("span", "", `書込み ${row.writeOperation} → 読込み ${row.readOperation}`));
         block.append(item);
@@ -244,22 +267,26 @@
     openDetail(node.path || "パス未解決", body);
   }
   function accessDetail(edge) {
-    const body = el("div"), file = networkById.get(edge.fileId), run = byId.get(edge.runId);
-    body.append(el("p", "path-route", edge.kind === "read" ? `${file.path || "パス未解決"} → ${run.script}` : `${run.script} → ${file.path || "パス未解決"}`));
+    const body = el("div"), from = networkById.get(edge.from), to = networkById.get(edge.to);
+    body.append(el("p", "path-route", `${from.path || "パス未解決"} → ${to.path || "パス未解決"}`));
     if (edge.kind === "device") body.append(el("p", "caption", "図デバイスを開いた記録です。図ファイルの完成を確認した書込みではありません。"));
     if (edge.kind === "stream") body.append(el("p", "caption", "sinkでファイルへの出力を開始した記録です。出力の完了や接続の終了は観測していません。"));
     body.append(fileRecords("この接続の観測", edge.operationIds.map(id => operationById.get(id))));
     openDetail(edge.kind === "read" ? "読込み" : edge.kind === "device" ? "図デバイスの開始" : edge.kind === "stream" ? "sink出力の開始" : "書込み", body);
   }
   function dependencyPanel(view) {
-    const graph = section("スクリプトとファイルの入出力"), ids = new Set(view.runs.map(run => run.id));
-    const edges = data.network.edges.filter(edge => ids.has(edge.runId) && (state.code || edge.resource !== "code") &&
+    const graph = section("スクリプトとファイルの入出力");
+    const edges = view.network.edges.filter(edge => (state.code || edge.resource !== "code") &&
       (state.external || networkById.get(edge.fileId).scope !== "external"));
-    const fileIds = new Set(edges.map(edge => edge.fileId));
-    const nodes = data.network.nodes.filter(node => node.kind === "script" ? ids.has(node.runId) : fileIds.has(node.id));
-    const unresolved = nodes.filter(node => node.kind === "file" && !node.resolved).length;
+    const ids = new Set([...view.runs.map(run => `run:${run.id}`), ...edges.flatMap(edge => [edge.from, edge.to])]);
+    const nodes = view.network.nodes.filter(node => ids.has(node.id));
+    const files = nodes.filter(node => node.kind === "file");
+    const unresolved = files.filter(node => !node.resolved).length;
+    const callsites = new Set(edges.map(edge => edge.scriptId));
+    const sourceReads = new Set(edges.filter(edge => edge.resource === "code").map(edge => edge.fileId));
+    const visibleRuns = new Set(view.runs.map(run => run.id));
     const meta = el("div", "graph-meta");
-    meta.append(el("span", "", `${view.runs.length} スクリプト`), el("span", "", `${fileIds.size - unresolved} ファイル`),
+    meta.append(el("span", "", `${nodes.length - files.length} スクリプト`), el("span", "", `${files.length - unresolved} ファイル`),
       el("span", "", `${edges.length} 接続`), el("span", "", `成功 ${view.runs.filter(run => run.status === "succeeded").length} / ${view.runs.length}`));
     if (unresolved) meta.append(el("span", "", `${unresolved} パス未確定`));
     const controls = el("div", "network-controls"), filters = el("div", "network-filters");
@@ -340,13 +367,16 @@
       edgeElements.set(edge.id, group); edgeLayer.append(group);
     }
     for (const node of nodes) {
-      const point = positions.get(node.id), run = byId.get(node.runId), parts = (node.path || "パス未解決").split("/");
+      const point = positions.get(node.id), run = visibleRuns.has(node.runId) ? byId.get(node.runId) : null;
+      const parts = (node.path || "パス未解決").split("/");
       const name = parts.pop(), directory = parts.join("/") || ".";
-      const group = svgElement("g", { class: `network-node ${node.kind}${run ? ` ${statusGroup(run.status)}` : ""}${node.resolved ? "" : " unresolved"}`,
+      const status = run && run.status !== "excluded" ? run.status : null;
+      const detail = labels[status] || (callsites.has(node.id) ? "入出力あり" : sourceReads.has(node.id) ? "Rコードの読込先" : labels[run?.status]);
+      const group = svgElement("g", { class: `network-node ${node.kind}${status ? ` ${statusGroup(status)}` : ""}${node.resolved ? "" : " unresolved"}`,
         transform: `translate(${point.x},${point.y})`, role: "button", tabindex: 0, "data-node": node.id,
-        "aria-label": `${node.kind === "script" ? "スクリプト" : "ファイル"}: ${node.path || "パス未解決"}${run ? `、${labels[run.status]}` : ""}。詳細を見る` });
+        "aria-label": `${node.kind === "script" ? "スクリプト" : "ファイル"}: ${node.path || "パス未解決"}${detail ? `、${detail}` : ""}。詳細を見る` });
       group.append(svgElement("title", {}, node.path || "パス未解決"), svgElement("rect", { x: -110, y: -32, width: 220, height: 64, rx: node.kind === "script" ? 8 : 22 }),
-        svgElement("text", { x: -94, y: -9, class: "network-kind" }, node.kind === "script" ? `R · ${labels[run.status]}` : node.resolved ? (node.scope === "external" ? "FILE · 外部" : "FILE") : "FILE · パス未確定"),
+        svgElement("text", { x: -94, y: -9, class: "network-kind" }, node.kind === "script" ? `R · ${detail}` : node.resolved ? (node.scope === "external" ? "FILE · 外部" : "FILE") : "FILE · パス未確定"),
         svgElement("text", { x: -94, y: 9, class: "network-name" }, label(name)),
         svgElement("text", { x: -94, y: 24, class: "network-directory" }, label(directory)));
       group.addEventListener("click", () => networkDetail(node, view));

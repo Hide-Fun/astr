@@ -31,7 +31,10 @@ Runs below \code{.git}, \code{.worktree}, or \code{.worktrees} at any depth,
 and the root \code{.astr} directory, are omitted from display, aggregation, and
 baseline comparisons, including when these runs occur in older saved audits.
 
-The network view places each script and resolved file once, with arrows from
+The network view attributes file operations to their recorded project script,
+falling back to the entry script when no project call site is available.
+Individual script nodes can share the same execution record. The network
+places each script and resolved file once, with arrows from
 files to scripts for reads and from scripts to files for writes. Repeated
 operations share an edge while retaining every observation ID. Failed and
 incomplete accesses, unresolved paths, and graphics-device openings are dashed;

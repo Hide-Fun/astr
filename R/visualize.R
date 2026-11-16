@@ -167,6 +167,7 @@ visualization_data <- function(audit, baseline = NULL, title = NULL) {
     index[[id]]
   }
   path <- function(x) visualization_path(x, runtime, audit$root)
+  entry_scripts <- structure(vapply(runs, `[[`, "", "script"), names = run_ids)
   operations <- list()
   for (op in ops) {
     if (length(op$run_id) != 1L || !op$run_id %in% recorded_run_ids) {
@@ -186,9 +187,19 @@ visualization_data <- function(audit, baseline = NULL, title = NULL) {
       next
     }
     site <- if (is.null(op$source$path)) op$source$caller else op$source
+    source <- path(site$path)
+    script <- entry_scripts[[op$run_id]]
+    if (
+      !is.null(source) && nzchar(source) &&
+        !grepl("^[/~]|(^|/)\\.\\.?(/|$)", source) &&
+        is.null(excluded_by(source, ".astr"))
+    ) {
+      script <- source
+    }
     operations[[length(operations) + 1L]] <- list(
       id = op$id,
       runId = op$run_id,
+      script = script,
       path = path(
         op$path$match_path %or% op$path$resolved_path %or% op$path$value
       ),
@@ -204,11 +215,15 @@ visualization_data <- function(audit, baseline = NULL, title = NULL) {
       effect = op$effect,
       api = op$rule,
       pathReason = op$path_reason %or% op$path$reason,
-      source = path(site$path),
+      source = source,
       line = site$location$line,
       message = op$message
     )
   }
+  operation_scripts <- structure(
+    lapply(operations, `[[`, "script"),
+    names = vapply(operations, `[[`, "", "id")
+  )
   for (version in versions) {
     reference(files, version$file_id, "file")
     if (!is.null(version$operation_id)) {
@@ -248,12 +263,22 @@ visualization_data <- function(audit, baseline = NULL, title = NULL) {
           call. = FALSE
         )
       }
-      if (!write$run_id %in% run_ids || identical(write$run_id, read$run_id)) {
+      if (!write$run_id %in% run_ids) {
+        next
+      }
+      from_script <- operation_scripts[[write$id]] %or% entry_scripts[[write$run_id]]
+      to_script <- operation_scripts[[read$id]] %or% entry_scripts[[read$run_id]]
+      if (
+        identical(write$run_id, read$run_id) &&
+          identical(from_script, to_script)
+      ) {
         next
       }
       edges[[length(edges) + 1L]] <- list(
         from = write$run_id,
         to = read$run_id,
+        fromScript = from_script,
+        toScript = to_script,
         path = path(file$logical_path),
         fileId = file$id,
         writeOperation = write$id,
@@ -339,7 +364,7 @@ visualization_data <- function(audit, baseline = NULL, title = NULL) {
     run
   })
   list(
-    formatVersion = 2L,
+    formatVersion = 3L,
     title = title %or% paste0("astr \u2014 ", basename(audit$root)),
     project = basename(audit$root),
     schemaVersion = audit$schema_version,
@@ -385,7 +410,10 @@ visualization_data <- function(audit, baseline = NULL, title = NULL) {
 #' and the root \code{.astr} directory, are omitted from display, aggregation, and
 #' baseline comparisons, including when these runs occur in older saved audits.
 #'
-#' The network view places each script and resolved file once, with arrows from
+#' The network view attributes file operations to their recorded project script,
+#' falling back to the entry script when no project call site is available.
+#' Individual script nodes can share the same execution record. The network
+#' places each script and resolved file once, with arrows from
 #' files to scripts for reads and from scripts to files for writes. Repeated
 #' operations share an edge while retaining every observation ID. Failed and
 #' incomplete accesses, unresolved paths, and graphics-device openings are dashed;
