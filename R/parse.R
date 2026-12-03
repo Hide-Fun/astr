@@ -73,6 +73,60 @@ call_identity <- function(head) {
   list(name = NULL, package = NULL)
 }
 
+# Align concrete expression children with their semantic AST counterparts.
+# Separators, named-argument tags and omitted arguments have no expr row.
+index_parse_ast <- function(ast, data, child_rows) {
+  indexed <- new.env(parent = emptyenv())
+  expression_rows <- function(rows) {
+    rows[data$token[rows] %in% c("expr", "expr_or_assign_or_help")]
+  }
+  present_arguments <- function(values) {
+    Filter(function(value) !missing(value) && !identical(value, quote(expr = )), values)
+  }
+  visit <- function(row, value) {
+    id <- data$id[[row]]
+    rows <- child_rows(id)
+    tokens <- data$token[rows]
+    if ("PIPE" %in% tokens) {
+      return(invisible(NULL))
+    }
+    assign(as.character(id), list(value), indexed)
+    children <- expression_rows(rows)
+    if (!is.call(value)) {
+      return(invisible(NULL))
+    }
+    if ("FUNCTION" %in% tokens) {
+      values <- c(present_arguments(as.list(value[[2L]])), list(value[[3L]]))
+    } else if ("FOR" %in% tokens) {
+      condition <- rows[tokens == "forcond"]
+      children <- c(expression_rows(child_rows(data$id[[condition]])), children)
+      values <- as.list(value)[3:4]
+    } else if ("RIGHT_ASSIGN" %in% tokens) {
+      values <- as.list(value)[c(3L, 2L)]
+    } else if (
+      length(tokens) >= 3L && tokens[[1L]] == "expr" && tokens[[2L]] == "'('"
+    ) {
+      values <- present_arguments(as.list(value))
+    } else {
+      values <- present_arguments(as.list(value)[-1L])
+    }
+    if (length(children) == length(values)) {
+      for (i in seq_along(children)) {
+        visit(children[[i]], values[[i]])
+      }
+    }
+    invisible(NULL)
+  }
+  roots <- expression_rows(child_rows(0L))
+  if (length(roots) != length(ast)) {
+    return(indexed)
+  }
+  for (i in seq_along(roots)) {
+    visit(roots[[i]], ast[[i]])
+  }
+  indexed
+}
+
 parse_script <- function(relative, root, rules, limit) {
   full <- file.path(root, relative)
   script <- list(path = relative, status = "parsed", md5 = NULL)
@@ -165,6 +219,20 @@ parse_script <- function(relative, root, rules, limit) {
       end_column = data$col2[[row]]
     )
   }
+  cache <- index_parse_ast(ast, data, child_rows)
+  ast_at <- function(id) {
+    key <- as.character(id)
+    if (!exists(key, cache, inherits = FALSE)) {
+      # The parser lowers native pipes before exposing the AST. Their original
+      # operands are still present in the concrete syntax tree.
+      value <- tryCatch(
+        parse(text = text_at(id), keep.source = FALSE)[[1L]],
+        error = function(e) as.name("..astr_unparsed..")
+      )
+      assign(key, list(value), cache)
+    }
+    get(key, cache, inherits = FALSE)[[1L]]
+  }
   calls <- list()
   for (row in which(data$token == "expr")) {
     ch <- child_rows(data$id[[row]])
@@ -173,26 +241,12 @@ parse_script <- function(relative, root, rules, limit) {
         data$token[ch[[1L]]] == "expr" &&
         data$token[ch[[2L]]] == "'('"
     ) {
-      head <- parse(text = text_at(data$id[ch[[1L]]]), keep.source = FALSE)[[
-        1L
-      ]]
+      head <- ast_at(data$id[ch[[1L]]])
       calls[[as.character(data$id[[row]])]] <- c(
         call_identity(head),
         list(row = row)
       )
     }
-  }
-  cache <- new.env(parent = emptyenv())
-  ast_at <- function(id) {
-    key <- as.character(id)
-    if (!exists(key, cache, inherits = FALSE)) {
-      value <- tryCatch(
-        parse(text = text_at(id), keep.source = FALSE)[[1L]],
-        error = function(e) as.name("..astr_unparsed..")
-      )
-      assign(key, list(value), cache)
-    }
-    get(key, cache, inherits = FALSE)[[1L]]
   }
   has_control <- function(id) {
     pending <- id
