@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "astr audit baseline 0.5.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "type", "inputs", "findings", "io"],
+  "properties": {
+    "schema_version": {"const": "0.5.0"},
+    "type": {"const": "audit_baseline"},
+    "inputs": {"$ref": "#/$defs/comparison_inputs"},
+    "findings": {"type": "array", "items": {
+      "type": "object", "additionalProperties": false, "required": ["key", "determination"],
+      "properties": {
+        "key": {"type": "string"},
+        "determination": {"enum": ["holds", "undetermined"]}
+      }
+    }},
+    "io": {"type": "array", "items": {
+      "type": "object", "additionalProperties": false, "required": ["key", "group", "content"],
+      "properties": {
+        "key": {"type": "string"}, "group": {"type": "string"},
+        "content": {"$ref": "audit.schema.json#/$defs/md5"}
+      }
+    }}
+  },
+  "$defs": {
+    "comparison_inputs": {
+      "type": "object", "additionalProperties": false,
+      "required": ["key_version", "rules_hash", "policy_hash", "parameters", "r_version", "os"],
+      "properties": {
+        "key_version": {"type": "integer"},
+        "rules_hash": {"$ref": "audit.schema.json#/$defs/md5"},
+        "policy_hash": {"anyOf": [{"$ref": "audit.schema.json#/$defs/md5"}, {"type": "null"}]},
+        "parameters": {"type": "object"},
+        "r_version": {"type": "string"},
+        "os": {"type": "string"}
+      }
+    }
+  }
+}

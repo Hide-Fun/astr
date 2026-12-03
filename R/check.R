@@ -1,0 +1,144 @@
+# The baseline keeps the identity evidence needed to check whether a repeated
+# IO occurrence still refers to the same code after the project changes.
+baseline_io <- function(audit) {
+  records <- lapply(audit$io, function(io) list(
+    key = io$key, group = io$identity_group, content = io$content_hash
+  ))
+  records[order(enc2utf8(vapply(records, `[[`, "", "key")), method = "radix")]
+}
+
+#' Record the current findings as an audit baseline
+#'
+#' @param root Project directory to scan.
+#' @param file Optional output path for the baseline JSON.
+#' @returns A baseline list with comparison inputs, findings and IO identities.
+#' @export
+baseline_audit <- function(root, file = NULL) {
+  audit <- audit_project(root)
+  findings <- lapply(audit$findings, function(finding) {
+    finding[c("key", "determination")]
+  })
+  keys <- enc2utf8(vapply(findings, `[[`, "", "key"))
+  result <- list(
+    schema_version = .astr_audit_schema, type = "audit_baseline",
+    inputs = audit_comparison_inputs(audit),
+    findings = findings[order(keys, method = "radix")],
+    io = baseline_io(audit)
+  )
+  if (!is.null(file)) {
+    write_json_document(result, file)
+  }
+  result
+}
+
+is_baseline <- function(baseline) {
+  valid_records <- function(records, fields) {
+    is.list(records) && all(vapply(records, function(record) {
+      is.list(record) && all(fields %in% names(record)) &&
+        all(vapply(record[fields], function(x) {
+          is.character(x) && length(x) == 1L && !is.na(x) && nzchar(x)
+        }, logical(1)))
+    }, logical(1)))
+  }
+  is.list(baseline) &&
+    identical(baseline$type, "audit_baseline") &&
+    identical(baseline$schema_version, .astr_audit_schema) &&
+    valid_records(baseline$findings, c("key", "determination")) &&
+    all(vapply(baseline$findings, function(finding) {
+      finding$determination %in% c("holds", "undetermined")
+    }, logical(1))) &&
+    valid_records(baseline$io, c("key", "group", "content"))
+}
+
+#' Check a project for findings
+#'
+#' @param root Project directory to scan.
+#' @param baseline Baseline JSON path or list returned by
+#'   \code{baseline_audit()}. The default is to check without a baseline.
+#' @param fail_on Use \code{"new"} for new or newly established warnings,
+#'   \code{"any"} for all warnings, or \code{"none"} for reporting only.
+#' @returns A list with status, exit code, reasons and warning counts.
+#' @export
+check_audit <- function(root, baseline = NULL, fail_on = c("new", "any", "none")) {
+  fail_on <- match.arg(fail_on)
+  result <- list(
+    schema_version = .astr_audit_schema, type = "audit_check",
+    status = "completed", exit_code = 0L, fail_on = fail_on,
+    reasons = list(), warnings = list(), blocking_warning_count = 0L
+  )
+  has_baseline <- !is.null(baseline)
+  if (is.character(baseline)) {
+    baseline <- read_saved_audit(baseline)
+  }
+  audit <- audit_project(root)
+  if (has_baseline) {
+    result$reasons <- if (is_baseline(baseline)) {
+      comparison_problems(audit_comparison_inputs(baseline), audit_comparison_inputs(audit))
+    } else {
+      list(list(code = "invalid_baseline"))
+    }
+  }
+  if (length(result$reasons)) {
+    result$status <- "incompatible"
+    result$exit_code <- 2L
+    return(result)
+  }
+
+  previous <- baseline$findings
+  known <- vapply(previous, `[[`, "", "determination")
+  names(known) <- vapply(previous, `[[`, "", "key")
+  matched_io <- if (has_baseline) compare_entities(baseline$io, baseline_io(audit)) else list()
+  unmatched <- Filter(function(x) x$classification == "unmatched", matched_io)
+  uncertain <- unlist(lapply(unmatched, function(x) c(x$base_key, x$head_key)), use.names = FALSE)
+  io_keys <- stats::setNames(vapply(audit$io, `[[`, "", "key"), vapply(audit$io, `[[`, "", "id"))
+  warnings <- Filter(function(x) identical(x$severity, "warning"), audit$findings)
+  warnings <- warnings[order(enc2utf8(vapply(warnings, `[[`, "", "key")), method = "radix")]
+  result$warnings <- lapply(warnings, function(warning) {
+    keys <- io_keys[unlist(warning$io_ids, use.names = FALSE)]
+    old <- unname(known[warning$key])
+    transition <- if (any(keys %in% uncertain)) {
+      "unmatched"
+    } else if (is.na(old)) {
+      "new"
+    } else if (identical(old, warning$determination)) {
+      "persisting"
+    } else {
+      "determination_changed"
+    }
+    blocking <- fail_on == "any" ||
+      (fail_on == "new" && warning$determination == "holds" && transition != "persisting")
+    list(
+      key = warning$key, code = warning$code, determination = warning$determination,
+      transition = transition, blocking = blocking
+    )
+  })
+  result$blocking_warning_count <- sum(vapply(result$warnings, `[[`, FALSE, "blocking"))
+  result$exit_code <- as.integer(result$blocking_warning_count > 0L)
+  result
+}
+
+audit_guard_cli <- function(command, root, args) {
+  allowed <- if (command == "baseline") "--output" else c("--output", "--baseline", "--fail-on")
+  options <- list()
+  if (length(args) %% 2L != 0L) {
+    stop("Expected a value for each option.", call. = FALSE)
+  }
+  for (i in 2L * seq_len(length(args) %/% 2L) - 1L) {
+    name <- args[[i]]
+    if (!name %in% allowed || name %in% names(options) || startsWith(args[[i + 1L]], "--")) {
+      stop(sprintf("Invalid or repeated option: %s.", name), call. = FALSE)
+    }
+    options[[name]] <- args[[i + 1L]]
+  }
+  output <- options[["--output"]]
+  if (command == "baseline") {
+    if (is.null(output) || !nzchar(output)) {
+      stop("baseline requires --output FILE.", call. = FALSE)
+    }
+    baseline_audit(root, output)
+    return(0L)
+  }
+  result <- check_audit(root, options[["--baseline"]], options[["--fail-on"]] %or% "new")
+  write_json_document(result, output %or% "")
+  result$exit_code
+}

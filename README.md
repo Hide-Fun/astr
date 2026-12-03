@@ -688,3 +688,16 @@ astr diff base.json head.json --output diff.json
 ```
 
 `diff` は保存済み監査を比較します。Rからは `diff_audits(base, head)` を使えます。出力は [diff.schema.json](inst/schema/diff.schema.json) で定義しています。エンティティごとに追加・削除・変更・変更なし・対応不明を記録し、指摘には判定の遷移も付きます。比較条件が異なる場合は理由をJSONに記録し、終了コード `2` を返します。
+
+### baseline と変更後の確認
+
+既存の指摘を確認したうえで baseline を保存し、変更後に `check` を実行します。
+
+```sh
+astr baseline . --output .astr/baseline.json
+astr check . --baseline .astr/baseline.json --fail-on new
+```
+
+`--fail-on new` は新たに `holds` になった警告で終了コード `1` を返します。baseline がなければ、現在 `holds` の警告が対象です。対応不明の警告は抑止を保留します。`any` はすべての警告を対象にし、`none` は判定結果だけを出します。比較条件が異なる場合はいずれも終了コード `2` です。規則や policy の変更時は、変更内容と baseline の更新を人が一緒に確認します。
+
+R API は `baseline_audit()` と `check_audit()` です。JSONは [baseline.schema.json](inst/schema/baseline.schema.json) と [check.schema.json](inst/schema/check.schema.json) で定義しています。[inst/templates](inst/templates) に Claude Code の PostToolUse、pre-commit、AGENTS.md・CLAUDE.md に貼る手順の例があります。

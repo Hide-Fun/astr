@@ -1,0 +1,9 @@
+repos:
+  - repo: local
+    hooks:
+      - id: astr-check
+        name: Check R audit findings
+        entry: astr check . --baseline .astr/baseline.json --fail-on new
+        language: system
+        pass_filenames: false
+        always_run: true

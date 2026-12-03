@@ -33,5 +33,8 @@ standard output. Run prints the saved audit path; target output goes to its logs
 Visualize prints the HTML output path.
 The \code{diff BASE_AUDIT HEAD_AUDIT} command compares saved audits and accepts
 \code{--output FILE}. Incompatible inputs return status 2 with JSON reasons.
+The \code{baseline ROOT --output FILE} command saves comparison inputs and
+findings. The \code{check ROOT} command accepts \code{--baseline FILE},
+\code{--fail-on new|any|none} and \code{--output FILE}.
 Tool errors are written to standard error.
 }

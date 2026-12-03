@@ -17,6 +17,9 @@
 #' Visualize prints the HTML output path.
 #' The \code{diff BASE_AUDIT HEAD_AUDIT} command compares saved audits and accepts
 #' \code{--output FILE}. Incompatible inputs return status 2 with JSON reasons.
+#' The \code{baseline ROOT --output FILE} command saves comparison inputs and
+#' findings. The \code{check ROOT} command accepts \code{--baseline FILE},
+#' \code{--fail-on new|any|none} and \code{--output FILE}.
 #' Tool errors are written to standard error.
 #'
 #' @param args Character vector of command line arguments.
@@ -39,6 +42,8 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
           "       astr run PLAN --output-dir DIRECTORY [--strict]\n",
           "       astr visualize AUDIT --output FILE [--baseline AUDIT] [--title TEXT]\n",
           "       astr diff BASE_AUDIT HEAD_AUDIT [--output FILE]\n",
+          "       astr baseline ROOT --output FILE\n",
+          "       astr check ROOT [--baseline FILE] [--fail-on new|any|none] [--output FILE]\n",
           "Paths for --include and --exclude are relative to ROOT; both options may repeat.\n",
           "scan, plan, and visualize do not execute target code. run uses a fresh protected copy on macOS.\n",
           "Without --output, scan/plan JSON is written to stdout.\n",
@@ -49,14 +54,17 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
       }
       if (
         length(args) < 2L ||
-          !args[[1L]] %in% c("scan", "plan", "run", "visualize", "diff")
+          !args[[1L]] %in% c("scan", "plan", "run", "visualize", "diff", "baseline", "check")
       ) {
         stop(
-          "Expected scan, plan, run, visualize, or diff. Use --help.",
+          "Expected scan, plan, run, visualize, diff, baseline, or check. Use --help.",
           call. = FALSE
         )
       }
       command <- args[[1L]]
+      if (command %in% c("baseline", "check")) {
+        return(audit_guard_cli(command, args[[2L]], args[-c(1L, 2L)]))
+      }
       if (command == "diff") {
         if (length(args) != 3L &&
             !(length(args) == 5L && identical(args[[4L]], "--output"))) {
