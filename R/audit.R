@@ -250,6 +250,12 @@ audit_project <- function(
   definitions <- identities$definitions
   relationships <- build_dependency_graph(io, scripts, root)
   symbols <- join_script_symbols(summaries, scripts, root, max_expansions)
+  symbol_results <- build_symbol_findings(symbols, definitions)
+  findings <- c(relationships$findings, symbol_results$findings)
+  evaluations <- c(relationships$evaluations, symbol_results$evaluations)
+  evaluations <- evaluations[order(
+    enc2utf8(vapply(evaluations, `[[`, "", "key")), method = "radix"
+  )]
   list(
     schema_version = .astr_audit_schema,
     inputs = list(
@@ -294,8 +300,8 @@ audit_project <- function(
     io = io,
     diagnostics = diagnostics,
     graph = relationships$graph,
-    findings = relationships$findings,
-    evaluations = relationships$evaluations,
+    findings = findings,
+    evaluations = evaluations,
     coverage = list(
       scope = "static_dependencies",
       target_code_executed = FALSE,
@@ -329,9 +335,9 @@ audit_project <- function(
       graph_files = length(relationships$graph$files),
       dependencies = length(relationships$graph$dependencies),
       cycles = length(relationships$graph$cycles),
-      findings = length(relationships$findings),
+      findings = length(findings),
       warning_findings = sum(vapply(
-        relationships$findings,
+        findings,
         function(x) x$severity == "warning",
         logical(1)
       ))

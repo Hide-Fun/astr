@@ -1,8 +1,8 @@
 # The baseline keeps the identity evidence needed to check whether a repeated
 # IO occurrence still refers to the same code after the project changes.
-baseline_io <- function(audit) {
-  records <- lapply(audit$io, function(io) list(
-    key = io$key, group = io$identity_group, content = io$content_hash
+baseline_identity <- function(entities) {
+  records <- lapply(entities, function(entity) list(
+    key = entity$key, group = entity$identity_group, content = entity$content_hash
   ))
   records[order(enc2utf8(vapply(records, `[[`, "", "key")), method = "radix")]
 }
@@ -23,7 +23,8 @@ baseline_audit <- function(root, file = NULL) {
     schema_version = .astr_audit_schema, type = "audit_baseline",
     inputs = audit_comparison_inputs(audit),
     findings = findings[order(keys, method = "radix")],
-    io = baseline_io(audit)
+    io = baseline_identity(audit$io),
+    definitions = baseline_identity(audit$definitions)
   )
   if (!is.null(file)) {
     write_json_document(result, file)
@@ -47,7 +48,8 @@ is_baseline <- function(baseline) {
     all(vapply(baseline$findings, function(finding) {
       finding$determination %in% c("holds", "undetermined")
     }, logical(1))) &&
-    valid_records(baseline$io, c("key", "group", "content"))
+    valid_records(baseline$io, c("key", "group", "content")) &&
+    valid_records(baseline$definitions %or% list(), c("key", "group", "content"))
 }
 
 #' Check a project for findings
@@ -93,14 +95,20 @@ check_audit <- function(
   previous <- baseline$findings
   known <- vapply(previous, `[[`, "", "determination")
   names(known) <- vapply(previous, `[[`, "", "key")
-  matched_io <- if (has_baseline) compare_entities(baseline$io, baseline_io(audit)) else list()
-  unmatched <- Filter(function(x) x$classification == "unmatched", matched_io)
-  uncertain <- unlist(lapply(unmatched, function(x) c(x$base_key, x$head_key)), use.names = FALSE)
+  uncertain <- if (has_baseline) {
+    unmatched_entity_keys(c(
+      compare_entities(baseline$io, baseline_identity(audit$io)),
+      compare_entities(baseline$definitions %or% list(), baseline_identity(audit$definitions))
+    ))
+  }
   io_keys <- stats::setNames(vapply(audit$io, `[[`, "", "key"), vapply(audit$io, `[[`, "", "id"))
   warnings <- Filter(function(x) identical(x$severity, "warning"), audit$findings)
   warnings <- warnings[order(enc2utf8(vapply(warnings, `[[`, "", "key")), method = "radix")]
   result$warnings <- lapply(warnings, function(warning) {
-    keys <- io_keys[unlist(warning$io_ids, use.names = FALSE)]
+    keys <- c(
+      io_keys[unlist(warning$io_ids, use.names = FALSE)],
+      unlist(warning$definition_keys, use.names = FALSE)
+    )
     old <- unname(known[warning$key])
     transition <- if (any(keys %in% uncertain)) {
       "unmatched"

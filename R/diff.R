@@ -42,8 +42,8 @@ audit_diff_entities <- function(audit) {
   index <- function(records, field) {
     stats::setNames(records, vapply(records, `[[`, "", field))
   }
-  entity <- function(key, content, group = key, io_keys = character(), bytes = NULL) {
-    list(key = key, group = group, content = content, io_keys = io_keys, bytes = bytes)
+  entity <- function(key, content, group = key, identity_keys = character(), bytes = NULL) {
+    list(key = key, group = group, content = content, identity_keys = identity_keys, bytes = bytes)
   }
   scripts <- index(audit$scripts, "path")
   io <- index(audit$io, "id")
@@ -66,7 +66,7 @@ audit_diff_entities <- function(audit) {
       key <- key_components(from, script_identity(reader$script), file)
       relevant <- unlist(dep$producers[writer %in% origin], use.names = FALSE)
       evidence <- sort_keys(c(
-        dep_edges[[key]]$io_keys,
+        dep_edges[[key]]$identity_keys,
         io_identity(lapply(c(dep$reader, relevant), function(id) access[[id]]$io_id))
       ))
       previous <- dep_edges[[key]]
@@ -74,7 +74,7 @@ audit_diff_entities <- function(audit) {
       source <- isTRUE(previous$content$source) || isTRUE(dep$source_script %in% origin)
       dep_edges[[key]] <- c(
         entity(key, list(status = status, evidence = evidence, source = source),
-          io_keys = evidence
+          identity_keys = evidence
         ),
         list(from = from, to = script_identity(reader$script))
       )
@@ -88,9 +88,9 @@ audit_diff_entities <- function(audit) {
       edge <- dep_edges[[key]]
       isTRUE(edge$from %in% members) && edge$to %in% members
     }, edges)
-    evidence <- sort_keys(unlist(lapply(dep_edges[edges], `[[`, "io_keys"), use.names = FALSE))
+    evidence <- sort_keys(unlist(lapply(dep_edges[edges], `[[`, "identity_keys"), use.names = FALSE))
     entity(key_components(as.list(members)), lapply(dep_edges[edges], `[[`, "content"),
-      io_keys = evidence
+      identity_keys = evidence
     )
   })
   graph_files <- lapply(files, function(file) {
@@ -105,13 +105,15 @@ audit_diff_entities <- function(audit) {
   inventory <- inventory[setdiff(names(inventory), names(graph_files))]
   findings <- lapply(audit$findings, function(finding) {
     content <- finding[c("severity", "determination", "blocking")]
-    c(entity(finding$key, content, io_keys = io_identity(finding$io_ids)),
+    c(entity(finding$key, content, identity_keys = c(
+      io_identity(finding$io_ids), unlist(finding$definition_keys, use.names = FALSE)
+    )),
       list(determination = finding$determination, severity = finding$severity))
   })
   list(
     script = lapply(scripts, function(x) entity(x$key, x[c("status", "md5")])),
     definition = lapply(audit$definitions, function(x) entity(x$key, x$content_hash, x$identity_group)),
-    io = lapply(io, function(x) entity(x$key, x$content_hash, x$identity_group, io_keys = x$key)),
+    io = lapply(io, function(x) entity(x$key, x$content_hash, x$identity_group, identity_keys = x$key)),
     file = c(graph_files, inventory),
     dependency = dep_edges,
     cycle = cycles,
@@ -119,7 +121,7 @@ audit_diff_entities <- function(audit) {
   )
 }
 
-compare_entities <- function(base, head, uncertain_io = character()) {
+compare_entities <- function(base, head, uncertain_keys = character()) {
   key <- function(x) vapply(x, `[[`, "", "key", USE.NAMES = FALSE)
   group <- function(x) {
     x <- x[order(enc2utf8(key(x)), method = "radix")]
@@ -147,7 +149,7 @@ compare_entities <- function(base, head, uncertain_io = character()) {
     )
   }
   compare <- function(before, after) {
-    category <- if (any(c(before$io_keys, after$io_keys) %in% uncertain_io)) {
+    category <- if (any(c(before$identity_keys, after$identity_keys) %in% uncertain_keys)) {
       "unmatched"
     } else if (is.null(before)) {
       "added"
@@ -194,6 +196,11 @@ compare_entities <- function(base, head, uncertain_io = character()) {
   records
 }
 
+unmatched_entity_keys <- function(changes) {
+  ambiguous <- Filter(function(x) x$classification == "unmatched", changes)
+  unlist(lapply(ambiguous, function(x) c(x$base_key, x$head_key)), use.names = FALSE)
+}
+
 #' Compare two saved audit reports
 #'
 #' @param base,head Paths to saved audit JSON files, or audit lists from
@@ -213,12 +220,14 @@ diff_audits <- function(base, head) {
   before <- audit_diff_entities(base)
   after <- audit_diff_entities(head)
   io_changes <- compare_entities(before$io, after$io)
-  ambiguous <- Filter(function(x) x$classification == "unmatched", io_changes)
-  uncertain_io <- unlist(lapply(ambiguous, function(x) c(x$base_key, x$head_key)), use.names = FALSE)
+  definition_changes <- compare_entities(before$definition, after$definition)
+  uncertain_keys <- unmatched_entity_keys(c(io_changes, definition_changes))
   result$changes <- stats::setNames(lapply(names(before), function(type) {
-    if (type == "io") io_changes else {
-      compare_entities(before[[type]], after[[type]], uncertain_io)
-    }
+    switch(type,
+      io = io_changes,
+      definition = definition_changes,
+      compare_entities(before[[type]], after[[type]], uncertain_keys)
+    )
   }), names(before))
   result
 }

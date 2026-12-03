@@ -50,3 +50,70 @@ test_that("source visibility uses call order and marks conditional and cyclic li
   audit_project(root, cache = cache)
   expect_identical(audit_project(root, cache = cache)$symbols, audit$symbols)
 })
+
+symbol_determinations <- function(audit, code) {
+  vapply(Filter(function(x) x$code == code, audit$evaluations), `[[`, "", "determination")
+}
+
+test_that("same-name definitions and assignments have three explicit outcomes", {
+  root <- project(list(
+    "first.R" = c('f <- function() 1', 'shared <- 1'),
+    "second.R" = c('f <- function() 2', 'shared <- 2'),
+    "main.R" = '# separate scripts'
+  ))
+  main <- file.path(root, "main.R")
+  codes <- c("duplicate_definition", "shadowed_by_source", "global_multiple_assignment")
+  separate <- audit_project(root)
+  for (code in codes) expect_true(all(symbol_determinations(separate, code) == "not_holds"))
+  expect_identical(symbol_determinations(separate, "same_name_definitions"), "holds")
+  expect_true(all(symbol_determinations(separate, "unreferenced_definition") == "holds"))
+
+  writeLines(c('source("first.R")', 'source("second.R")', 'f()'), main)
+  joined <- audit_project(root)
+  for (code in codes) {
+    expect_true(length(symbol_determinations(joined, code)) > 0L)
+    expect_true(all(symbol_determinations(joined, code) == "holds"))
+  }
+  expect_identical(symbol_determinations(joined, "same_name_definitions"), "not_holds")
+  expect_setequal(symbol_determinations(joined, "unreferenced_definition"), c("holds", "not_holds"))
+  replacement <- Filter(function(x) x$code == "shadowed_by_source", joined$findings)[[1L]]
+  expect_length(replacement$definition_keys, 2L)
+
+  writeLines(c('source("first.R")', 'if (flag) source("second.R")', 'do.call(unknown, list())'), main)
+  conditional <- audit_project(root)
+  for (code in c(codes, "same_name_definitions", "unreferenced_definition")) {
+    outcomes <- symbol_determinations(conditional, code)
+    expect_true(length(outcomes) > 0L && all(outcomes == "undetermined"), info = code)
+  }
+  blockers <- Filter(function(x) x$determination == "undetermined", conditional$evaluations)
+  expect_true(all(vapply(blockers, function(x) {
+    length(x$blocking) > 0L && !is.null(x$resolves_with$pointer)
+  }, logical(1))))
+})
+
+test_that("unresolved environment changes break an otherwise known source overwrite", {
+  root <- project(list(
+    "a.R" = 'f <- function() 1',
+    "b.R" = 'f <- function() 2',
+    "main.R" = c('source("a.R")', 'eval(change)', 'source("b.R")', 'f()')
+  ))
+  result <- audit_project(root)
+  expect_identical(symbol_determinations(result, "shadowed_by_source"), "undetermined")
+  expect_true("not_holds" %in% symbol_determinations(result, "unreferenced_definition"))
+  expect_true("undetermined" %in% symbol_determinations(result, "unreferenced_definition"))
+})
+
+test_that("baseline suppression is held when repeated definitions cannot be matched", {
+  root <- project(list("duplicate.R" = rep('f <- function() 1', 2L)))
+  before <- audit_project(root)
+  baseline <- baseline_audit(root)
+  expect_identical(check_audit(root, baseline)$exit_code, 0L)
+  writeLines(c('f <- function() 1', 'f <- function() 2'), file.path(root, "duplicate.R"))
+  after <- audit_project(root)
+  diff <- diff_audits(before, after)
+  expect_true(any(vapply(diff$changes$finding, `[[`, "", "classification") == "unmatched"))
+  check <- check_audit(root, baseline)
+  warning <- Filter(function(x) x$code == "duplicate_definition", check$warnings)[[1L]]
+  expect_identical(warning$transition, "unmatched")
+  expect_identical(check$exit_code, 1L)
+})

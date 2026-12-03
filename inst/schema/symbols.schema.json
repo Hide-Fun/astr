@@ -6,13 +6,13 @@
   "required": ["bindings", "references", "source_links", "source_chains", "uncertainty"],
   "properties": {
     "bindings": {"type": "array", "items": {
-      "type": "object", "required": ["script", "name", "scope", "guarded", "location", "definition", "node"],
+      "type": "object", "required": ["script", "name", "scope", "guarded", "location", "definition", "node", "key"],
       "properties": {
         "script": {"type": "string"}, "name": {"type": "string"},
         "scope": {"$ref": "audit.schema.json#/$defs/nullable_string"},
         "guarded": {"type": "boolean"}, "location": {"$ref": "audit.schema.json#/$defs/location"},
         "definition": {"$ref": "audit.schema.json#/$defs/nullable_string"},
-        "node": {"type": "integer"}
+        "node": {"type": "integer"}, "key": {"type": "string"}
       }
     }},
     "references": {"type": "array", "items": {

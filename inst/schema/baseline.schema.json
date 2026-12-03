@@ -15,15 +15,17 @@
         "determination": {"enum": ["holds", "undetermined"]}
       }
     }},
-    "io": {"type": "array", "items": {
+    "io": {"$ref": "#/$defs/identities"},
+    "definitions": {"$ref": "#/$defs/identities"}
+  },
+  "$defs": {
+    "identities": {"type": "array", "items": {
       "type": "object", "additionalProperties": false, "required": ["key", "group", "content"],
       "properties": {
         "key": {"type": "string"}, "group": {"type": "string"},
         "content": {"$ref": "audit.schema.json#/$defs/md5"}
       }
-    }}
-  },
-  "$defs": {
+    }},
     "comparison_inputs": {
       "type": "object", "additionalProperties": false,
       "required": ["key_version", "rules_hash", "policy_hash", "parameters", "r_version", "os"],

@@ -157,6 +157,13 @@ compile_script_symbols <- function(tree, definitions, shadows) {
       method = "radix"
     )]
   }
+  bindings <- order_records(bindings)
+  counts <- new.env(parent = emptyenv())
+  for (i in seq_along(bindings)) {
+    binding <- bindings[[i]]
+    group <- key_components("binding", script_key(binding$script), binding$scope, binding$name)
+    bindings[[i]]$key <- key_components(group, number_key(counts, group))
+  }
   references <- order_records(references)
   counts <- new.env(parent = emptyenv())
   for (i in seq_along(references)) {
@@ -164,7 +171,7 @@ compile_script_symbols <- function(tree, definitions, shadows) {
     group <- key_components(script_key(ref$script), ref$scope, ref$kind, ref$name)
     references[[i]]$key <- key_components(group, number_key(counts, group))
   }
-  list(bindings = order_records(bindings), references = references, uncertainty = uncertainty)
+  list(bindings = bindings, references = references, uncertainty = uncertainty)
 }
 
 symbol_source_sites <- function(program, script, root, scripts) {
@@ -254,6 +261,7 @@ join_script_symbols <- function(summaries, scripts, root, limit) {
     entries <- c(
       lapply(top, function(x) list(type = "binding", value = x)),
       lapply(sites[[path]], function(x) list(type = "source", value = x)),
+      lapply(uncertainty[[path]], function(x) list(type = "uncertainty", value = x)),
       lapply(seq_along(local), function(i) {
         list(type = "reference", value = local[[i]], index = first + i)
       })
@@ -281,6 +289,12 @@ join_script_symbols <- function(summaries, scripts, root, limit) {
     reasons <- character()
     visited <- character()
     source_steps <- 0L
+    segment <- 1L
+    invalidate_visibility <- function(reason) {
+      reasons <<- c(reasons, reason)
+      segment <<- segment + 1L
+      active <<- new.env(parent = emptyenv())
+    }
     resolve <- function(event) {
       reference <- event$value
       name <- reference$name
@@ -310,26 +324,29 @@ join_script_symbols <- function(summaries, scripts, root, limit) {
     }
     visit <- function(path, stack = character()) {
       if (path %in% stack) {
-        reasons <<- c(reasons, "source_cycle")
+        invalidate_visibility("source_cycle")
         return(invisible(NULL))
       }
       if (source_steps >= limit) {
-        reasons <<- c(reasons, "expansion_limit")
+        invalidate_visibility("expansion_limit")
         return(invisible(NULL))
       }
       source_steps <<- source_steps + 1L
       visited <<- c(visited, path)
-      if (length(uncertainty[[path]])) reasons <<- c(reasons, "dynamic_environment")
       for (event in events[[path]]) {
         item <- event$value
         if (event$type == "source") {
           if (!is.null(item$reason)) {
-            reasons <<- c(reasons, item$reason)
+            invalidate_visibility(item$reason)
           } else {
             visit(item$target, c(stack, path))
           }
+        } else if (event$type == "uncertainty") {
+          invalidate_visibility("dynamic_environment")
         } else if (event$type == "binding") {
-          binding_history[[length(binding_history) + 1L]] <<- item
+          binding_history[[length(binding_history) + 1L]] <<- c(
+            item, list(sourced = length(stack) > 0L, segment = segment)
+          )
           assign(item$name, item, active)
         } else if (is.null(item$scope)) {
           resolve(event)

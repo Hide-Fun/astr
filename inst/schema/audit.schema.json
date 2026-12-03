@@ -267,7 +267,9 @@
         "io_ids": {"$ref": "#/$defs/strings"}, "access_ids": {"$ref": "#/$defs/strings"},
         "file_ids": {"$ref": "#/$defs/strings"}, "dependency_ids": {"$ref": "#/$defs/strings"},
         "cycle_ids": {"$ref": "#/$defs/strings"}, "operation_ids": {"$ref": "#/$defs/strings"},
-        "run_ids": {"$ref": "#/$defs/strings"}, "version_ids": {"$ref": "#/$defs/strings"}
+        "run_ids": {"$ref": "#/$defs/strings"}, "version_ids": {"$ref": "#/$defs/strings"},
+        "definition_keys": {"$ref": "#/$defs/strings"},
+        "binding_keys": {"$ref": "#/$defs/strings"}
       }
     },
     "reachability": {"enum": ["potential", "inactive", "deferred", "quoted"]},

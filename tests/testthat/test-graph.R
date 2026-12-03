@@ -134,7 +134,7 @@ test_that("inactive, deferred, and quoted writes cannot supply an active input",
     c("inactive_code", "function_not_called", "quoted_code")
   )
   expect_length(result$graph$dependencies[[1L]]$producers, 0L)
-  expect_equal(finding_codes(result), "missing_input")
+  expect_setequal(finding_codes(result), c("missing_input", "unreferenced_definition"))
 })
 
 test_that("repeated visits to one writing location do not become multiple writers", {
