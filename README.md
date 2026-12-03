@@ -124,7 +124,7 @@ astr::write_visualization(result, "/path/to/comparison.html", baseline = previou
 
 `--title TEXT`またはAPIの`title`で表題を指定できます。既定は記録されたプロジェクト名です。
 出力先の親ディレクトリを作成し、既存のHTMLを上書きします。入力JSON自身への上書きは拒否します。
-対応する入力形式は0.4.0・0.4.1・0.4.2の**実行観測結果**です。静的解析だけのJSONの表示は未対応です。
+対応する入力形式は0.4.0・0.4.1・0.4.2・0.5.0の**実行観測結果**です。静的解析だけのJSONの表示は未対応です。
 `.git/`・`.worktree/`・`.worktrees/`配下と対象ルートの`.astr/`配下の実行は、過去の結果に含まれていても表示・集計・比較から除外します。
 
 画面では表示範囲をディレクトリで切り替え、次を確認できます。
@@ -308,7 +308,9 @@ JSON保存でも、変更のない項目の変換結果を再利用します。�
 
 ### 結果と終了コード
 
-JSONの形式は`inst/schema/`の`audit.schema.json`、`plan.schema.json`、`event.schema.json`、`runtime.schema.json`で定義しています（`schema_version: "0.4.2"`）。相互参照のため、同じフォルダに置いて使います。
+JSONの形式は`inst/schema/`の`audit.schema.json`、`plan.schema.json`、`event.schema.json`、`runtime.schema.json`で定義しています。監査の現行版は `0.5.0` で、実行計画とイベントは `0.4.2` です。相互参照のため、同じフォルダに置いて使います。
+
+監査の `inputs` にはツール・R・OS、規則セット、パラメータとソースの指紋を記録します。`scripts`、`definitions`、`io` は位置情報と別に安定キーを持ち、関数定義とI/O呼び出しには正規化した内容のハッシュが付きます。スクリプト名のNFC正規化にはstringiを使います。
 主な項目は`files`、`scripts`、`io`、`diagnostics`、`graph`、`findings`、`coverage`です。
 空の一覧も配列として出力し、分からない値は理由付きの`null`にします。
 `status: "completed"`はレポートの生成完了を示し、依存関係をすべて解明したことを意味しません。

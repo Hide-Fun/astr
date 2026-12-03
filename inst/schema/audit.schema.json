@@ -1,11 +1,39 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "astr audit 0.4.2",
+  "title": "astr audit 0.5.0",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "tool", "mode", "status", "root", "configuration", "files", "scripts", "exclusions", "io", "diagnostics", "graph", "findings", "coverage", "summary"],
   "properties": {
-    "schema_version": {"const": "0.4.2"},
+    "schema_version": {"enum": ["0.4.2", "0.5.0"]},
+    "inputs": {
+      "type": "object", "additionalProperties": false,
+      "required": ["astr_version", "schema_version", "key_version", "r_version", "os", "hash_algorithm", "rules_hash", "policy_hash", "parameters", "sources"],
+      "properties": {
+        "astr_version": {"type": "string"}, "schema_version": {"const": "0.5.0"},
+        "key_version": {"const": 1}, "r_version": {"type": "string"}, "os": {"type": "string"},
+        "hash_algorithm": {"const": "md5"}, "rules_hash": {"$ref": "#/$defs/md5"},
+        "policy_hash": {"anyOf": [{"$ref": "#/$defs/md5"}, {"type": "null"}]},
+        "parameters": {"type": "object"},
+        "sources": {"type": "array", "items": {
+          "type": "object", "additionalProperties": false, "required": ["key", "md5"],
+          "properties": {"key": {"type": "string"}, "md5": {"$ref": "#/$defs/nullable_string"}}
+        }}
+      }
+    },
+    "meta": {
+      "type": "object", "additionalProperties": false, "required": ["nondeterministic"],
+      "properties": {"nondeterministic": {"type": "object"}}
+    },
+    "definitions": {"type": "array", "items": {
+      "type": "object", "additionalProperties": false,
+      "required": ["key", "identity_group", "script", "name", "location", "content_hash"],
+      "properties": {
+        "key": {"type": "string"}, "identity_group": {"type": "string"},
+        "script": {"type": "string"}, "name": {"$ref": "#/$defs/nullable_string"},
+        "location": {"$ref": "#/$defs/location"}, "content_hash": {"$ref": "#/$defs/md5"}
+      }
+    }},
     "tool": {
       "type": "object", "additionalProperties": false,
       "required": ["name", "version", "rule_version", "r_version"],
@@ -39,7 +67,7 @@
         "type": "object", "additionalProperties": false,
         "required": ["path", "status", "md5"],
         "properties": {
-          "path": {"type": "string"}, "status": {"enum": ["parsed", "parse_error", "read_error", "not_followed"]},
+          "path": {"type": "string"}, "key": {"type": "string"}, "status": {"enum": ["parsed", "parse_error", "read_error", "not_followed"]},
           "md5": {"$ref": "#/$defs/nullable_string"}
         }
       }
@@ -55,7 +83,8 @@
         "type": "object", "additionalProperties": false,
         "required": ["id", "script", "call", "rule", "operation", "resource", "location", "context", "evidence", "execution", "binding", "path"],
         "properties": {
-          "id": {"type": "string"}, "script": {"type": "string"}, "call": {"type": "string"}, "rule": {"type": "string"},
+          "id": {"type": "string"}, "key": {"type": "string"}, "identity_group": {"type": "string"},
+          "content_hash": {"$ref": "#/$defs/md5"}, "script": {"type": "string"}, "call": {"type": "string"}, "rule": {"type": "string"},
           "operation": {"enum": ["read", "write"]}, "resource": {"enum": ["data", "code", "plot"]},
           "location": {"$ref": "#/$defs/location"}, "context": {"$ref": "#/$defs/strings"},
           "evidence": {"const": "static"}, "execution": {"enum": ["not_observed", "observed_call"]},
@@ -125,6 +154,13 @@
     }
   },
   "allOf": [
+    {"if": {"properties": {"schema_version": {"const": "0.5.0"}}}, "then": {
+      "required": ["inputs", "meta", "definitions"],
+      "properties": {
+        "scripts": {"items": {"required": ["key"]}},
+        "io": {"items": {"required": ["key", "identity_group", "content_hash"]}}
+      }
+    }},
     {"if": {"properties": {"mode": {"const": "runtime"}}}, "then": {"required": ["runtime"]}},
     {"if": {"properties": {"mode": {"const": "static"}}}, "then": {"properties": {
       "status": {"const": "completed"},
@@ -132,6 +168,7 @@
     }}}
   ],
   "$defs": {
+    "md5": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
     "strings": {"type": "array", "items": {"type": "string"}},
     "nullable_string": {"type": ["string", "null"]},
     "graph_file": {

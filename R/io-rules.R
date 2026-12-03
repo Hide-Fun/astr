@@ -148,7 +148,7 @@ io_rules <- function() {
   rules
 }
 
-path_argument <- function(call, rule) {
+match_io_arguments <- function(call, rule) {
   args <- as.list(call)[-1L]
   arg_names <- names(args)
   if (is.null(arg_names)) {
@@ -165,11 +165,11 @@ path_argument <- function(call, rule) {
       logical(1)
     ))
   ) {
-    return(list(expr = NULL, reason = "argument_matching_unresolved"))
+    return(NULL)
   }
   named <- arg_names[nzchar(arg_names)]
   if (anyDuplicated(named)) {
-    return(list(expr = NULL, reason = "argument_matching_unresolved"))
+    return(NULL)
   }
   signature <- rule$formals
   before_dots <- if ("..." %in% signature) {
@@ -186,17 +186,23 @@ path_argument <- function(call, rule) {
     )) ||
       (length(unknown_names) && !"..." %in% signature)
   ) {
-    return(list(expr = NULL, reason = "argument_matching_unresolved"))
-  }
-  exact <- which(arg_names == rule$argument)
-  if (length(exact)) {
-    return(list(expr = args[[exact]], reason = NULL))
+    return(NULL)
   }
   available <- setdiff(before_dots, named)
-  position <- match(rule$argument, available)
   unnamed <- which(!nzchar(arg_names))
-  if (is.na(position) || position > length(unnamed)) {
+  count <- min(length(available), length(unnamed))
+  arg_names[unnamed[seq_len(count)]] <- available[seq_len(count)]
+  list(args = args, names = arg_names)
+}
+
+path_argument <- function(call, rule) {
+  matched <- match_io_arguments(call, rule)
+  if (is.null(matched)) {
+    return(list(expr = NULL, reason = "argument_matching_unresolved"))
+  }
+  index <- match(rule$argument, matched$names)
+  if (is.na(index)) {
     return(list(expr = NULL, reason = "path_argument_omitted"))
   }
-  list(expr = args[[unnamed[[position]]]], reason = NULL)
+  list(expr = matched$args[[index]], reason = NULL)
 }

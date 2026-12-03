@@ -1,4 +1,5 @@
 .astr_version <- "0.0.9"
+.astr_audit_schema <- "0.5.0"
 
 #' Inspect File Input and Output Candidates Without Running Code
 #'
@@ -49,7 +50,7 @@
 #' overwrites, file versions, or past provenance.
 #'
 #' @returns
-#' A list with schema version, configuration, file inventory, script statuses,
+#' A list with schema version, configuration, file inventory, script statuses, stable identities, function definitions, input fingerprints,
 #' input/output candidates, diagnostics, dependency graph, findings, coverage
 #' limitations, and summary counts.
 #' The status \code{completed} describes report production, not analysis completeness.
@@ -98,9 +99,9 @@ audit_project <- function(
   exclude <- relative_spec(unique(c(".astr", exclude)), "exclude")
   inventory <- scan_project(root, include, exclude)
   rules <- io_rules()
-  pending <- inventory$scripts
+  pending <- sort(unique(inventory$scripts), method = "radix")
   scripts <- list()
-  io <- list()
+  io <- definitions <- list()
   diagnostics <- inventory$diagnostics
   seen <- character()
   while (length(pending)) {
@@ -113,6 +114,7 @@ audit_project <- function(
     parsed <- parse_script(relative, root, rules, max_expansions)
     scripts[[length(scripts) + 1L]] <- parsed$script
     io <- c(io, parsed$io)
+    definitions <- c(definitions, parsed$definitions)
     diagnostics <- c(diagnostics, parsed$diagnostics)
     for (record in parsed$io) {
       if (record$resource != "code" || "quoted" %in% unlist(record$context)) {
@@ -168,7 +170,24 @@ audit_project <- function(
   }
   relationships <- build_dependency_graph(io, scripts, root)
   list(
-    schema_version = "0.4.2",
+    schema_version = .astr_audit_schema,
+    inputs = list(
+      astr_version = .astr_version,
+      schema_version = .astr_audit_schema,
+      key_version = 1L,
+      r_version = as.character(getRversion()),
+      os = unname(Sys.info()[["sysname"]]),
+      hash_algorithm = "md5",
+      rules_hash = astr_hash(key_components(rules))[[1L]],
+      policy_hash = NULL,
+      parameters = list(
+        include = as.list(sort(include, method = "radix")),
+        exclude = as.list(sort(exclude, method = "radix")),
+        max_expansions = max_expansions
+      ),
+      sources = lapply(scripts, function(script) script[c("key", "md5")])
+    ),
+    meta = list(nondeterministic = structure(list(), names = character())),
     tool = list(
       name = "astr",
       version = .astr_version,
@@ -187,6 +206,7 @@ audit_project <- function(
     ),
     files = inventory$files,
     scripts = unname(scripts),
+    definitions = definitions,
     exclusions = inventory$exclusions,
     io = io,
     diagnostics = diagnostics,
@@ -250,9 +270,10 @@ audit_project <- function(
 #'
 #' @export
 write_audit <- function(audit, file = "") {
-  if (!is.list(audit) || !identical(audit$schema_version, "0.4.2")) {
+  if (!is.list(audit) || length(audit$schema_version) != 1L ||
+      !audit$schema_version %in% c("0.4.2", .astr_audit_schema)) {
     stop(
-      "audit must be an astr audit result with schema version 0.4.2.",
+      "audit must be an astr audit result with a supported schema version.",
       call. = FALSE
     )
   }

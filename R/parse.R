@@ -129,12 +129,13 @@ index_parse_ast <- function(ast, data, child_rows) {
 
 parse_script <- function(relative, root, rules, limit) {
   full <- file.path(root, relative)
-  script <- list(path = relative, status = "parsed", md5 = NULL)
+  script <- list(path = relative, key = script_key(relative), status = "parsed", md5 = NULL)
   failure <- function(code, message, status) {
     script$status <- status
     list(
       script = script,
       io = list(),
+      definitions = list(),
       diagnostics = list(diagnostic(code, relative, message))
     )
   }
@@ -183,9 +184,9 @@ parse_script <- function(relative, root, rules, limit) {
   if (inherits(ast, "error")) {
     return(failure("parse_error", conditionMessage(ast), "parse_error"))
   }
-  data <- utils::getParseData(ast, includeText = FALSE)
+  data <- utils::getParseData(ast)
   if (is.null(data) || !nrow(data)) {
-    return(list(script = script, io = list(), diagnostics = list()))
+    return(list(script = script, io = list(), definitions = list(), diagnostics = list()))
   }
   children <- split(seq_len(nrow(data)), data$parent)
   children <- lapply(children, function(rows) {
@@ -272,5 +273,9 @@ parse_script <- function(relative, root, rules, limit) {
     location = function(id) locations(row_for(id))
   )
   analyzed <- analyze_flow(tree, ast, rules, root, limit)
-  list(script = script, io = analyzed$io, diagnostics = analyzed$diagnostics)
+  identities <- script_identities(tree, analyzed$io, analyzed$io_nodes, rules)
+  list(
+    script = script, io = identities$io, definitions = identities$definitions,
+    diagnostics = analyzed$diagnostics
+  )
 }

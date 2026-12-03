@@ -21,7 +21,7 @@ audit_project(
 \item{max_expansions}{Integer from 1 to 10000. Bounds alternative states, candidate counts, vector sizes, evaluation steps per expression, and the total unrolled loop states per source file. Expression depth is bounded by the smaller of this value and 50. String computations also use a conservative 1 MiB bound.}
 }
 \value{
-A list with schema version, configuration, file inventory, script statuses,
+A list with schema version, configuration, file inventory, script statuses, stable identities, function definitions, input fingerprints,
 input/output candidates, diagnostics, dependency graph, findings, coverage
 limitations, and summary counts.
 The status \code{completed} describes report production, not analysis completeness.

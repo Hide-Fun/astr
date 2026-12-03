@@ -32,3 +32,55 @@ test_that("AST indexing preserves defaults, named arguments and rightward assign
     expect_identical(deparse(cached), deparse(reparsed))
   }
 })
+
+test_that("static identities survive line shifts and canonical IO argument names", {
+  root <- project(list("main.R" = c(
+    'f <- function(x = 1) saveRDS(x, "one.rds")',
+    'f <- function(x) lapply(x, function(y) saveRDS(y, "two.rds"))'
+  )))
+  before <- audit_project(root)
+  writeLines(c(
+    "# shift the source locations",
+    'f <- function(x = 1) saveRDS(file = "one.rds", object = x)',
+    'f <- function(x) lapply(x, function(y) saveRDS(y, "two.rds"))'
+  ), file.path(root, "main.R"))
+  after <- audit_project(root)
+  for (field in c("key", "content_hash")) {
+    expect_identical(lapply(before$io, `[[`, field), lapply(after$io, `[[`, field))
+    expect_identical(
+      lapply(before$definitions, `[[`, field),
+      lapply(after$definitions, `[[`, field)
+    )
+  }
+  expect_length(unique(lapply(after$definitions, `[[`, "key")), 3L)
+  expect_identical(script_key("cafe\u0301.R"), script_key("caf\u00e9.R"))
+
+  writeLines('f <- function(x = 2) saveRDS(x, "other.rds")', file.path(root, "main.R"))
+  changed <- audit_project(root)
+  expect_identical(before$definitions[[1L]]$key, changed$definitions[[1L]]$key)
+  expect_false(identical(
+    before$definitions[[1L]]$content_hash, changed$definitions[[1L]]$content_hash
+  ))
+  expect_false(identical(before$io[[1L]]$key, changed$io[[1L]]$key))
+})
+
+test_that("audit identities are independent of script enumeration order", {
+  root <- project(list(
+    "b.R" = 'readRDS("data.rds")',
+    "a.R" = 'saveRDS(1, "data.rds")'
+  ))
+  expected <- audit_project(root)
+  scan <- scan_project
+  testthat::local_mocked_bindings(scan_project = function(...) {
+    inventory <- scan(...)
+    inventory$scripts <- rev(inventory$scripts)
+    inventory
+  })
+  reordered <- audit_project(root)
+  expected$meta$nondeterministic <- NULL
+  reordered$meta$nondeterministic <- NULL
+  expect_identical(key_components(expected), key_components(reordered))
+  expect_identical(expected$inputs$sources, lapply(expected$scripts, function(x) {
+    x[c("key", "md5")]
+  }))
+})

@@ -630,5 +630,5 @@ analyze_flow <- function(tree, ast, rules, root, limit) {
       )
     }
   }
-  list(io = io, diagnostics = unname(diagnostics))
+  list(io = io, io_nodes = as.integer(order), diagnostics = unname(diagnostics))
 }
