@@ -113,7 +113,7 @@
         "internal_to": {"$ref": "#/$defs/nullable_string"}, "rule": {"type": "string"},
         "operation": {"enum": ["read", "write", "working_directory"]}, "resource": {"enum": ["data", "code", "plot", "environment"]},
         "counts_as_access": {"type": "boolean"}, "source": {"$ref": "#/$defs/source"}, "call": {"$ref": "#/$defs/nullable_string"},
-        "run_id": {"type": "string"}, "pid": {"type": "integer"}, "start_sequence": {"type": "integer", "minimum": 1},
+        "run_id": {"type": "string"}, "pid": {"type": ["integer", "null"]}, "start_sequence": {"type": "integer", "minimum": 1},
         "end_sequence": {"type": ["integer", "null"]}, "status": {"enum": ["returned", "failed", "incomplete"]},
         "path": {"anyOf": [{"$ref": "#/$defs/path"}, {"type": "null"}]}, "path_reason": {"$ref": "#/$defs/nullable_string"},
         "effect": {"enum": ["unknown", "read", "replace", "append", "device_open", "stream_open", "control"]},

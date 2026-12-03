@@ -642,3 +642,27 @@ test_that("runtime findings distinguish observed versions and optionally hash ou
   expect_length(context$observed_dependencies, 2L)
   expect_true("duplicate_artifact" %in% vapply(context$findings, `[[`, "", "code"))
 })
+
+test_that("saved runtime facts are byte-identical across equivalent executions", {
+  runtime_macos()
+  root <- project(list("main.R" = c(
+    'writeLines("same content", "out.txt")',
+    'stopifnot(identical(readLines("out.txt"), "same content"))'
+  )))
+  plan <- plan_audit(root)
+  outputs <- c(tempfile("astr-repeat-a-"), tempfile("astr-repeat-b-"))
+  results <- lapply(outputs, function(output) run_audit(plan, output, hash_outputs = TRUE))
+  saved <- lapply(file.path(outputs, "audit.json"), jsonlite::fromJSON, simplifyVector = FALSE)
+  for (i in seq_along(saved)) {
+    expect_identical(saved[[i]]$runtime$workspace, "{output_dir}/workspace")
+    restored <- restore_runtime_metadata(saved[[i]])
+    expect_equal(restored$runtime, results[[i]]$runtime)
+  }
+  comparable <- lapply(saved, function(audit) {
+    audit$meta$nondeterministic <- NULL
+    json_document_text(audit)
+  })
+  expect_identical(comparable[[1L]], comparable[[2L]])
+  expect_equal(read_visualization_audit(file.path(outputs[[1L]], "audit.json"), "audit")$audit$runtime$runs[[1L]]$elapsed_seconds,
+               results[[1L]]$runtime$runs[[1L]]$elapsed_seconds)
+})

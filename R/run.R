@@ -115,7 +115,7 @@ write_runtime_snapshot <- function(result, output_dir, json_cache = NULL) {
   if (is.null(json_cache)) {
     write_audit(result, temporary)
   } else {
-    fragments <- runtime_json_fragments(result, json_cache)
+    fragments <- runtime_json_fragments(canonical_runtime_audit(result), json_cache)
     writeLines(c(fragments, "\n"), temporary, sep = "", useBytes = TRUE)
   }
   if (!file.rename(temporary, target)) {

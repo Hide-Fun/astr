@@ -23,7 +23,24 @@
     },
     "meta": {
       "type": "object", "additionalProperties": false, "required": ["nondeterministic"],
-      "properties": {"nondeterministic": {"type": "object"}}
+      "properties": {"nondeterministic": {
+        "type": "object",
+        "properties": {"runtime": {
+          "type": "object", "additionalProperties": false,
+          "required": ["output_directory", "fields"],
+          "properties": {
+            "output_directory": {"type": "string"},
+            "fields": {"type": "array", "items": {
+              "type": "object", "additionalProperties": false,
+              "required": ["path", "value"],
+              "properties": {
+                "path": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+                "value": {}
+              }
+            }}
+          }
+        }}
+      }}
     },
     "definitions": {"type": "array", "items": {
       "type": "object", "additionalProperties": false,

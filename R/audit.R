@@ -386,13 +386,15 @@ audit_project <- function(
   )
 }
 
-#' Write a Static Audit as JSON
+#' Write an Audit as JSON
 #'
 #' @description
 #' Serializes a report with stable array and null representations. Parent
 #' directories are created if necessary. No inspected code is executed.
+#' Runtime reports retain run-specific paths, PID and timing data under
+#' \code{meta.nondeterministic.runtime}.
 #'
-#' @param audit A result returned by \code{audit_project()}.
+#' @param audit A result returned by \code{audit_project()} or \code{run_audit()}.
 #'
 #' @param file Output path, or \code{""} to write JSON to standard output. Existing output files are replaced.
 #'
@@ -408,7 +410,7 @@ write_audit <- function(audit, file = "") {
       call. = FALSE
     )
   }
-  write_json_document(audit, file)
+  write_json_document(canonical_runtime_audit(audit), file)
   invisible(audit)
 }
 
