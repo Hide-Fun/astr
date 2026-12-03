@@ -36,6 +36,9 @@ The \code{diff BASE_AUDIT HEAD_AUDIT} command compares saved audits and accepts
 The \code{baseline ROOT --output FILE} command saves comparison inputs and
 findings. The \code{check ROOT} command accepts \code{--baseline FILE},
 \code{--fail-on new|any|none} and \code{--output FILE}.
+The \code{impact AUDIT file:start-end} command traces affected entities.
+Use \code{--diff} to read a patch from standard input, optionally with
+\code{--base-audit FILE} for base-side changes.
 Scan and check accept \code{--cache DIR}, \code{--no-cache},
 \code{--cache-limit N}, and \code{--jobs N}. Tool errors go to standard error.
 }

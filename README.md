@@ -715,3 +715,14 @@ R APIの `audit_project(root, cache = file.path(root, ".astr", "cache"))` は、
 ```sh
 Rscript tools/benchmark-scan.R work/bench/check.json 200 10 10 2 3 check
 ```
+
+### 変更箇所の影響範囲
+
+```sh
+astr impact head.json R/analysis.R:20-26 --depth 20
+git diff -- R/analysis.R | astr impact head.json --diff --base-audit base.json
+```
+
+`impact` は指定行と重なるI/Oや関数定義を起点にし、該当する実体がなければスクリプトを起点にします。保存済み監査のファイル依存と `source()` 参照を上流・下流にたどり、各結果に最短距離と根拠の経路を返します。深さは辺の数で、既定は20です。
+
+unified diff の追加行には変更後の監査、削除行には変更前の監査を使います。明示された改名は両方の版を起点にします。変更前の監査が必要な場合や、探索先のI/Oが解決できない場合は `boundary` に記録します。R APIは `impact_audit()`、出力形式は [impact.schema.json](inst/schema/impact.schema.json) です。

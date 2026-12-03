@@ -20,6 +20,9 @@
 #' The \code{baseline ROOT --output FILE} command saves comparison inputs and
 #' findings. The \code{check ROOT} command accepts \code{--baseline FILE},
 #' \code{--fail-on new|any|none} and \code{--output FILE}.
+#' The \code{impact AUDIT file:start-end} command traces affected entities.
+#' Use \code{--diff} to read a patch from standard input, optionally with
+#' \code{--base-audit FILE} for base-side changes.
 #' Scan and check accept \code{--cache DIR}, \code{--no-cache},
 #' \code{--cache-limit N}, and \code{--jobs N}. Tool errors go to standard error.
 #'
@@ -45,6 +48,7 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
           "       astr diff BASE_AUDIT HEAD_AUDIT [--output FILE]\n",
           "       astr baseline ROOT --output FILE\n",
           "       astr check ROOT [--baseline FILE] [--fail-on new|any|none] [--output FILE]\n",
+          "       astr impact AUDIT (file:start-end ... | --diff) [--base-audit FILE] [--depth N] [--output FILE]\n",
           "Scan/check options: --cache DIR | --no-cache, --cache-limit N, --jobs N.\n",
           "Paths for --include and --exclude are relative to ROOT; both options may repeat.\n",
           "scan, plan, and visualize do not execute target code. run uses a fresh protected copy on macOS.\n",
@@ -56,14 +60,15 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
       }
       if (
         length(args) < 2L ||
-          !args[[1L]] %in% c("scan", "plan", "run", "visualize", "diff", "baseline", "check")
+          !args[[1L]] %in% c("scan", "plan", "run", "visualize", "diff", "baseline", "check", "impact")
       ) {
         stop(
-          "Expected scan, plan, run, visualize, diff, baseline, or check. Use --help.",
+          "Expected scan, plan, run, visualize, diff, baseline, check, or impact. Use --help.",
           call. = FALSE
         )
       }
       command <- args[[1L]]
+      if (command == "impact") return(impact_cli(args[-1L]))
       if (command %in% c("baseline", "check")) {
         return(audit_guard_cli(command, args[[2L]], args[-c(1L, 2L)]))
       }
