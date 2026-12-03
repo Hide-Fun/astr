@@ -736,3 +736,26 @@ unified diff の追加行には変更後の監査、削除行には変更前の�
 ### ラッパーから導出したI/O規則
 
 たとえば `save_result <- function(x, path) saveRDS(x, path)` を定義して `save_result(x, "out.rds")` を呼ぶと、静的監査は呼び出し元に出力候補を記録します。`derived_rules` には導出元のI/Oキー、関数定義、パス式、分岐の有無が入り、呼び出し元のI/Oは `derived_rule` を参照します。ほかのラッパーを経由する場合も、参照先が一意なら `max_expansions` の範囲で規則を伝播します。
+
+### 利用者定義のI/O規則
+
+`.astr/rules.json` は `package::name` をキーにしたJSONオブジェクトです。組み込み規則と同じレコード形式を使います。パッケージに属さないプロジェクト内の関数は `project::名前` で宣言できます。
+
+```json
+{
+  "project::save_result": {
+    "package": "project",
+    "name": "save_result",
+    "argument": "path",
+    "operation": "write",
+    "resource": "data",
+    "formals": ["x", "path"],
+    "template": false,
+    "literal_input": false,
+    "runtime_target": null,
+    "runtime_effect": null
+  }
+}
+```
+
+このファイルで追加した規則は静的監査で使います。形式は [rules.schema.json](inst/schema/rules.schema.json) で定義しています。導出規則と一致したI/Oは1件にまとめ、両方の根拠を `rule_evidence` に記録します。食い違う場合は `rule_conflict` を `undetermined` とし、どちらの規則も確定した依存の根拠に使いません。規則の変更後は、既存のbaselineを更新する前に差分を確認してください。

@@ -447,7 +447,7 @@ analyze_flow <- function(tree, shadows, rule_index, limit) {
     if (!is.null(call)) {
       rule <- lookup_io_rule(rule_index, call)
       shadowed <- is.null(call$package) && isTRUE(call$name %in% shadows)
-      if (!is.null(rule) && !shadowed) {
+      if (!is.null(rule) && (!shadowed || identical(rule$package, "project"))) {
         arg <- if (piped) {
           list(expr = NULL, reason = "pipe_unsupported")
         } else {

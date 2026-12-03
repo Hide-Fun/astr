@@ -93,6 +93,7 @@
           "runtime_operation_ids": {"$ref": "#/$defs/strings"},
           "binding": {"enum": ["namespace_qualified", "assumed_standard", "derived"]},
           "derived_rule": {"type": "string"},
+          "rule_evidence": {"$ref": "#/$defs/rule_evidence"},
           "path": {
             "type": "object", "additionalProperties": false,
             "required": ["expression", "literal", "resolution", "anchored_path", "base_directory", "reason", "candidates", "unresolved"],
@@ -174,6 +175,13 @@
     }}}
   ],
   "$defs": {
+    "rule_evidence": {
+      "type": "object", "additionalProperties": false, "required": ["explicit", "derived"],
+      "properties": {
+        "explicit": {"type": "string"},
+        "derived": {"$ref": "#/$defs/strings"}
+      }
+    },
     "derived_rule": {
       "type": "object", "additionalProperties": false,
       "required": ["key", "definition", "rule", "operation", "resource", "origin", "path", "reachability"],
@@ -284,7 +292,8 @@
         "cycle_ids": {"$ref": "#/$defs/strings"}, "operation_ids": {"$ref": "#/$defs/strings"},
         "run_ids": {"$ref": "#/$defs/strings"}, "version_ids": {"$ref": "#/$defs/strings"},
         "definition_keys": {"$ref": "#/$defs/strings"},
-        "binding_keys": {"$ref": "#/$defs/strings"}
+        "binding_keys": {"$ref": "#/$defs/strings"},
+        "rule_evidence": {"$ref": "#/$defs/rule_evidence"}
       }
     },
     "reachability": {"enum": ["potential", "inactive", "deferred", "quoted"]},

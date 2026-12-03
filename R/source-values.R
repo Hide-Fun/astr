@@ -10,11 +10,11 @@ pure_path_operand <- function(operand, env, shadows) {
     all(vapply(operand$arguments, pure_path_operand, logical(1), env = env, shadows = shadows))
 }
 
-join_source_values <- function(summaries, source_links, io, diagnostics, rules, root, limit, derived_sites) {
+join_source_values <- function(summaries, source_links, io, diagnostics, rules, root, limit, derived_sites, explicit_rules) {
   links <- Filter(function(link) is.null(link$reason), source_links)
   entries <- sort_keys(c(vapply(links, `[[`, "", "script"), names(derived_sites)))
   if (!length(entries)) return(list(io = io, diagnostics = diagnostics))
-  derived_io <- list()
+  derived_io <- conflict_findings <- conflict_evaluations <- list()
   link_by_io <- stats::setNames(links, vapply(links, `[[`, "", "io_id"))
   operation_ids <- vapply(io, `[[`, "", "id")
   operations <- stats::setNames(io, operation_ids)
@@ -62,9 +62,22 @@ join_source_values <- function(summaries, source_links, io, diagnostics, rules, 
           !is.null(state$env[[identity$name]])
         derived <- if (collect && node$op == "call") derived_sites[[entry]][[as.character(node$node)]]
         if (!is.null(derived)) {
-          derived_io <<- c(derived_io, derived_io_records(
-            derived, node, state, entry, shadows, rules, root, limit
-          ))
+          records <- derived_io_records(derived, node, state, entry, shadows, rules, root, limit)
+          explicit <- if (!is.null(node$io_id)) operations[[node$io_id]]
+          if (!is.null(explicit) && explicit$rule %in% explicit_rules) {
+            merged <- reconcile_io_rules(explicit, records, node$path)
+            assign(node$io_id, list(
+              record = merged$record, removed_reasons = merged$removed_reasons %or% character()
+            ), revisions)
+            records <- merged$remaining
+            if (!is.null(merged$finding)) {
+              finding <- merged$finding
+              finding$id <- paste0("rule-finding:", length(conflict_findings) + 1L)
+              conflict_findings[[length(conflict_findings) + 1L]] <<- finding
+              conflict_evaluations[[length(conflict_evaluations) + 1L]] <<- merged$evaluation
+            }
+          }
+          derived_io <<- c(derived_io, records)
           state <- invalid(state)
         } else if (node$op == "source") {
           link <- if (!is.null(node$io_id)) link_by_io[[node$io_id]]
@@ -163,5 +176,8 @@ join_source_values <- function(summaries, source_links, io, diagnostics, rules, 
     nchar(key, type = "bytes") > 10000L ||
       !item$code %in% get0(key, removed, inherits = FALSE)
   }, diagnostics)
-  list(io = c(io, appended), diagnostics = diagnostics)
+  list(
+    io = c(io, appended), diagnostics = diagnostics, findings = conflict_findings,
+    evaluations = conflict_evaluations
+  )
 }

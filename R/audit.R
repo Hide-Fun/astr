@@ -111,9 +111,13 @@ audit_project <- function(
   jobs <- summary_jobs(jobs)
   cache_config <- NULL
   inventory <- scan_project(root, include, exclude)
-  rules <- io_rules()
+  project_rules <- project_io_rules(root)
+  rules <- project_rules$rules
   rule_index <- index_io_rules(rules)
-  rules_hash <- astr_hash(key_components(rules))[[1L]]
+  rule_inputs <- if (length(project_rules$explicit)) {
+    list(rules = rules, explicit = as.list(project_rules$explicit))
+  } else rules
+  rules_hash <- astr_hash(key_components(rule_inputs))[[1L]]
   if (!is.null(cache)) {
     if (!is.character(cache) || length(cache) != 1L || is.na(cache) || !nzchar(cache)) {
       stop("cache must be a directory path.", call. = FALSE)
@@ -259,14 +263,14 @@ audit_project <- function(
   derived <- derive_io_rules(summaries, definitions, io, symbols$index, max_expansions)
   joined <- join_source_values(
     summaries, symbols$index$source_links, io, c(diagnostics, derived$diagnostics),
-    rules, root, max_expansions, derived$sites
+    rules, root, max_expansions, derived$sites, project_rules$explicit
   )
   io <- joined$io
   diagnostics <- joined$diagnostics
   relationships <- build_dependency_graph(io, scripts, root)
   symbol_results <- build_symbol_findings(symbols, definitions)
-  findings <- c(relationships$findings, symbol_results$findings)
-  evaluations <- c(relationships$evaluations, symbol_results$evaluations)
+  findings <- c(relationships$findings, symbol_results$findings, joined$findings)
+  evaluations <- c(relationships$evaluations, symbol_results$evaluations, joined$evaluations)
   evaluations <- evaluations[order(
     enc2utf8(vapply(evaluations, `[[`, "", "key")), method = "radix"
   )]

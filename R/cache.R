@@ -1,6 +1,6 @@
 new_summary_cache <- function(directory, limit, rules_hash, parameters) {
   context <- key_components(
-    .astr_version, .astr_audit_schema, 6L, rules_hash, parameters,
+    .astr_version, .astr_audit_schema, 7L, rules_hash, parameters,
     as.character(getRversion()), Sys.info()[["sysname"]]
   )
   list(

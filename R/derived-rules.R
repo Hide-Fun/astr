@@ -214,6 +214,7 @@ derived_io_records <- function(site, node, state, script, shadows, rules, root, 
       location = location, context = list(), evidence = "static",
       execution = "not_observed", binding = "derived", path = finish_path_result(path),
       derived_rule = rule$key,
+      path_operand = operand,
       normalized = key_components(node$operand),
       identity = key_components("derived_io", script_key(script), rule$key, operand)
     )
@@ -226,7 +227,7 @@ finalize_derived_io <- function(io) {
   for (i in seq_along(io)) {
     group <- io[[i]]$identity
     ordinal <- number_key(counts, group)
-    io[[i]]$identity <- io[[i]]$normalized <- NULL
+    io[[i]]$identity <- io[[i]]$normalized <- io[[i]]$path_operand <- NULL
     io[[i]]$identity_group <- group
     io[[i]]$key <- key_components(group, ordinal)
     io[[i]]$content_hash <- hashes[[i]]

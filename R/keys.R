@@ -200,12 +200,12 @@ finding_key <- function(code, entities) {
   key_components(code, as.list(sort(unique(enc2utf8(entities)), method = "radix")))
 }
 
-audit_determination <- function(value, kind = NULL, reason = NULL, pointer = NULL) {
+audit_determination <- function(value, kind = NULL, reason = NULL, pointer = NULL, input = "value") {
   result <- list(determination = value)
   if (identical(value, "undetermined")) {
     stopifnot(length(kind) == 1L, length(reason) == 1L, length(pointer) == 1L)
     result$blocking <- list(list(kind = kind, reason = reason))
-    result$resolves_with <- list(input = "value", pointer = pointer)
+    result$resolves_with <- list(input = input, pointer = pointer)
   }
   result
 }

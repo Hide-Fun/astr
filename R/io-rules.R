@@ -216,10 +216,13 @@ index_io_rules <- function(rules) {
     paste(rule$package, rule$name, sep = "::")
   }, "")
   names <- vapply(rules, `[[`, "", "name")
+  project <- vapply(rules, function(rule) identical(rule$package, "project"), logical(1))
+  precedence <- c(which(project), which(!project))
+  providers <- precedence[!duplicated(names[precedence])]
   list(
     qualified = list2env(stats::setNames(rules, qualified), parent = emptyenv()),
     unqualified = list2env(
-      stats::setNames(rules[!duplicated(names)], names[!duplicated(names)]),
+      stats::setNames(rules[providers], names[providers]),
       parent = emptyenv()
     )
   )
