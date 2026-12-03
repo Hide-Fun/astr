@@ -46,7 +46,9 @@ test_that("repetition and incompatible inputs are represented explicitly", {
   head <- audit_project(root)
   ambiguous <- diff_audits(base, head)
   expect_identical(diff_categories(ambiguous, "io"), rep("unmatched", 5L))
-  expect_true(all(diff_categories(ambiguous, "finding") == "unmatched"))
+  finding_categories <- diff_categories(ambiguous, "finding")
+  expect_equal(sum(finding_categories == "unchanged"), 1L)
+  expect_true(all(finding_categories[finding_categories != "unchanged"] == "unmatched"))
 
   head$inputs$rules_hash <- paste(rep("0", 32L), collapse = "")
   incompatible <- diff_audits(base, head)

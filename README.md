@@ -768,3 +768,23 @@ unified diff の追加行には変更後の監査、削除行には変更前の�
 ```
 
 このファイルで追加した規則は静的監査で使います。形式は [rules.schema.json](inst/schema/rules.schema.json) で定義しています。導出規則と一致したI/Oは1件にまとめ、両方の根拠を `rule_evidence` に記録します。食い違う場合は `rule_conflict` を `undetermined` とし、どちらの規則も確定した依存の根拠に使いません。規則の変更後は、既存のbaselineを更新する前に差分を確認してください。
+
+### プロジェクトのポリシー
+
+`.astr/policy.json` に、書き込みを許可するスクリプト、読み取り専用のパス、層の間で許可するデータの流れ、最終成果物を宣言できます。[JSON Schema](inst/schema/policy.schema.json) に形式を定義しています。
+
+```json
+{
+  "owners": {"results/": ["analysis.R"], "results/final.rds": ["report.R"]},
+  "readonly": ["raw/"],
+  "layers": {"raw": ["raw/"], "results": ["results/"]},
+  "allowed_flows": [{"from": "raw", "to": "results"}],
+  "targets": ["results/final.rds"],
+  "entrypoints": ["report.R"],
+  "forbid_equivalence": ["L2"]
+}
+```
+
+パスはプロジェクトルートからの相対パスです。ディレクトリを指定するときは末尾に `/` を付けます。`owners` と `layers` では最も具体的な指定が適用され、`readonly` は所有者の許可に優先します。`allowed_flows` は同一スクリプトの入力候補から出力候補への向きを指定します。層内の流れを許す場合も、その層から同じ層への向きを宣言します。
+
+`targets` があれば、読み手の候補がない対象外の出力と、最終成果物の依存関係から到達しないスクリプトや出力が分かります。判定に必要な宣言がない場合は `undetermined` と、追加先の JSON Pointer が記録されます。`entrypoints` と `forbid_equivalence` の形式も検証します。ポリシーファイルの内容が変わったときは、変更を確認して baseline を作り直します。

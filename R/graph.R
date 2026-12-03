@@ -103,13 +103,14 @@ inspect_graph_path <- function(path, root, probe = probe_graph_path) {
   )
 }
 
-build_dependency_graph <- function(io, scripts, root) {
+build_dependency_graph <- function(io, scripts, root, policy = list()) {
   files <- accesses <- dependencies <- findings <- evaluations <- list()
   io_keys <- vapply(io, `[[`, "", "key")
   names(io_keys) <- vapply(io, `[[`, "", "id")
-  evaluate <- function(code, access_ids, file_ids, determination) {
+  evaluate <- function(code, access_ids, file_ids, determination, subject_scripts = character()) {
     related_io <- unique(vapply(accesses[access_ids], `[[`, "", "io_id"))
-    entities <- c(io_keys[related_io], vapply(files[file_ids], `[[`, "", "key"))
+    entities <- c(io_keys[related_io], vapply(files[file_ids], `[[`, "", "key"),
+                  vapply(subject_scripts, script_key, ""))
     evaluation <- c(
       list(code = code, key = finding_key(code, entities)),
       determination
@@ -152,17 +153,18 @@ build_dependency_graph <- function(io, scripts, root) {
     file_ids = character(),
     dependency_ids = character(),
     cycle_ids = character(),
-    determination = audit_determination("holds")
+    determination = audit_determination("holds"),
+    subject_scripts = character()
   ) {
     evidence <- accesses[access_ids]
-    verdict <- evaluate(code, access_ids, file_ids, determination)
+    verdict <- evaluate(code, access_ids, file_ids, determination, subject_scripts)
     findings[[length(findings) + 1L]] <<- c(list(
       id = paste0("finding:", length(findings) + 1L),
       code = code,
       severity = severity,
       message = message,
       scripts = as.list(sort(
-        unique(vapply(evidence, `[[`, "", "script")),
+        unique(c(subject_scripts, vapply(evidence, `[[`, "", "script"))),
         method = "radix"
       )),
       io_ids = as.list(unique(vapply(evidence, `[[`, "", "io_id"))),
@@ -171,6 +173,17 @@ build_dependency_graph <- function(io, scripts, root) {
       dependency_ids = as.list(unique(dependency_ids)),
       cycle_ids = as.list(cycle_ids)
     ), verdict)
+  }
+  report_policy <- function(code, message, access_ids, file_ids, verdict,
+                            subject_scripts = character(), severity = "warning") {
+    if (verdict$determination == "not_holds") {
+      evaluate(code, access_ids, file_ids, verdict, subject_scripts)
+    } else {
+      add_finding(
+        code, if (verdict$determination == "undetermined") "info" else severity,
+        message, access_ids, file_ids, determination = verdict, subject_scripts = subject_scripts
+      )
+    }
   }
   for (record in io) {
     if (length(record$path$unresolved) || !length(record$path$candidates)) {
@@ -438,6 +451,9 @@ build_dependency_graph <- function(io, scripts, root) {
       )
     }
   }
+  evaluate_project_policy(
+    policy, root, files, reads, writes, dependencies, script_paths, report_policy
+  )
   list(
     graph = list(
       files = unname(files),

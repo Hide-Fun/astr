@@ -112,6 +112,7 @@ audit_project <- function(
   cache_config <- NULL
   inventory <- scan_project(root, include, exclude)
   project_rules <- project_io_rules(root)
+  policy <- project_policy(root)
   rules <- project_rules$rules
   rule_index <- index_io_rules(rules)
   rule_inputs <- if (length(project_rules$explicit)) {
@@ -267,7 +268,7 @@ audit_project <- function(
   )
   io <- joined$io
   diagnostics <- joined$diagnostics
-  relationships <- build_dependency_graph(io, scripts, root)
+  relationships <- build_dependency_graph(io, scripts, root, policy$data)
   symbol_results <- build_symbol_findings(symbols, definitions)
   findings <- c(relationships$findings, symbol_results$findings, joined$findings)
   evaluations <- c(relationships$evaluations, symbol_results$evaluations, joined$evaluations)
@@ -284,7 +285,7 @@ audit_project <- function(
       os = unname(Sys.info()[["sysname"]]),
       hash_algorithm = "md5",
       rules_hash = rules_hash,
-      policy_hash = NULL,
+      policy_hash = policy$hash,
       parameters = parameters,
       sources = lapply(scripts, function(script) script[c("key", "md5")])
     ),
@@ -331,7 +332,7 @@ audit_project <- function(
         "Unknown calls invalidate tracked values and the working directory.",
         "Only bounded branches, finite for loops, and pure local path helpers are interpreted.",
         "Bindings are imported only from a top-level literal source with a statically resolved environment and final state.",
-        "Pipes, replacement assignments, and while/repeat loops remain unresolved.",
+        "Native pipes, unsupported magrittr forms, replacement assignments, and while/repeat loops remain unresolved.",
         "Expression steps and loop states are bounded; depth is capped at min(max_expansions, 50), with a conservative 1 MiB string limit.",
         "Function bindings are conservatively checked across the whole source file.",
         "File reads use UTF-8; symbolic links are not traversed by directory discovery.",

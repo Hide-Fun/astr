@@ -39,7 +39,8 @@ test_that("existing external inputs and missing inputs are distinguished", {
     c("existing_external_input", "missing_input")
   )
   expect_equal(
-    vapply(result$findings, `[[`, "", "severity"),
+    vapply(Filter(function(finding) finding$determination == "holds", result$findings),
+           `[[`, "", "severity"),
     c("info", "warning")
   )
   expect_false(result$graph$files[[2L]]$state$exists)
@@ -90,7 +91,9 @@ test_that("an acyclic chain and a local update are not inter-script cycles", {
   ))
   result <- audit_project(root)
   expect_length(result$graph$cycles, 0L)
-  expect_equal(finding_codes(result), "same_script_read_write")
+  expect_equal(finding_codes(result)[!vapply(result$findings, function(finding) {
+    identical(finding$resolves_with$input, "policy")
+  }, logical(1))], "same_script_read_write")
   expect_equal(result$summary$warning_findings, 0L)
 })
 
@@ -134,7 +137,10 @@ test_that("inactive, deferred, and quoted writes cannot supply an active input",
     c("inactive_code", "function_not_called", "quoted_code")
   )
   expect_length(result$graph$dependencies[[1L]]$producers, 0L)
-  expect_setequal(finding_codes(result), c("missing_input", "unreferenced_definition"))
+  expect_setequal(
+    finding_codes(result),
+    c("missing_input", "unreferenced_definition", "not_contributing_to_target")
+  )
 })
 
 test_that("repeated visits to one writing location do not become multiple writers", {
