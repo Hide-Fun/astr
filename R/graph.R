@@ -92,7 +92,19 @@ inspect_graph_path <- function(path, root) {
 }
 
 build_dependency_graph <- function(io, scripts, root) {
-  files <- accesses <- dependencies <- findings <- list()
+  files <- accesses <- dependencies <- findings <- evaluations <- list()
+  io_keys <- vapply(io, `[[`, "", "key")
+  names(io_keys) <- vapply(io, `[[`, "", "id")
+  evaluate <- function(code, access_ids, file_ids, determination) {
+    related_io <- unique(vapply(accesses[access_ids], `[[`, "", "io_id"))
+    entities <- c(io_keys[related_io], vapply(files[file_ids], `[[`, "", "key"))
+    evaluation <- c(
+      list(code = code, key = finding_key(code, entities)),
+      determination
+    )
+    evaluations[[evaluation$key]] <<- evaluation
+    evaluation[-1L]
+  }
   cache <- node_index <- list()
   unresolved <- character()
   inspect <- function(path) {
@@ -108,10 +120,12 @@ build_dependency_graph <- function(io, scripts, root) {
     access_ids = character(),
     file_ids = character(),
     dependency_ids = character(),
-    cycle_ids = character()
+    cycle_ids = character(),
+    determination = audit_determination("holds")
   ) {
     evidence <- accesses[access_ids]
-    findings[[length(findings) + 1L]] <<- list(
+    verdict <- evaluate(code, access_ids, file_ids, determination)
+    findings[[length(findings) + 1L]] <<- c(list(
       id = paste0("finding:", length(findings) + 1L),
       code = code,
       severity = severity,
@@ -125,7 +139,7 @@ build_dependency_graph <- function(io, scripts, root) {
       file_ids = as.list(unique(file_ids)),
       dependency_ids = as.list(unique(dependency_ids)),
       cycle_ids = as.list(cycle_ids)
-    )
+    ), verdict)
   }
   for (record in io) {
     if (length(record$path$unresolved) || !length(record$path$candidates)) {
@@ -137,17 +151,13 @@ build_dependency_graph <- function(io, scripts, root) {
       reason <- candidate$reason
       if (!is.null(candidate$anchored_path)) {
         info <- inspect(candidate$anchored_path)
-        key <- paste(
-          if (info$identity == "unresolved") "unresolved" else "path",
-          info$match_path,
-          sep = ":"
-        )
+        key <- file_key(info$match_path, info$identity == "unresolved")
         file_id <- node_index[[key]]
         if (is.null(file_id)) {
           file_id <- paste0("file:", length(files) + 1L)
           node_index[[key]] <- file_id
           files[[file_id]] <- c(
-            list(id = file_id, paths = list(candidate$anchored_path)),
+            list(id = file_id, key = key, paths = list(candidate$anchored_path)),
             info
           )
         } else {
@@ -193,7 +203,13 @@ build_dependency_graph <- function(io, scripts, root) {
           "warning",
           "File path matching could not be established; see the file identity reason.",
           id,
-          file_id
+          file_id,
+          determination = audit_determination(
+            "undetermined",
+            "identity_unresolved",
+            info$reason,
+            paste0("/graph/files/", as.integer(substring(file_id, 6L)) - 1L, "/match_path")
+          )
         )
       }
     }
@@ -294,8 +310,18 @@ build_dependency_graph <- function(io, scripts, root) {
         "Input is not confirmed to be an existing file or a prospective output.",
         read$id,
         read$file_id,
-        id
+        id,
+        determination = audit_determination(
+          "undetermined",
+          "unresolved_path",
+          "input_state_unknown",
+          paste0("/graph/files/", as.integer(substring(read$file_id, 6L)) - 1L, "/state")
+        )
       )
+    }
+    if (status %in% c("existing_external_input", "missing_input")) {
+      opposite <- if (status == "missing_input") "existing_external_input" else "missing_input"
+      evaluate(opposite, read$id, read$file_id, audit_determination("not_holds"))
     }
     local <- producers[vapply(
       producers,
@@ -322,6 +348,11 @@ build_dependency_graph <- function(io, scripts, root) {
         "Several source locations may write this path; an actual overwrite has not been observed.",
         ids,
         file_id
+      )
+    } else {
+      evaluate(
+        "multiple_writer_candidates", ids, file_id,
+        audit_determination("not_holds")
       )
     }
   }
@@ -377,6 +408,7 @@ build_dependency_graph <- function(io, scripts, root) {
       cycles = unname(cycles),
       unresolved_io_ids = as.list(unique(unresolved))
     ),
-    findings = findings
+    findings = findings,
+    evaluations = unname(evaluations[sort(enc2utf8(names(evaluations) %or% character()), method = "radix")])
   )
 }

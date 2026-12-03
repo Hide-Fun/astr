@@ -267,3 +267,48 @@ test_that("filesystem inspection failures preserve path evidence and remaining i
     expect_true(result$io[[1L]]$id %in% unlist(result$graph$unresolved_io_ids))
   }
 })
+
+test_that("graph evaluations preserve finding keys and expose three determinations", {
+  root <- project(list(
+    "main.R" = c(
+      'saveRDS(1, "shared.rds")',
+      'saveRDS(2, "shared.rds")',
+      'saveRDS(3, "single.rds")',
+      'readRDS("folder")'
+    )
+  ))
+  dir.create(file.path(root, "folder"))
+  expected <- audit_project(root)
+  verdict <- function(code, value) {
+    Filter(function(x) x$code == code && x$determination == value,
+      expected$evaluations
+    )
+  }
+  expect_length(verdict("multiple_writer_candidates", "holds"), 1L)
+  expect_length(verdict("multiple_writer_candidates", "not_holds"), 1L)
+  unknown <- verdict("input_state_unknown", "undetermined")[[1L]]
+  expect_identical(unknown$blocking[[1L]]$reason, "input_state_unknown")
+  pointer <- strsplit(unknown$resolves_with$pointer, "/", fixed = TRUE)[[1L]]
+  expect_identical(pointer[c(2L, 3L, 5L)], c("graph", "files", "state"))
+  expect_identical(
+    expected$graph$files[[as.integer(pointer[[4L]]) + 1L]]$state$type,
+    "directory"
+  )
+  expect_true(all(vapply(expected$findings, `[[`, "", "key") %in%
+    vapply(expected$evaluations, `[[`, "", "key")))
+  expect_false(any(vapply(expected$findings, `[[`, "", "determination") == "not_holds"))
+  path <- file.path(root, "main.R")
+  writeLines(c("# line shift", readLines(path)), path)
+  actual <- audit_project(root)
+  expect_identical(
+    vapply(actual$findings, `[[`, "", "key"),
+    vapply(expected$findings, `[[`, "", "key")
+  )
+  expect_identical(actual$evaluations, expected$evaluations)
+  cat('saveRDS(4, "shared.rds")\n', file = path, append = TRUE)
+  updated <- audit_project(root)
+  writers <- function(audit) {
+    Filter(function(x) x$code == "multiple_writer_candidates", audit$findings)
+  }
+  expect_false(identical(writers(expected)[[1L]]$key, writers(updated)[[1L]]$key))
+})

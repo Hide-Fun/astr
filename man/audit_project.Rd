@@ -22,7 +22,7 @@ audit_project(
 }
 \value{
 A list with schema version, configuration, file inventory, script statuses, stable identities, function definitions, input fingerprints,
-input/output candidates, diagnostics, dependency graph, findings, coverage
+input/output candidates, diagnostics, dependency graph, findings, evaluations, coverage
 limitations, and summary counts.
 The status \code{completed} describes report production, not analysis completeness.
 The schema is distributed at \code{system.file("schema", "audit.schema.json", package = "astr")}.

@@ -51,7 +51,7 @@
 #'
 #' @returns
 #' A list with schema version, configuration, file inventory, script statuses, stable identities, function definitions, input fingerprints,
-#' input/output candidates, diagnostics, dependency graph, findings, coverage
+#' input/output candidates, diagnostics, dependency graph, findings, evaluations, coverage
 #' limitations, and summary counts.
 #' The status \code{completed} describes report production, not analysis completeness.
 #' The schema is distributed at \code{system.file("schema", "audit.schema.json", package = "astr")}.
@@ -168,6 +168,9 @@ audit_project <- function(
       method = "radix"
     )]
   }
+  identities <- finalize_static_identities(definitions, io)
+  io <- identities$io
+  definitions <- identities$definitions
   relationships <- build_dependency_graph(io, scripts, root)
   list(
     schema_version = .astr_audit_schema,
@@ -212,6 +215,7 @@ audit_project <- function(
     diagnostics = diagnostics,
     graph = relationships$graph,
     findings = relationships$findings,
+    evaluations = relationships$evaluations,
     coverage = list(
       scope = "static_dependencies",
       target_code_executed = FALSE,

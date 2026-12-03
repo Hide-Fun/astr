@@ -718,7 +718,7 @@ runtime_observed_result <- function(plan, state) {
       state$record_state$operations,
       inherits = FALSE
     )
-    runtime_findings[[length(runtime_findings) + 1L]] <<- list(
+    finding <- list(
       id = paste0("runtime-finding:", length(runtime_findings) + 1L),
       code = code,
       severity = severity,
@@ -741,6 +741,11 @@ runtime_observed_result <- function(plan, state) {
       run_ids = as.list(unique(vapply(observed, function(x) x$run_id, ""))),
       version_ids = version_ids
     )
+    if (identical(result$schema_version, .astr_audit_schema)) {
+      finding$key <- finding_key(code, operation_ids)
+      finding <- c(finding, audit_determination("holds"))
+    }
+    runtime_findings[[length(runtime_findings) + 1L]] <<- finding
   }
   for (overwrite in graph$overwrites) {
     add(
@@ -763,6 +768,14 @@ runtime_observed_result <- function(plan, state) {
     }
   }
   result$findings <- c(result$findings, runtime_findings)
+  if (identical(result$schema_version, .astr_audit_schema) && length(runtime_findings)) {
+    evaluations <- c(result$evaluations, lapply(runtime_findings, function(x) {
+      x[c("code", "key", "determination")]
+    }))
+    result$evaluations <- evaluations[order(
+      enc2utf8(vapply(evaluations, `[[`, "", "key")), method = "radix"
+    )]
+  }
   result
 }
 

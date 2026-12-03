@@ -310,7 +310,9 @@ JSON保存でも、変更のない項目の変換結果を再利用します。�
 
 JSONの形式は`inst/schema/`の`audit.schema.json`、`plan.schema.json`、`event.schema.json`、`runtime.schema.json`で定義しています。監査の現行版は `0.5.0` で、実行計画とイベントは `0.4.2` です。相互参照のため、同じフォルダに置いて使います。
 
-監査の `inputs` にはツール・R・OS、規則セット、パラメータとソースの指紋を記録します。`scripts`、`definitions`、`io` は位置情報と別に安定キーを持ち、関数定義とI/O呼び出しには正規化した内容のハッシュが付きます。スクリプト名のNFC正規化にはstringiを使います。
+監査の `inputs` にはツール・R・OS、規則セット、パラメータとソースの指紋を記録します。`scripts`、`definitions`、`io` は位置情報と別に安定キーを持ち、関数定義とI/O呼び出しには正規化した内容のハッシュが付きます。スクリプト名のNFC正規化にはstringiを使います。グラフのファイルと指摘にも安定キーが付きます。
+
+`evaluations` は実施した判定を `holds`、`not_holds`、`undetermined` で記録します。判定できない場合は `blocking` に理由、`resolves_with` に必要な入力の種類とJSON Pointerを記録します。`findings` は既存の条件で出力し、たとえば `multiple_writer_candidates` は書き込み候補が複数ある事実を表します。
 主な項目は`files`、`scripts`、`io`、`diagnostics`、`graph`、`findings`、`coverage`です。
 空の一覧も配列として出力し、分からない値は理由付きの`null`にします。
 `status: "completed"`はレポートの生成完了を示し、依存関係をすべて解明したことを意味しません。

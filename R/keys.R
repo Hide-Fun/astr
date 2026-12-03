@@ -130,7 +130,7 @@ script_identities <- function(tree, io, io_nodes, rules) {
     )
   })
 
-  io_identity <- lapply(seq_along(io), function(i) {
+  for (i in seq_along(io)) {
     node <- io_nodes[[i]]
     row <- row_by_id[[node]]
     record <- io[[i]]
@@ -146,19 +146,25 @@ script_identities <- function(tree, io, io_nodes, rules) {
         path <- normalize(values[[index]])
       }
     }
-    list(
+    io[[i]]$identity <- list(
       scope = scope_for(data$parent[[row]]),
       path = key_components(path),
       content = key_components(normalize(row))
     )
-  })
+  }
+  list(definitions = definitions, io = io)
+}
 
+finalize_static_identities <- function(definitions, io) {
+  io_identity <- lapply(io, `[[`, "identity")
   contents <- c(
     lapply(definitions, `[[`, "content"),
     lapply(io_identity, `[[`, "content"),
     lapply(io_identity, `[[`, "path")
   )
-  hashes <- astr_hash(contents)
+  unique_contents <- unique(unlist(contents, use.names = FALSE))
+  hashes <- astr_hash(as.list(unique_contents))[match(contents, unique_contents)]
+  counts <- new.env(parent = emptyenv())
   for (i in seq_along(definitions)) {
     definitions[[i]]$content_hash <- hashes[[i]]
     definitions[[i]]$content <- NULL
@@ -166,12 +172,31 @@ script_identities <- function(tree, io, io_nodes, rules) {
   for (i in seq_along(io)) {
     identity <- io_identity[[i]]
     group <- key_components(
-      "io", script, identity$scope, io[[i]]$rule, io[[i]]$operation,
+      "io", script_key(io[[i]]$script), identity$scope, io[[i]]$rule, io[[i]]$operation,
       hashes[[length(definitions) + length(io) + i]]
     )
+    io[[i]]$identity <- NULL
     io[[i]]$key <- key_components(group, number_key(counts, group))
     io[[i]]$identity_group <- group
     io[[i]]$content_hash <- hashes[[length(definitions) + i]]
   }
   list(definitions = definitions, io = io)
+}
+
+file_key <- function(path, unresolved = FALSE) {
+  if (unresolved) paste0("unresolved:", path) else path
+}
+
+finding_key <- function(code, entities) {
+  key_components(code, as.list(sort(unique(enc2utf8(entities)), method = "radix")))
+}
+
+audit_determination <- function(value, kind = NULL, reason = NULL, pointer = NULL) {
+  result <- list(determination = value)
+  if (identical(value, "undetermined")) {
+    stopifnot(length(kind) == 1L, length(reason) == 1L, length(pointer) == 1L)
+    result$blocking <- list(list(kind = kind, reason = reason))
+    result$resolves_with <- list(input = "value", pointer = pointer)
+  }
+  result
 }
