@@ -3,7 +3,7 @@ impact_node <- function(type, key) {
   if (nchar(id, type = "bytes") > 10000L) paste0("md5:", astr_hash(id)[[1L]]) else id
 }
 
-impact_graph <- function(audit, definition_io = NULL) {
+build_traversal_index <- function(audit, definition_io) {
   nodes <- new.env(parent = emptyenv())
   edge_list <- list()
   add_node <- function(type, key) {
@@ -30,9 +30,7 @@ impact_graph <- function(audit, definition_io = NULL) {
   for (file in files) add_node("file", file$key)
   for (definition in audit$definitions) {
     id <- add_node("definition", definition$key)
-    if (is.null(definition_io)) {
-      add_edge("definition_in_script", id, script_nodes[[definition$script]], definition$key)
-    }
+    add_edge("definition_in_script", id, script_nodes[[definition$script]], definition$key)
   }
   for (record in io) {
     id <- add_node("io", record$key)
@@ -86,14 +84,43 @@ impact_graph <- function(audit, definition_io = NULL) {
   from <- vapply(edges, `[[`, "", "from")
   to <- vapply(edges, `[[`, "", "to")
   unresolved <- io[unlist(audit$graph$unresolved_io_ids, use.names = FALSE)]
+  adjacency <- function(keys) {
+    groups <- split(seq_along(keys), keys)
+    lapply(groups[sort_keys(names(groups))], as.list)
+  }
   list(
-    nodes = nodes, edges = edges,
-    downstream = split(seq_along(edges), from),
-    upstream = split(seq_along(edges), to),
-    unresolved = stats::setNames(unresolved, vapply(unresolved, function(x) {
+    nodes = unname(mget(ls(nodes, all.names = TRUE, sorted = FALSE) |> sort_keys(),
+                        nodes, inherits = FALSE)),
+    edges = edges, downstream = adjacency(from), upstream = adjacency(to),
+    unresolved = as.list(sort_keys(vapply(unresolved, function(x) {
       impact_node("io", x$key)
-    }, ""))
+    }, ""))),
+    definition_io = definition_io
   )
+}
+
+impact_graph <- function(audit, context = FALSE) {
+  index <- audit$traversal %or% build_traversal_index(audit, context_owner_index(audit))
+  nodes <- index$nodes
+  names(nodes) <- vapply(nodes, `[[`, "", "id")
+  index$nodes <- list2env(nodes, parent = emptyenv())
+  index$upstream <- list2env(index$upstream, parent = emptyenv())
+  index$downstream <- list2env(index$downstream, parent = emptyenv())
+  index$excluded_edge_types <- if (context) {
+    "definition_in_script"
+  } else {
+    c("definition_reads", "definition_writes")
+  }
+  index
+}
+
+traversal_edges <- function(graph, nodes, direction) {
+  ids <- as.integer(unlist(
+    mget(nodes, graph[[direction]], ifnotfound = list(NULL), inherits = FALSE),
+    use.names = FALSE
+  ))
+  allowed <- !vapply(graph$edges[ids], function(edge) edge$type %in% graph$excluded_edge_types, logical(1))
+  ids[allowed]
 }
 
 impact_block <- function(version, code, kind, request = NULL, node = NULL) {
@@ -143,7 +170,6 @@ impact_seeds <- function(audit, requests, version) {
 
 walk_impact <- function(graph, seeds, direction, limit, version, with_paths = TRUE) {
   if (!length(seeds)) return(list(reached = list(), boundary = list()))
-  index <- graph[[direction]]
   destination <- if (direction == "downstream") "to" else "from"
   origin <- if (direction == "downstream") "from" else "to"
   previous <- new.env(parent = emptyenv())
@@ -154,7 +180,7 @@ walk_impact <- function(graph, seeds, direction, limit, version, with_paths = TR
   frontier <- seeds
   depth <- 0L
   while (length(frontier) && depth < limit) {
-    edges <- as.integer(unlist(index[frontier], use.names = FALSE))
+    edges <- traversal_edges(graph, frontier, direction)
     if (depth == 0L) edges <- sort(edges, method = "radix")
     depth <- depth + 1L
     next_frontier <- character(length(edges))
@@ -172,7 +198,7 @@ walk_impact <- function(graph, seeds, direction, limit, version, with_paths = TR
     used <- used + discovered
   }
   reached <- reached[seq_len(used)]
-  boundary <- lapply(intersect(reached, names(graph$unresolved)), function(id) {
+  boundary <- lapply(intersect(reached, unlist(graph$unresolved, use.names = FALSE)), function(id) {
     node <- get(id, graph$nodes, inherits = FALSE)
     impact_block(version, "unresolved_io", "unresolved_path", node = node)
   })

@@ -90,7 +90,7 @@ context_relations <- function(graph, id, direction) {
   if (!exists(id, graph$nodes, inherits = FALSE)) return(list(nodes = list(), edges = list()))
   reached <- walk_impact(graph, id, direction, length(graph$nodes), "head", with_paths = FALSE)$reached
   ids <- vapply(reached, `[[`, "", "id")
-  edges <- sort(unique(as.integer(unlist(graph[[direction]][ids], use.names = FALSE))), method = "radix")
+  edges <- sort(unique(traversal_edges(graph, ids, direction)), method = "radix")
   list(nodes = reached[-1L], edges = graph$edges[edges])
 }
 
@@ -242,9 +242,9 @@ context_audit <- function(target, audit = NULL) {
     )))
   }
   selected <- matched[[1L]]
-  owners <- context_owner_index(audit)
+  graph <- impact_graph(audit, context = TRUE)
+  owners <- graph$definition_io
   scope <- context_scope(audit, selected, owners)
-  graph <- impact_graph(audit, definition_io = owners)
   graph_type <- switch(selected$type, script = "script", `function` = "definition", path = "file")
   id <- impact_node(graph_type, selected$key)
   upstream <- context_relations(graph, id, "upstream")

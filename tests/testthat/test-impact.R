@@ -73,3 +73,25 @@ test_that("impact follows source references and uses a stable choice among tied 
   shuffled$graph$accesses <- rev(shuffled$graph$accesses)
   expect_identical(reader(result), reader(impact_audit(shuffled, "config.R:1")))
 })
+
+test_that("saved impact and context reuse the traversal index from the audit join", {
+  root <- project(list(
+    "make.R" = c('f <- function(x) saveRDS(x, "out.rds")', 'saveRDS(1, "out.rds")', 'f(1)'),
+    "read.R" = 'readRDS("out.rds")'
+  ))
+  audit <- audit_project(root)
+  expect_true(length(audit$traversal$edges) > 0L)
+  expect_identical(audit$traversal, audit_project(root)$traversal)
+  legacy <- audit
+  legacy$traversal <- NULL
+  impact <- impact_audit(legacy, ranges = "make.R:2")
+  context <- context_audit("f", legacy)
+  saved <- tempfile(fileext = ".json")
+  write_audit(audit, saved)
+  local_mocked_bindings(build_traversal_index = function(...) {
+    stop("saved audit must not rebuild its traversal index")
+  }, .package = "astr")
+  expect_identical(impact_audit(saved, ranges = "make.R:2"), impact)
+  expect_equal(context_audit("f", saved)$upstream, context$upstream)
+  expect_equal(context_audit("f", saved)$downstream, context$downstream)
+})

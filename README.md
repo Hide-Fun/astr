@@ -814,4 +814,6 @@ astr context 'results/final.rds' --audit audit.json --format brief
 
 `context` は上流・下流への経路、同じファイルへの書き込み候補、関連する指摘と同値類、未解決の判定に必要な入力を返します。実行監査に書き込みの観測があれば、その操作と版も参照できます。`--audit` を省略した場合は現在のディレクトリを静的にスキャンします。
 
+`impact` と `context` は監査JSONの `traversal` に保存された上下流の索引を使います。索引を持たない旧形式の監査では、保存済みの依存関係とシンボルの記録から索引を組み立てます。
+
 指定が複数に一致すると、無理に選ばず `candidates` に候補の種類とキーを返します。候補の `type` と `key` を `type:key` でつないで再指定できます。曖昧または未検出の場合の終了コードは2です。`--format brief` は、JSON と同じ事実を定型見出し付きの Markdown で出力します。[JSON Schema](inst/schema/context.schema.json) に出力形式を定義しています。

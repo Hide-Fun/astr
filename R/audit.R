@@ -294,6 +294,9 @@ audit_project <- function(
   evaluations <- evaluations[order(
     enc2utf8(vapply(evaluations, `[[`, "", "key")), method = "radix"
   )]
+  traversal_input <- list(scripts = scripts, definitions = definitions, io = io,
+                          symbols = symbols$index, graph = relationships$graph)
+  traversal <- build_traversal_index(traversal_input, context_owner_index(traversal_input))
   list(
     schema_version = .astr_audit_schema,
     inputs = list(
@@ -341,6 +344,7 @@ audit_project <- function(
     io = io,
     diagnostics = diagnostics,
     graph = relationships$graph,
+    traversal = traversal,
     findings = findings,
     evaluations = evaluations,
     coverage = list(

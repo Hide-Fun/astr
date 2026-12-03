@@ -52,6 +52,7 @@
       }
     }},
     "symbols": {"$ref": "symbols.schema.json"},
+    "traversal": {"$ref": "traversal.schema.json"},
     "equivalence": {"$ref": "equivalence.schema.json"},
     "derived_rules": {"type": "array", "items": {"$ref": "#/$defs/derived_rule"}},
     "tool": {
