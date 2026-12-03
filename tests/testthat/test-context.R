@@ -32,7 +32,7 @@ test_that("context uses stable function keys and carries current equivalence evi
     "a.R" = c('readRDS("unrelated.rds")', 'fit <- function(x) { readRDS(x); x }'),
     "b.R" = 'fit <- function(y) { readRDS(y); y }'
   ))
-  audit <- audit_project(root)
+  audit <- audit_project(root, equivalence_levels = c("L1", "L2"))
   ambiguous <- context_audit("fit", audit)
   expect_length(ambiguous$candidates, 2L)
   first <- ambiguous$candidates[[1L]]
@@ -49,10 +49,10 @@ test_that("context uses stable function keys and carries current equivalence evi
     result$scripts <- rev(result$scripts)
     result
   }, .package = "astr")
-  expect_identical(context_audit(selector, audit_project(root)), context)
+  expect_identical(context_audit(selector, audit_project(root, equivalence_levels = c("L1", "L2"))), context)
   path <- file.path(root, context$target$record$script)
   writeLines(c("# moved", readLines(path)), path)
-  shifted <- context_audit(selector, audit_project(root))
+  shifted <- context_audit(selector, audit_project(root, equivalence_levels = c("L1", "L2")))
   expect_identical(shifted$target$key, context$target$key)
   expect_identical(vapply(shifted$equivalence, `[[`, "", "key"),
                    vapply(context$equivalence, `[[`, "", "key"))
