@@ -659,10 +659,19 @@ test_that("saved runtime facts are byte-identical across equivalent executions",
   root <- project(list("main.R" = c(
     'writeLines("same content", "out.txt")',
     'stopifnot(identical(readLines("out.txt"), "same content"))'
-  )))
+  ), "other.R" = "invisible(NULL)"))
   plan <- plan_audit(root)
+  discover <- scan_project
+  local_mocked_bindings(scan_project = function(...) {
+    result <- discover(...)
+    result$scripts <- rev(result$scripts)
+    result
+  }, .package = "astr")
+  reversed <- plan_audit(root)
+  expect_identical(reversed, plan)
   outputs <- c(tempfile("astr-repeat-a-"), tempfile("astr-repeat-b-"))
-  results <- lapply(outputs, function(output) run_audit(plan, output, hash_outputs = TRUE))
+  results <- Map(function(input, output) run_audit(input, output, hash_outputs = TRUE),
+                 list(plan, reversed), outputs)
   saved <- lapply(file.path(outputs, "audit.json"), jsonlite::fromJSON, simplifyVector = FALSE)
   for (i in seq_along(saved)) {
     expect_identical(saved[[i]]$runtime$workspace, "{output_dir}/workspace")
@@ -676,4 +685,12 @@ test_that("saved runtime facts are byte-identical across equivalent executions",
   expect_identical(comparable[[1L]], comparable[[2L]])
   expect_equal(read_visualization_audit(file.path(outputs[[1L]], "audit.json"), "audit")$audit$runtime$runs[[1L]]$elapsed_seconds,
                results[[1L]]$runtime$runs[[1L]]$elapsed_seconds)
+  main <- file.path(root, "main.R")
+  writeLines(c("# Shift source positions", readLines(main)), main)
+  shifted <- run_audit(plan_audit(root), tempfile("astr-repeat-shifted-"), hash_outputs = TRUE)
+  runtime_keys <- function(audit) {
+    evaluations <- Filter(function(item) length(item$run_ids) > 0L, audit$evaluations)
+    vapply(evaluations, `[[`, "", "key")
+  }
+  expect_identical(runtime_keys(shifted), runtime_keys(results[[1L]]))
 })

@@ -58,6 +58,18 @@ test_that("policy uses declared flows and target ancestors", {
   expect_true(all(vapply(held("not_contributing_to_target"), function(x) {
     identical(x$scripts, list("scratch.R"))
   }, logical(1))))
+  expect_identical(audit_project(root), result)
+  discover <- scan_project
+  local_mocked_bindings(scan_project = function(...) {
+    inventory <- discover(...)
+    inventory$scripts <- rev(inventory$scripts)
+    inventory
+  }, .package = "astr")
+  expect_identical(audit_project(root), result)
+  path <- file.path(root, "report.R")
+  writeLines(c("# Shift source positions", readLines(path)), path)
+  expect_identical(vapply(audit_project(root)$evaluations, `[[`, "", "key"),
+                   vapply(result$evaluations, `[[`, "", "key"))
 })
 
 test_that("policy rejects ambiguous declarations and invalid inputs", {

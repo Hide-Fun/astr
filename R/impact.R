@@ -233,7 +233,7 @@ parse_impact_ranges <- function(ranges) {
 #' Trace the influence of changed source lines
 #'
 #' @param audit A saved head audit JSON path or audit list.
-#' @param ranges Changed head line ranges, as code{file:start-end}.
+#' @param ranges Changed head line ranges, as \code{file:start-end}.
 #' @param diff Character vector containing a unified diff.
 #' @param base_audit Optional saved base audit or list, for deleted and renamed lines.
 #' @param depth Maximum number of graph edges to follow in each direction.

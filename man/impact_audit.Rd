@@ -15,7 +15,7 @@ impact_audit(
 \arguments{
 \item{audit}{A saved head audit JSON path or audit list.}
 
-\item{ranges}{Changed head line ranges, as code{file:start-end}.}
+\item{ranges}{Changed head line ranges, as \code{file:start-end}.}
 
 \item{diff}{Character vector containing a unified diff.}
 
