@@ -250,7 +250,11 @@ runtime_process_alive <- function(handle) {
 #' \code{plan_audit()}, \code{write_plan()}, \code{astr_cli()}
 #'
 #' @export
-run_audit <- function(plan, output_dir) {
+#' @param hash_outputs Whether to compute MD5 hashes when observed file writes return.
+run_audit <- function(plan, output_dir, hash_outputs = FALSE) {
+  if (!is.logical(hash_outputs) || length(hash_outputs) != 1L || is.na(hash_outputs)) {
+    stop("hash_outputs must be TRUE or FALSE.", call. = FALSE)
+  }
   if (is.character(plan) && length(plan) == 1L && !is.na(plan)) {
     plan <- jsonlite::fromJSON(plan, simplifyVector = FALSE)
   }
@@ -367,7 +371,7 @@ run_audit <- function(plan, output_dir) {
     )
   })
   issues <- list()
-  aggregation <- new_runtime_aggregation(workspace, root)
+  aggregation <- new_runtime_aggregation(workspace, root, hash_outputs)
   json_cache <- new.env(parent = emptyenv())
   active_process <- NULL
   active_group <- NULL
@@ -451,7 +455,8 @@ run_audit <- function(plan, output_dir) {
       library_paths = plan$execution$library_paths,
       implementation = implementation,
       scripts = plan$audit$scripts,
-      io = plan$audit$io
+      io = plan$audit$io,
+      hash_outputs = hash_outputs
     )
     saveRDS(job, manifest)
     writeLines(

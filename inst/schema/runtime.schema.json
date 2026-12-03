@@ -33,7 +33,8 @@
         "previous_version_id": {"$ref": "#/$defs/nullable_string"},
         "status": {"enum": ["present_origin_unknown", "absent_or_unknown", "api_returned", "failed_write_state_uncertain", "incomplete_write_state_uncertain", "overlapping_writes_uncertain"]},
         "overlapping_operation_ids": {"$ref": "#/$defs/strings"},
-        "state": {"anyOf": [{"$ref": "#/$defs/state"}, {"type": "null"}]}
+        "state": {"anyOf": [{"$ref": "#/$defs/state"}, {"type": "null"}]},
+        "output_hash": {"type": "string", "pattern": "^[0-9a-f]{32}$"}
       }}},
     "dependencies": {"type": "array", "items": {"type": "object", "additionalProperties": false,
       "required": ["operation_id", "file_id", "status", "candidate_version_ids", "basis"], "properties": {
@@ -116,7 +117,8 @@
         "end_sequence": {"type": ["integer", "null"]}, "status": {"enum": ["returned", "failed", "incomplete"]},
         "path": {"anyOf": [{"$ref": "#/$defs/path"}, {"type": "null"}]}, "path_reason": {"$ref": "#/$defs/nullable_string"},
         "effect": {"enum": ["unknown", "read", "replace", "append", "device_open", "stream_open", "control"]},
-        "after": {"anyOf": [{"$ref": "#/$defs/state"}, {"type": "null"}]}, "message": {"$ref": "#/$defs/nullable_string"}
+        "after": {"anyOf": [{"$ref": "#/$defs/state"}, {"type": "null"}]}, "message": {"$ref": "#/$defs/nullable_string"},
+        "output_hash": {"type": "string", "pattern": "^[0-9a-f]{32}$"}
       }
     }
   }

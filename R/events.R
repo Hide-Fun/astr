@@ -116,6 +116,11 @@ read_runtime_events <- function(file, run_ids) {
     )
     payload <- event$data
     valid <- all(required %in% names(payload))
+    if (event$type == "operation_end" && "output_hash" %in% names(payload)) {
+      valid <- valid && is.character(payload$output_hash) &&
+        length(payload$output_hash) == 1L && !is.na(payload$output_hash) &&
+        grepl("^[0-9a-f]{32}$", payload$output_hash)
+    }
     if ("id" %in% required) {
       valid <- valid &&
         is.character(payload$id) &&
@@ -317,6 +322,7 @@ runtime_records <- function(events, state = new_runtime_records()) {
         operation["message"] <- list(data$message)
         operation["path_reason"] <- list(data$path_reason)
         operation["after"] <- list(data$after)
+        if (!is.null(data$output_hash)) operation$output_hash <- data$output_hash
         operation$end_sequence <- event$sequence
         if (exists(key, active, inherits = FALSE)) {
           rm(list = key, envir = active)
@@ -583,6 +589,7 @@ runtime_dependencies <- function(
         "failed_write_state_uncertain"
       }
       version["state"] <- list(operation$after)
+      if (!is.null(operation$output_hash)) version$output_hash <- operation$output_hash
       versions[[version_id]] <- version
       if (
         !length(version$overlapping_operation_ids) &&
@@ -650,10 +657,11 @@ runtime_dependencies <- function(
   )
 }
 
-new_runtime_aggregation <- function(workspace, source_root) {
+new_runtime_aggregation <- function(workspace, source_root, hash_outputs = FALSE) {
   state <- new.env(parent = emptyenv())
   state$workspace <- workspace
   state$source_root <- source_root
+  state$hash_outputs <- hash_outputs
   state$record_state <- new_runtime_records()
   state$graph_state <- new_runtime_graph()
   state$records <- runtime_records(list(), state$record_state)
@@ -691,6 +699,9 @@ append_runtime_aggregation <- function(state, raw) {
 
 runtime_observed_result <- function(plan, state) {
   result <- plan$audit
+  if (identical(result$schema_version, .astr_audit_schema)) {
+    result$inputs$parameters$hash_outputs <- state$hash_outputs
+  }
   records <- state$records
   graph <- state$graph
   links_by_io <- split(
@@ -711,7 +722,8 @@ runtime_observed_result <- function(plan, state) {
     message,
     operation_ids,
     file_ids = list(),
-    version_ids = list()
+    version_ids = list(),
+    verdict = audit_determination("holds")
   ) {
     observed <- mget(
       operation_ids,
@@ -743,7 +755,7 @@ runtime_observed_result <- function(plan, state) {
     )
     if (identical(result$schema_version, .astr_audit_schema)) {
       finding$key <- finding_key(code, operation_ids)
-      finding <- c(finding, audit_determination("holds"))
+      finding <- c(finding, verdict)
     }
     runtime_findings[[length(runtime_findings) + 1L]] <<- finding
   }
@@ -767,10 +779,13 @@ runtime_observed_result <- function(plan, state) {
       )
     }
   }
+  if (identical(result$schema_version, .astr_audit_schema)) {
+    evaluate_runtime_history(records$operations, graph, state, add)
+  }
   result$findings <- c(result$findings, runtime_findings)
   if (identical(result$schema_version, .astr_audit_schema) && length(runtime_findings)) {
     evaluations <- c(result$evaluations, lapply(runtime_findings, function(x) {
-      x[c("code", "key", "determination")]
+      x[intersect(c("code", "key", "determination", "blocking", "resolves_with"), names(x))]
     }))
     result$evaluations <- evaluations[order(
       enc2utf8(vapply(evaluations, `[[`, "", "key")), method = "radix"

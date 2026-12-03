@@ -43,7 +43,7 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
         cat(
           "Usage: astr scan ROOT [--output FILE] [--include PATH] [--exclude PATH] [--max-expansions N] [--strict]\n",
           "       astr plan ROOT [scan options] [--timeout SECONDS] [--config FILE]\n",
-          "       astr run PLAN --output-dir DIRECTORY [--strict]\n",
+          "       astr run PLAN --output-dir DIRECTORY [--strict] [--hash-outputs]\n",
           "       astr visualize AUDIT --output FILE [--baseline AUDIT] [--title TEXT]\n",
           "       astr diff BASE_AUDIT HEAD_AUDIT [--output FILE]\n",
           "       astr baseline ROOT --output FILE\n",
@@ -116,10 +116,16 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
       if (command == "run") {
         output_dir <- NULL
         strict <- FALSE
+        hash_outputs <- FALSE
         i <- 3L
         while (i <= length(args)) {
           if (args[[i]] == "--strict") {
             strict <- TRUE
+            i <- i + 1L
+            next
+          }
+          if (args[[i]] == "--hash-outputs") {
+            hash_outputs <- TRUE
             i <- i + 1L
             next
           }
@@ -129,7 +135,7 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
               !is.null(output_dir)
           ) {
             stop(
-              "run requires --output-dir DIRECTORY, optionally with --strict.",
+              "run requires --output-dir DIRECTORY, optionally with --strict or --hash-outputs.",
               call. = FALSE
             )
           }
@@ -139,7 +145,7 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
         if (is.null(output_dir)) {
           stop("run requires --output-dir DIRECTORY.", call. = FALSE)
         }
-        result <- run_audit(args[[2L]], output_dir)
+        result <- run_audit(args[[2L]], output_dir, hash_outputs = hash_outputs)
         cat(
           file.path(dirname(result$runtime$workspace), "audit.json"),
           "\n",

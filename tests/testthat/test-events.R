@@ -298,3 +298,32 @@ test_that("incremental aggregation retains earlier failures and incomplete write
     first$line_count + second$line_count + 1L
   )
 })
+
+test_that("uncertain write versions cannot establish a repeated read of one version", {
+  op <- function(id, sequence, status = "returned") {
+    list(id = id, status = status, run_id = "run-1", invocation_id = "entry", pid = 1L,
+         start_sequence = sequence, end_sequence = sequence + 1L)
+  }
+  version <- function(id, write, status, previous = NULL) {
+    list(id = id, operation_id = write, file_id = "file-1", status = status,
+         kind = "replace", previous_version_id = previous)
+  }
+  read <- function(id, candidates) {
+    list(operation_id = id, file_id = "file-1", candidate_version_ids = as.list(candidates))
+  }
+  operations <- list(op("write-1", 1L), op("write-2", 3L, "failed"), op("read-1", 5L), op("read-2", 7L))
+  graph <- list(
+    versions = list(version("version-1", "write-1", "api_returned"),
+                    version("version-2", "write-2", "failed_write_state_uncertain", "version-1")),
+    dependencies = list(read("read-1", "version-2"), read("read-2", c("version-1", "version-2")))
+  )
+  findings <- list()
+  evaluate_runtime_history(operations, graph, list(), function(
+    code, severity, message, operation_ids, file_ids, version_ids, verdict = audit_determination("holds")
+  ) {
+    findings[[code]] <<- verdict
+  })
+  expect_identical(findings$redundant_read$determination, "undetermined")
+  expect_identical(findings$dead_write$determination, "undetermined")
+  expect_null(findings$write_then_readback)
+})

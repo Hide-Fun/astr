@@ -83,6 +83,9 @@ test_that("protected runs retain overwrites, intermediate versions, failures, an
   expect_equal(producer$source$path, "helper.R")
   expect_equal(read$basis, "ordered_R_API_observations_only")
   expect_true(result$coverage$target_code_executed)
+  repeated <- Filter(function(x) identical(x$code, "repeated_source"), result$findings)
+  expect_length(repeated, 1L)
+  expect_identical(repeated[[1L]]$run_ids, list(result$runtime$runs[[1L]]$id))
   expect_length(result$runtime$issues, 0L)
   expect_true(all(file.exists(vapply(
     result$runtime$runs,
@@ -597,4 +600,39 @@ test_that("missing source references do not misattribute a nested operation to i
   expect_null(operation$source$location)
   expect_equal(operation$source$caller$path, "main.R")
   expect_equal(operation$source$match, "none")
+})
+
+test_that("runtime findings distinguish observed versions and optionally hash outputs", {
+  runtime_macos()
+  root <- project(list("history.R" = c(
+    'writeLines("overwritten", "dead.txt")',
+    'writeLines("shared bytes", "dead.txt")',
+    'readLines("dead.txt")',
+    'readLines("dead.txt")',
+    'writeLines("shared bytes", "other.txt")'
+  )))
+  plan <- plan_audit(root)
+  first <- run_audit(plan, tempfile("astr-no-hashes-"))
+  finding <- function(result, code, determination) Filter(function(x) {
+    identical(x$code, code) && identical(x$determination, determination)
+  }, result$findings)
+  expect_false(first$inputs$parameters$hash_outputs)
+  expect_length(finding(first, "redundant_read", "holds"), 1L)
+  expect_length(finding(first, "write_then_readback", "holds"), 1L)
+  expect_length(finding(first, "dead_write", "holds"), 1L)
+  expect_length(finding(first, "dead_write", "undetermined"), 1L)
+  absent <- finding(first, "duplicate_artifact", "undetermined")[[1L]]
+  expect_identical(absent$blocking[[1L]]$kind, "hash_not_computed")
+  expect_identical(absent$resolves_with$pointer, "/--hash-outputs")
+  plan_file <- tempfile(fileext = ".json")
+  output <- tempfile("astr-hashes-")
+  write_plan(plan, plan_file)
+  expect_identical(astr_cli(c("run", plan_file, "--hash-outputs", "--output-dir", output)), 0L)
+  second <- read_saved_audit(file.path(output, "audit.json"))
+  expect_true(second$inputs$parameters$hash_outputs)
+  duplicate <- finding(second, "duplicate_artifact", "holds")[[1L]]
+  expect_length(duplicate$version_ids, 2L)
+  expect_length(duplicate$run_ids, 1L)
+  versions <- indexed(second$runtime$versions)
+  expect_length(unique(vapply(versions[unlist(duplicate$version_ids)], `[[`, "", "output_hash")), 1L)
 })

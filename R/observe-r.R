@@ -431,26 +431,35 @@ new_runtime_observer <- function(job) {
       ) {
         token$path$reason <- "working_directory_changed_during_operation"
       }
-      after <- if (is.null(token$path) || is.null(token$path$resolved_path)) {
+      destination <- if (is.null(token$path) || is.null(token$path$resolved_path)) {
         NULL
       } else {
-        inspect_graph_path(token$path$resolved_path, job$workspace)$state
+        inspect_graph_path(token$path$resolved_path, job$workspace)
       }
-      record(
-        "operation_end",
-        list(
-          id = token$id,
-          status = status,
-          message = message,
-          effect = token$effect,
-          path_reason = if (is.null(token$path)) {
-            "path_argument_not_forced_or_omitted"
-          } else {
-            token$path$reason
-          },
-          after = after
-        )
+      output_hash <- NULL
+      if (isTRUE(job$hash_outputs) && identical(status, "returned") &&
+          rule$operation == "write" && token$effect %in% c("replace", "append") &&
+          is.null(token$path$reason) && !is.null(destination$match_path) &&
+          is_within(destination$match_path, job$workspace) &&
+          identical(destination$state$type, "file") &&
+          utils::file_test("-f", destination$match_path)) {
+        checksum <- unname(tools::md5sum(destination$match_path))
+        if (!is.na(checksum)) output_hash <- checksum
+      }
+      data <- list(
+        id = token$id,
+        status = status,
+        message = message,
+        effect = token$effect,
+        path_reason = if (is.null(token$path)) {
+          "path_argument_not_forced_or_omitted"
+        } else {
+          token$path$reason
+        },
+        after = destination$state
       )
+      if (!is.null(output_hash)) data$output_hash <- output_hash
+      record("operation_end", data)
       if (!is.null(child_invocation)) {
         record(
           "invocation_end",
