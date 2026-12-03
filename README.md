@@ -182,6 +182,8 @@ readr・readxl・raggはastrの実行に必須ではありません。静的解�
 
 ### 代入とパス式の追跡
 
+パス式には `fs::path()`、`here::here()`、`sprintf()` と、既知の変数を埋め込む `glue::glue()` を使えます。`here::here()` の基準は監査に指定したプロジェクトルートです。`glue::glue()` の任意のR式や、出力サイズを安全に制限できない書式は未解決として記録します。 [hereのルート規則](https://here.r-lib.org/reference/here.html) · [glueの補間仕様](https://glue.tidyverse.org/reference/glue.html)
+
 例えば、次のコードからは`results/A.rds`と`results/B.rds`を候補として取得します。
 `model`を作成したり、`saveRDS()`を実行したりする必要はありません。
 

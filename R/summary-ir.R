@@ -64,7 +64,7 @@ evaluate_path_operand <- function(operand, env, shadows, limit) {
       return(unknown_value(reason))
     }
     values <- lapply(args, visit, depth = depth + 1L)
-    apply_path_values(name, values, limit)
+    apply_path_values(path_function_name(node$identity, env, shadows), values, limit, env)
   }
   visit(operand, 0L)
 }
