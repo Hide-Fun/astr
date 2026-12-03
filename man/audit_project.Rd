@@ -10,7 +10,8 @@ audit_project(
   exclude = character(),
   max_expansions = 100L,
   cache = NULL,
-  cache_limit = 10000L
+  cache_limit = 10000L,
+  jobs = 1L
 )
 }
 \arguments{
@@ -26,6 +27,8 @@ audit_project(
 under an excluded directory.}
 
 \item{cache_limit}{Maximum number of saved file summaries.}
+
+\item{jobs}{Maximum number of workers preparing file summaries.}
 }
 \value{
 A list with schema version, configuration, file inventory, script statuses, stable identities, function definitions, input fingerprints,

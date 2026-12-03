@@ -17,6 +17,7 @@
 #' @param cache Optional directory for file summaries, outside the project or
 #'   under an excluded directory.
 #' @param cache_limit Maximum number of saved file summaries.
+#' @param jobs Maximum number of workers preparing file summaries.
 #' @param max_expansions Integer from 1 to 10000. Bounds alternative states, candidate counts, vector sizes, evaluation steps per expression, and the total unrolled loop states per source file. Expression depth is bounded by the smaller of this value and 50. String computations also use a conservative 1 MiB bound.
 #'
 #' @details
@@ -74,7 +75,8 @@ audit_project <- function(
   exclude = character(),
   max_expansions = 100L,
   cache = NULL,
-  cache_limit = 10000L
+  cache_limit = 10000L,
+  jobs = 1L
 ) {
   if (
     !is.character(root) ||
@@ -106,6 +108,7 @@ audit_project <- function(
     include = as.list(include), exclude = as.list(exclude),
     max_expansions = max_expansions
   )
+  jobs <- summary_jobs(jobs)
   cache_config <- NULL
   inventory <- scan_project(root, include, exclude)
   rules <- io_rules()
@@ -146,6 +149,25 @@ audit_project <- function(
   io <- definitions <- list()
   diagnostics <- inventory$diagnostics
   seen <- character()
+  prepared <- new.env(parent = emptyenv())
+  worker <- make_summary_worker(root, rule_index, max_expansions, cache_config)
+  cluster <- NULL
+  if (jobs > 1L && length(pending) > 1L) {
+    if (.Platform$OS.type == "windows") {
+      cluster <- parallel::makePSOCKcluster(min(jobs, length(pending)))
+      on.exit(parallel::stopCluster(cluster), add = TRUE)
+      entries <- parallel::parLapply(cluster, pending, worker)
+    } else {
+      entries <- parallel::mclapply(pending, worker, mc.cores = min(jobs, length(pending)))
+    }
+    for (i in seq_along(entries)) {
+      entry <- entries[[i]]
+      if (!is.list(entry) || is.null(entry$summary)) {
+        stop("File summary worker failed: ", pending[[i]], call. = FALSE)
+      }
+      assign(pending[[i]], entry, prepared)
+    }
+  }
   while (length(pending)) {
     relative <- pending[[1L]]
     pending <- pending[-1L]
@@ -153,8 +175,12 @@ audit_project <- function(
       next
     }
     seen <- c(seen, relative)
-    input <- read_script_input(relative, root)
-    entry <- cached_script_summary(input, rule_index, max_expansions, cache_config)
+    entry <- get0(relative, prepared, inherits = FALSE)
+    if (is.null(entry)) {
+      entry <- worker(relative)
+    } else {
+      rm(list = relative, envir = prepared)
+    }
     if (!is.null(cache_config)) {
       cache_records[[length(cache_records) + 1L]] <- list(path = relative, status = entry$cache_status)
     }
@@ -236,11 +262,12 @@ audit_project <- function(
       parameters = parameters,
       sources = lapply(scripts, function(script) script[c("key", "md5")])
     ),
-    meta = list(nondeterministic = if (is.null(cache_config)) {
-      structure(list(), names = character())
-    } else {
-      list(cache = list(directory = cache, limit = cache_limit, scripts = cache_records))
-    }),
+    meta = list(nondeterministic = c(
+      list(jobs = jobs),
+      if (!is.null(cache_config)) {
+        list(cache = list(directory = cache, limit = cache_limit, scripts = cache_records))
+      }
+    )),
     tool = list(
       name = "astr",
       version = .astr_version,

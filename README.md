@@ -707,3 +707,11 @@ R API は `baseline_audit()` と `check_audit()` です。JSONは [baseline.sche
 R APIの `audit_project(root, cache = file.path(root, ".astr", "cache"))` は、ソースと静的解析設定から求めたファイル要約を保存します。プロジェクトルートへのパスの結合、ファイルの存在確認、依存グラフの構築は監査ごとに行います。キャッシュの利用状況は `meta.nondeterministic.cache` に記録します。上限は `cache_limit` で指定できます。
 
 プロジェクトの `.astr` は、初回作成の前から予約済みの除外先として監査に記録されます。キャッシュの保存先には `.astr`、既存の除外ディレクトリ、またはプロジェクト外を使えます。
+
+`check` は既定でプロジェクトの `.astr/cache` を使います。`scan` でキャッシュを使う場合は `--cache DIR` を指定します。どちらのコマンドも `--no-cache`、`--cache-limit N`、`--jobs N` を受け付けます。既定は1ワーカー、キャッシュ上限は10,000件です。キャッシュとワーカーの設定は比較条件に含めません。
+
+1ファイル変更後のキャッシュ付き `check` は、次のコマンドで計測できます。変更しなかったファイルのキャッシュヒット数も記録します。
+
+```sh
+Rscript tools/benchmark-scan.R work/bench/check.json 200 10 10 2 3 check
+```

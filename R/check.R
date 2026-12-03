@@ -57,9 +57,14 @@ is_baseline <- function(baseline) {
 #'   \code{baseline_audit()}. The default is to check without a baseline.
 #' @param fail_on Use \code{"new"} for new or newly established warnings,
 #'   \code{"any"} for all warnings, or \code{"none"} for reporting only.
+#' @param cache,cache_limit,jobs Summary cache and worker settings passed to
+#'   \code{audit_project()}.
 #' @returns A list with status, exit code, reasons and warning counts.
 #' @export
-check_audit <- function(root, baseline = NULL, fail_on = c("new", "any", "none")) {
+check_audit <- function(
+  root, baseline = NULL, fail_on = c("new", "any", "none"),
+  cache = file.path(root, ".astr", "cache"), cache_limit = 10000L, jobs = 1L
+) {
   fail_on <- match.arg(fail_on)
   result <- list(
     schema_version = .astr_audit_schema, type = "audit_check",
@@ -70,7 +75,8 @@ check_audit <- function(root, baseline = NULL, fail_on = c("new", "any", "none")
   if (is.character(baseline)) {
     baseline <- read_saved_audit(baseline)
   }
-  audit <- audit_project(root)
+  audit <- audit_project(root, cache = cache, cache_limit = cache_limit, jobs = jobs)
+  result$meta <- audit$meta
   if (has_baseline) {
     result$reasons <- if (is_baseline(baseline)) {
       comparison_problems(audit_comparison_inputs(baseline), audit_comparison_inputs(audit))
@@ -118,17 +124,25 @@ check_audit <- function(root, baseline = NULL, fail_on = c("new", "any", "none")
 }
 
 audit_guard_cli <- function(command, root, args) {
-  allowed <- if (command == "baseline") "--output" else c("--output", "--baseline", "--fail-on")
-  options <- list()
-  if (length(args) %% 2L != 0L) {
-    stop("Expected a value for each option.", call. = FALSE)
+  allowed <- if (command == "baseline") "--output" else {
+    c("--output", "--baseline", "--fail-on", "--cache", "--cache-limit", "--jobs")
   }
-  for (i in 2L * seq_len(length(args) %/% 2L) - 1L) {
+  options <- list()
+  i <- 1L
+  while (i <= length(args)) {
+    if (command == "check" && identical(args[[i]], "--no-cache")) {
+      if (isTRUE(options[["--no-cache"]])) stop("Repeated --no-cache.", call. = FALSE)
+      options[["--no-cache"]] <- TRUE
+      i <- i + 1L
+      next
+    }
+    if (i == length(args)) stop("Expected a value for ", args[[i]], ".", call. = FALSE)
     name <- args[[i]]
     if (!name %in% allowed || name %in% names(options) || startsWith(args[[i + 1L]], "--")) {
       stop(sprintf("Invalid or repeated option: %s.", name), call. = FALSE)
     }
     options[[name]] <- args[[i + 1L]]
+    i <- i + 2L
   }
   output <- options[["--output"]]
   if (command == "baseline") {
@@ -138,7 +152,13 @@ audit_guard_cli <- function(command, root, args) {
     baseline_audit(root, output)
     return(0L)
   }
-  result <- check_audit(root, options[["--baseline"]], options[["--fail-on"]] %or% "new")
+  cache <- summary_cache_option(options, file.path(root, ".astr", "cache"))
+  result <- check_audit(
+    root, options[["--baseline"]], options[["--fail-on"]] %or% "new",
+    cache = cache,
+    cache_limit = suppressWarnings(as.numeric(options[["--cache-limit"]] %or% 10000L)),
+    jobs = suppressWarnings(as.numeric(options[["--jobs"]] %or% 1L))
+  )
   write_json_document(result, output %or% "")
   result$exit_code
 }

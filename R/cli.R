@@ -20,7 +20,8 @@
 #' The \code{baseline ROOT --output FILE} command saves comparison inputs and
 #' findings. The \code{check ROOT} command accepts \code{--baseline FILE},
 #' \code{--fail-on new|any|none} and \code{--output FILE}.
-#' Tool errors are written to standard error.
+#' Scan and check accept \code{--cache DIR}, \code{--no-cache},
+#' \code{--cache-limit N}, and \code{--jobs N}. Tool errors go to standard error.
 #'
 #' @param args Character vector of command line arguments.
 #'
@@ -44,6 +45,7 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
           "       astr diff BASE_AUDIT HEAD_AUDIT [--output FILE]\n",
           "       astr baseline ROOT --output FILE\n",
           "       astr check ROOT [--baseline FILE] [--fail-on new|any|none] [--output FILE]\n",
+          "Scan/check options: --cache DIR | --no-cache, --cache-limit N, --jobs N.\n",
           "Paths for --include and --exclude are relative to ROOT; both options may repeat.\n",
           "scan, plan, and visualize do not execute target code. run uses a fresh protected copy on macOS.\n",
           "Without --output, scan/plan JSON is written to stdout.\n",
@@ -166,6 +168,7 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
       max_expansions <- 100L
       config_file <- NULL
       timeout <- NULL
+      summary_options <- list()
       i <- 3L
       while (i <= length(args)) {
         option <- args[[i]]
@@ -174,17 +177,28 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
           i <- i + 1L
           next
         }
+        if (command == "scan" && option == "--no-cache") {
+          if (isTRUE(summary_options[[option]])) stop("Repeated --no-cache.", call. = FALSE)
+          summary_options[[option]] <- TRUE
+          i <- i + 1L
+          next
+        }
         allowed <- c(
           "--include",
           "--exclude",
           "--output",
           "--max-expansions",
-          if (command == "plan") c("--timeout", "--config")
+          if (command == "plan") c("--timeout", "--config"),
+          if (command == "scan") c("--cache", "--cache-limit", "--jobs")
         )
         if (!option %in% allowed || i == length(args)) {
           stop("Unknown option or missing value: ", option, call. = FALSE)
         }
         value <- args[[i + 1L]]
+        if (option %in% c("--cache", "--cache-limit", "--jobs")) {
+          if (!is.null(summary_options[[option]])) stop("Repeated option: ", option, call. = FALSE)
+          summary_options[[option]] <- value
+        }
         if (option == "--include") {
           include <- c(include, value)
         }
@@ -265,7 +279,12 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
         write_plan(plan, output)
         result <- plan$audit
       } else {
-        result <- audit_project(root, include, exclude, max_expansions)
+        result <- audit_project(
+          root, include, exclude, max_expansions,
+          cache = summary_cache_option(summary_options),
+          cache_limit = suppressWarnings(as.numeric(summary_options[["--cache-limit"]] %or% 10000L)),
+          jobs = suppressWarnings(as.numeric(summary_options[["--jobs"]] %or% 1L))
+        )
         write_audit(result, output)
       }
       if (

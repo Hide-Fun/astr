@@ -4,7 +4,14 @@
 \alias{check_audit}
 \title{Check a project for findings}
 \usage{
-check_audit(root, baseline = NULL, fail_on = c("new", "any", "none"))
+check_audit(
+  root,
+  baseline = NULL,
+  fail_on = c("new", "any", "none"),
+  cache = file.path(root, ".astr", "cache"),
+  cache_limit = 10000L,
+  jobs = 1L
+)
 }
 \arguments{
 \item{root}{Project directory to scan.}
@@ -14,6 +21,9 @@ check_audit(root, baseline = NULL, fail_on = c("new", "any", "none"))
 
 \item{fail_on}{Use \code{"new"} for new or newly established warnings,
 \code{"any"} for all warnings, or \code{"none"} for reporting only.}
+
+\item{cache, cache_limit, jobs}{Summary cache and worker settings passed to
+\code{audit_project()}.}
 }
 \value{
 A list with status, exit code, reasons and warning counts.

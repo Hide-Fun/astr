@@ -76,3 +76,31 @@ prune_summary_cache <- function(cache) {
   unlink(files[newest[-seq_len(cache$limit)]])
   invisible(NULL)
 }
+
+make_summary_worker <- function(root, rule_index, limit, cache) {
+  force(root)
+  force(rule_index)
+  force(limit)
+  force(cache)
+  function(relative) {
+    input <- read_script_input(relative, root)
+    cached_script_summary(input, rule_index, limit, cache)
+  }
+}
+
+summary_jobs <- function(jobs) {
+  if (!is.numeric(jobs) || length(jobs) != 1L || !is.finite(jobs) ||
+      jobs < 1L || jobs > .Machine$integer.max || jobs != floor(jobs)) {
+    stop("jobs must be a positive integer.", call. = FALSE)
+  }
+  as.integer(jobs)
+}
+
+summary_cache_option <- function(options, default = NULL) {
+  cache <- options[["--cache"]]
+  if (isTRUE(options[["--no-cache"]])) {
+    if (!is.null(cache)) stop("Use only one of --cache and --no-cache.", call. = FALSE)
+    return(NULL)
+  }
+  cache %or% default
+}

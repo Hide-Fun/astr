@@ -46,3 +46,35 @@ test_that("damaged summary files are replaced and old cache entries are bounded"
   expect_identical(cache_status(fresh), c(a.R = "miss"))
   expect_identical(cache_status(audit_project(root, cache = cache)), c(a.R = "hit"))
 })
+
+test_that("parallel preparation keeps ordering when an extensionless script is discovered", {
+  root <- project(list(
+    "a.R" = 'source("helper")',
+    "z.R" = 'readRDS("z")',
+    "helper" = 'saveRDS(1, "z")'
+  ))
+  cache <- file.path(root, ".astr", "cache")
+  serial <- audit_project(root, jobs = 1L)
+  cold <- audit_project(root, cache = cache, jobs = 4L)
+  warm <- audit_project(root, cache = cache, jobs = 4L)
+  expect_identical(without_audit_meta(serial), without_audit_meta(cold))
+  expect_identical(without_audit_meta(serial), without_audit_meta(warm))
+  expect_true(all(cache_status(cold) == "miss"))
+  expect_true(all(cache_status(warm) == "hit"))
+  expect_identical(warm$meta$nondeterministic$jobs, 4L)
+})
+
+test_that("scan and check cache options keep findings invariant", {
+  root <- project(list("a.R" = 'readRDS("a")', "b.R" = 'readRDS("b")'))
+  output <- tempfile(fileext = ".json")
+  cache <- file.path(root, ".astr", "cache")
+  expect_identical(astr_cli(c("scan", root, "--cache", cache, "--jobs", "4", "--output", output)), 0L)
+  cold <- read_saved_audit(output)
+  expect_identical(astr_cli(c("scan", root, "--no-cache", "--jobs", "1", "--output", output)), 0L)
+  expect_identical(without_audit_meta(read_saved_audit(output)), without_audit_meta(cold))
+  expect_identical(astr_cli(c("check", root, "--jobs", "4", "--output", output)), 1L)
+  warm <- read_saved_audit(output)
+  expect_true(all(cache_status(warm) == "hit"))
+  expect_identical(astr_cli(c("check", root, "--no-cache", "--output", output)), 1L)
+  expect_identical(without_audit_meta(read_saved_audit(output)), without_audit_meta(warm))
+})

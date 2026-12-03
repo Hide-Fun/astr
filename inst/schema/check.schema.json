@@ -3,9 +3,10 @@
   "title": "astr audit check 0.5.0",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "type", "status", "exit_code", "fail_on", "reasons", "warnings", "blocking_warning_count"],
+  "required": ["schema_version", "type", "status", "exit_code", "fail_on", "reasons", "warnings", "blocking_warning_count", "meta"],
   "properties": {
     "schema_version": {"const": "0.5.0"},
+    "meta": {"$ref": "audit.schema.json#/properties/meta"},
     "type": {"const": "audit_check"},
     "status": {"enum": ["completed", "incompatible"]},
     "exit_code": {"enum": [0, 1, 2]},

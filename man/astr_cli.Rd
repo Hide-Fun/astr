@@ -36,5 +36,6 @@ The \code{diff BASE_AUDIT HEAD_AUDIT} command compares saved audits and accepts
 The \code{baseline ROOT --output FILE} command saves comparison inputs and
 findings. The \code{check ROOT} command accepts \code{--baseline FILE},
 \code{--fail-on new|any|none} and \code{--output FILE}.
-Tool errors are written to standard error.
+Scan and check accept \code{--cache DIR}, \code{--no-cache},
+\code{--cache-limit N}, and \code{--jobs N}. Tool errors go to standard error.
 }

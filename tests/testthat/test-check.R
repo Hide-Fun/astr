@@ -48,5 +48,7 @@ test_that("new checks fail only on established warnings and report invalid basel
   expect_identical(result$warnings[[1L]]$determination, "undetermined")
   expect_identical(check_audit(root, fail_on = "any")$exit_code, 1L)
   expect_identical(check_audit(root, list())$reasons, list(list(code = "invalid_baseline")))
-  expect_identical(check_audit(root), result)
+  replay <- check_audit(root)
+  replay$meta <- result$meta <- NULL
+  expect_identical(replay, result)
 })
