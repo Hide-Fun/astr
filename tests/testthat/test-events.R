@@ -325,5 +325,5 @@ test_that("uncertain write versions cannot establish a repeated read of one vers
   })
   expect_identical(findings$redundant_read$determination, "undetermined")
   expect_identical(findings$dead_write$determination, "undetermined")
-  expect_null(findings$write_then_readback)
+  expect_identical(findings$write_then_readback$determination, "undetermined")
 })

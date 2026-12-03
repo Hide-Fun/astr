@@ -716,6 +716,7 @@ runtime_observed_result <- function(plan, state) {
     if (length(links)) result$io[[i]]$execution <- "observed_call"
   }
   runtime_findings <- list()
+  runtime_evaluations <- list()
   add <- function(
     code,
     severity,
@@ -730,6 +731,16 @@ runtime_observed_result <- function(plan, state) {
       state$record_state$operations,
       inherits = FALSE
     )
+    operation_ids <- unname(as.list(operation_ids))
+    run_ids <- as.list(unique(vapply(observed, function(x) x$run_id, "")))
+    if (identical(result$schema_version, .astr_audit_schema)) {
+      key <- finding_key(code, unlist(operation_ids, use.names = FALSE))
+      runtime_evaluations[[length(runtime_evaluations) + 1L]] <<- c(list(
+        code = code, key = key, run_ids = run_ids,
+        operation_ids = operation_ids, version_ids = unname(version_ids)
+      ), verdict)
+      if (identical(verdict$determination, "not_holds")) return(invisible(NULL))
+    }
     finding <- list(
       id = paste0("runtime-finding:", length(runtime_findings) + 1L),
       code = code,
@@ -749,12 +760,12 @@ runtime_observed_result <- function(plan, state) {
       file_ids = unname(file_ids),
       dependency_ids = list(),
       cycle_ids = list(),
-      operation_ids = unname(as.list(operation_ids)),
-      run_ids = as.list(unique(vapply(observed, function(x) x$run_id, ""))),
+      operation_ids = operation_ids,
+      run_ids = run_ids,
       version_ids = unname(version_ids)
     )
     if (identical(result$schema_version, .astr_audit_schema)) {
-      finding$key <- finding_key(code, operation_ids)
+      finding$key <- key
       finding <- c(finding, verdict)
     }
     runtime_findings[[length(runtime_findings) + 1L]] <<- finding
@@ -783,10 +794,8 @@ runtime_observed_result <- function(plan, state) {
     evaluate_runtime_history(records$operations, graph, state, add)
   }
   result$findings <- c(result$findings, runtime_findings)
-  if (identical(result$schema_version, .astr_audit_schema) && length(runtime_findings)) {
-    evaluations <- c(result$evaluations, lapply(runtime_findings, function(x) {
-      x[intersect(c("code", "key", "determination", "blocking", "resolves_with"), names(x))]
-    }))
+  if (length(runtime_evaluations)) {
+    evaluations <- c(result$evaluations, runtime_evaluations)
     result$evaluations <- evaluations[order(
       enc2utf8(vapply(evaluations, `[[`, "", "key")), method = "radix"
     )]

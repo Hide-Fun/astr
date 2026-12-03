@@ -81,6 +81,13 @@ test_that("protected runs retain overwrites, intermediate versions, failures, an
   ]]
   expect_equal(producer$run_id, result$runtime$runs[[1L]]$id)
   expect_equal(producer$source$path, "helper.R")
+  negative <- Filter(function(evaluation) {
+    identical(evaluation$code, "write_then_readback") &&
+      identical(evaluation$determination, "not_holds") &&
+      read$operation_id %in% unlist(evaluation$operation_ids)
+  }, result$evaluations)
+  expect_length(negative, 1L)
+  expect_setequal(unlist(negative[[1L]]$run_ids), c(producer$run_id, operations[[read$operation_id]]$run_id))
   expect_equal(read$basis, "ordered_R_API_observations_only")
   expect_true(result$coverage$target_code_executed)
   repeated <- Filter(function(x) identical(x$code, "repeated_source"), result$findings)
@@ -621,6 +628,10 @@ test_that("runtime findings distinguish observed versions and optionally hash ou
   expect_length(finding(first, "write_then_readback", "holds"), 1L)
   expect_length(finding(first, "dead_write", "holds"), 1L)
   expect_length(finding(first, "dead_write", "undetermined"), 1L)
+  negative <- finding(list(findings = first$evaluations), "dead_write", "not_holds")
+  expect_length(negative, 1L)
+  expect_length(negative[[1L]]$operation_ids, 3L)
+  expect_length(finding(first, "dead_write", "not_holds"), 0L)
   absent <- finding(first, "duplicate_artifact", "undetermined")[[1L]]
   expect_identical(absent$blocking[[1L]]$kind, "hash_not_computed")
   expect_identical(absent$resolves_with$pointer, "/--hash-outputs")

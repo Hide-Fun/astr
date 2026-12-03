@@ -9,6 +9,7 @@ evaluate_runtime_history <- function(operations, graph, state, report) {
   uncertain <- function(reason) audit_determination(
     "undetermined", "order_undetermined", reason, "/runtime/dependencies", "runtime_plan"
   )
+  absent <- audit_determination("not_holds")
   unique_version <- function(read) {
     candidates <- read$candidate_version_ids
     if (length(candidates) != 1L) return(NULL)
@@ -28,7 +29,7 @@ evaluate_runtime_history <- function(operations, graph, state, report) {
       uncertain_reads[[version_id]] <- c(uncertain_reads[[version_id]], read$operation_id)
     }
   }
-  for (group in groups) {
+  for (group in groups[sort_keys(names(groups))]) {
     version_ids <- lapply(group, unique_version)
     known <- !vapply(version_ids, is.null, logical(1))
     file_id <- group[[1L]]$file_id
@@ -39,6 +40,9 @@ evaluate_runtime_history <- function(operations, graph, state, report) {
       if (length(ids) > 1L) {
         report("redundant_read", "info", "One invocation read the same observed file version more than once.",
                ids, list(file_id), list(version_id))
+      } else if (all(known)) {
+        report("redundant_read", "info", "This version was read once in the observed invocation.",
+               ids, list(file_id), list(version_id), absent)
       }
       producer <- versions[[version_id]]$operation_id
       writer <- if (!is.null(producer)) operations[[producer]]
@@ -47,6 +51,9 @@ evaluate_runtime_history <- function(operations, graph, state, report) {
           identical(writer$invocation_id, reader$invocation_id)) {
         report("write_then_readback", "info", "An invocation read a file version it wrote.",
                c(producer, ids), list(file_id), list(version_id))
+      } else if (!is.null(writer)) {
+        report("write_then_readback", "info", "A different invocation wrote the version that was read.",
+               c(producer, ids), list(file_id), list(version_id), absent)
       }
     }
     if (any(!known)) {
@@ -54,6 +61,9 @@ evaluate_runtime_history <- function(operations, graph, state, report) {
         for (version_id in read$candidate_version_ids) {
           uncertain_reads[[version_id]] <- c(uncertain_reads[[version_id]], read$operation_id)
         }
+        report("write_then_readback", "info", "The read cannot be attributed to a single file version.",
+               read$operation_id, list(file_id), read$candidate_version_ids,
+               uncertain("read_version_ambiguous"))
       }
       if (length(group) > 1L) {
         report("redundant_read", "info", "Repeated reads were observed but their file versions cannot all be resolved.",
@@ -70,10 +80,26 @@ evaluate_runtime_history <- function(operations, graph, state, report) {
   sources <- split(source_reads, vapply(source_reads, function(read) {
     key_components(operations[[read$operation_id]]$run_id, read$file_id)
   }, ""))
-  for (group in sources) {
+  unresolved_access <- function(operation) {
+    is.null(operation$path$match_path) || !is.null(operation$path$reason) ||
+      !is.null(operation$path_reason) || identical(operation$path$identity, "unresolved")
+  }
+  unresolved_sources <- vapply(Filter(function(operation) {
+    identical(operation$resource, "code") && isTRUE(operation$counts_as_access) &&
+      (unresolved_access(operation) || !identical(operation$status, "returned"))
+  }, operations), `[[`, "", "run_id")
+  for (group in sources[sort_keys(names(sources))]) {
     if (length(group) > 1L) {
       report("repeated_source", "info", "The same file was sourced more than once during a run.",
              vapply(group, `[[`, "", "operation_id"), list(group[[1L]]$file_id))
+    } else {
+      operation <- operations[[group[[1L]]$operation_id]]
+      verdict <- if (operation$run_id %in% unresolved_sources ||
+                     length(state$event_issues) || length(state$records$issues)) {
+        uncertain("source_coverage_uncertain")
+      } else absent
+      report("repeated_source", "info", "This file was sourced once in the observed run.",
+             group[[1L]]$operation_id, list(group[[1L]]$file_id), verdict = verdict)
     }
   }
 
@@ -81,12 +107,17 @@ evaluate_runtime_history <- function(operations, graph, state, report) {
   successors <- split(subsequent_versions, vapply(subsequent_versions, `[[`, "", "previous_version_id"))
   untracked_reads <- unique(vapply(Filter(function(operation) {
     identical(operation$operation, "read") && isTRUE(operation$counts_as_access) &&
-      (is.null(operation$path$match_path) || !is.null(operation$path$reason) ||
-         !is.null(operation$path_reason) || identical(operation$path$identity, "unresolved"))
+      unresolved_access(operation)
   }, operations), `[[`, "", "run_id"))
   for (version in versions) {
     if (is.null(version$operation_id) || version$status != "api_returned" ||
-        !version$kind %in% c("replace", "append") || length(confirmed_reads[[version$id]])) next
+        !version$kind %in% c("replace", "append")) next
+    readers <- confirmed_reads[[version$id]]
+    if (length(readers)) {
+      report("dead_write", "info", "The written version was read.",
+             c(version$operation_id, readers), list(version$file_id), list(version$id), absent)
+      next
+    }
     writer <- operations[[version$operation_id]]
     following <- successors[[version$id]]
     next_write <- if (length(following) == 1L) following[[1L]]
@@ -140,8 +171,10 @@ evaluate_artifact_hashes <- function(versions, operations, hash_outputs, report)
   if (!distinct_writers(artifacts)) return(invisible(NULL))
   hashed <- vapply(artifacts, function(version) !is.null(version$output_hash), logical(1))
   groups <- split(artifacts[hashed], vapply(artifacts[hashed], `[[`, "", "output_hash"))
-  for (group in groups) {
+  matches <- FALSE
+  for (group in groups[sort_keys(names(groups))]) {
     if (distinct_writers(group)) {
+      matches <- TRUE
       emit(group, "Different write sites produced versions with the same content hash.",
            audit_determination("holds"))
     }
@@ -155,6 +188,9 @@ evaluate_artifact_hashes <- function(versions, operations, hash_outputs, report)
         "/--hash-outputs", "parameter"
       )
     )
+  } else if (!matches) {
+    emit(artifacts, "No identical content hashes were observed across different write sites.",
+         audit_determination("not_holds"))
   }
   invisible(NULL)
 }

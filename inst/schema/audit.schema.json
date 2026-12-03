@@ -244,7 +244,10 @@
         "code": {"type": "string"}, "key": {"type": "string"},
         "determination": {"$ref": "#/$defs/determination"},
         "blocking": {"$ref": "#/$defs/blocking"},
-        "resolves_with": {"$ref": "#/$defs/resolves_with"}
+        "resolves_with": {"$ref": "#/$defs/resolves_with"},
+        "run_ids": {"$ref": "#/$defs/strings"},
+        "operation_ids": {"$ref": "#/$defs/strings"},
+        "version_ids": {"$ref": "#/$defs/strings"}
       },
       "$ref": "#/$defs/complete_determination"
     },
