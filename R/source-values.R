@@ -1,0 +1,158 @@
+# A script's cached program is sufficient for checking whether a value transfer
+# could change working directory or hidden bindings. This does not invoke R code
+# from the analyzed project.
+pure_path_operand <- function(operand, env, shadows) {
+  if (is.null(operand) || operand$op == "unsupported") return(FALSE)
+  if (operand$op != "call") return(TRUE)
+  identity <- operand$identity
+  control <- is.null(identity$package) && identity$name %in% c("(", "if")
+  (control || is_path_function(identity, env, shadows)) &&
+    all(vapply(operand$arguments, pure_path_operand, logical(1), env = env, shadows = shadows))
+}
+
+join_source_values <- function(summaries, source_links, io, diagnostics, rules, root, limit) {
+  links <- Filter(function(link) is.null(link$reason), source_links)
+  if (!length(links)) return(list(io = io, diagnostics = diagnostics))
+  link_by_io <- stats::setNames(links, vapply(links, `[[`, "", "io_id"))
+  operation_ids <- vapply(io, `[[`, "", "id")
+  operations <- stats::setNames(io, operation_ids)
+  revisions <- new.env(parent = emptyenv())
+  refresh <- function(node, state, shadows) {
+    if (!state$propagated || is.null(node$io_id) || is.null(node$path)) return(invisible(NULL))
+    record <- operations[[node$io_id]]
+    if (is.null(record) || length(record$context) || !length(record$path$unresolved)) {
+      return(invisible(NULL))
+    }
+    reasons <- vapply(record$path$unresolved, `[[`, "", "reason")
+    if (!all(reasons %in% c(
+      "environment_effects_unresolved", "working_directory_unresolved", "unbound_symbol"
+    ))) return(invisible(NULL))
+    value <- evaluate_path_operand(node$path, state$env, shadows, limit)
+    if (value$kind != "constant" || !is.character(value$value) ||
+        length(value$value) != 1L || is.na(value$value)) return(invisible(NULL))
+    rule <- rules[[record$rule]]
+    path <- record$path
+    path["reason"] <- list(NULL)
+    path$resolution <- "unresolved"
+    path$candidates <- path$unresolved <- list()
+    path <- add_path_value(path, value, list(
+      cwd = if (state$cwd_known) root,
+      when = list(), reachability = "potential", uncertainty = character()
+    ), isTRUE(rule$template), limit)
+    if (!length(path$unresolved)) {
+      record$path <- finish_path_result(path)
+      assign(node$io_id, list(record = record, removed_reasons = reasons), revisions)
+    }
+    invisible(NULL)
+  }
+  invalid <- function(state) {
+    state$env <- list()
+    state$value <- unknown_value("environment_effects_unresolved")
+    state$cwd_known <- state$complete <- state$propagated <- FALSE
+    state
+  }
+  for (entry in sort_keys(vapply(links, `[[`, "", "script"))) {
+    expansion <- 0L
+    execute <- function(program, state, shadows, collect, stack) {
+      for (node in program) {
+        identity <- node$operand$identity
+        rebound <- !is.null(identity$name) && is.null(identity$package) &&
+          !is.null(state$env[[identity$name]])
+        if (node$op == "source") {
+          link <- if (!is.null(node$io_id)) link_by_io[[node$io_id]]
+          literal <- node$path$value
+          absolute <- is.character(literal) && length(literal) == 1L &&
+            grepl("^/|^[A-Za-z]:[/\\\\]", literal)
+          arguments_safe <- all(vapply(node$operand$arguments, pure_path_operand,
+            logical(1), env = state$env, shadows = shadows
+          ))
+          if (is.null(link) || rebound || !arguments_safe || (!state$cwd_known && !absolute) ||
+              link$target %in% stack || expansion >= limit) {
+            state <- invalid(state)
+            next
+          }
+          expansion <<- expansion + 1L
+          target <- summaries[[link$target]]
+          imported <- state
+          imported$complete <- TRUE
+          imported <- execute(
+            target$program, imported, target$shadows, FALSE, c(stack, link$target)
+          )
+          if (!imported$complete) {
+            state <- invalid(state)
+            next
+          }
+          if (collect) refresh(node, state, shadows)
+          imported$complete <- state$complete && imported$complete
+          state <- imported
+          state$propagated <- TRUE
+          state$value <- unknown_value("source_result")
+        } else if (node$op == "assign") {
+          state <- execute(list(node$value), state, shadows, collect, stack)
+          state$env[[node$name]] <- state$value
+          if (!state$value$kind %in% c("constant", "function_definition")) {
+            state$complete <- FALSE
+          }
+        } else if (node$op == "block") {
+          state <- execute(node$children, state, shadows, collect, stack)
+        } else if (node$op == "branch") {
+          condition <- node$children[[1L]]$operand
+          if (!pure_path_operand(condition, state$env, shadows)) {
+            state <- invalid(state)
+            next
+          }
+          value <- evaluate_path_operand(condition, state$env, shadows, limit)
+          if (value$kind != "constant" || !is.logical(value$value) ||
+              length(value$value) != 1L || is.na(value$value)) {
+            state <- invalid(state)
+          } else if (value$value) {
+            state <- execute(list(node$children[[2L]]), state, shadows, collect, stack)
+          } else if (length(node$children) == 3L) {
+            state <- execute(list(node$children[[3L]]), state, shadows, collect, stack)
+          } else {
+            state$value <- known_value(NULL)
+          }
+        } else if (node$op == "function") {
+          state$value <- list(kind = "function_definition")
+        } else if (node$op == "call" && !is.null(node$io_id)) {
+          arguments <- node$operand$arguments
+          if (rebound || identical(identity$name, "load") ||
+              !all(vapply(arguments, pure_path_operand, logical(1), env = state$env, shadows = shadows))) {
+            state <- invalid(state)
+            next
+          }
+          if (collect) refresh(node, state, shadows)
+          state$value <- unknown_value("io_result")
+        } else if (pure_path_operand(node$operand, state$env, shadows)) {
+          state$value <- evaluate_path_operand(node$operand, state$env, shadows, limit)
+          if (state$value$kind != "constant") state$complete <- FALSE
+        } else {
+          state <- invalid(state)
+        }
+      }
+      state
+    }
+    execute(summaries[[entry]]$program, list(
+      env = list(), value = known_value(NULL),
+      complete = TRUE, cwd_known = TRUE, propagated = FALSE
+    ), summaries[[entry]]$shadows, TRUE, entry)
+  }
+
+  if (!length(revisions)) return(list(io = io, diagnostics = diagnostics))
+  removed <- new.env(parent = emptyenv())
+  diag_key <- function(script, location, expression) key_components(script, location, expression)
+  for (i in seq_along(io)) {
+    revision <- get0(io[[i]]$id, revisions, inherits = FALSE)
+    if (is.null(revision)) next
+    item <- io[[i]]
+    key <- diag_key(item$script, item$location, item$call)
+    if (nchar(key, type = "bytes") <= 10000L) assign(key, revision$removed_reasons, removed)
+    io[[i]] <- revision$record
+  }
+  diagnostics <- Filter(function(item) {
+    key <- diag_key(item$script, item$location, item$expression)
+    nchar(key, type = "bytes") > 10000L ||
+      !item$code %in% get0(key, removed, inherits = FALSE)
+  }, diagnostics)
+  list(io = io, diagnostics = diagnostics)
+}

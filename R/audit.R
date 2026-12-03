@@ -190,6 +190,11 @@ audit_project <- function(
     io <- c(io, parsed$io)
     definitions <- c(definitions, parsed$definitions)
     diagnostics <- c(diagnostics, parsed$diagnostics)
+    literal_sources <- Filter(function(site) {
+      !site$guarded && source_uses_project_environment(site$node)
+    }, program_sources(parsed$program))
+    extra_sources <- lapply(literal_sources, function(site) literal_source_path(site$node, root))
+    names(extra_sources) <- vapply(literal_sources, function(site) site$node$io_id, "")
     for (record in parsed$io) {
       if (record$resource != "code" || "quoted" %in% unlist(record$context)) {
         next
@@ -199,6 +204,8 @@ audit_project <- function(
         `[[`,
         "anchored_path"
       )))
+      extra <- extra_sources[[record$id]]
+      if (!is.null(extra) && file.exists(extra)) references <- unique(c(references, extra))
       for (reference in references) {
         if (!file.exists(reference)) {
           diagnostics[[length(diagnostics) + 1L]] <- diagnostic(
@@ -248,8 +255,13 @@ audit_project <- function(
   identities <- finalize_static_identities(definitions, io)
   io <- identities$io
   definitions <- identities$definitions
-  relationships <- build_dependency_graph(io, scripts, root)
   symbols <- join_script_symbols(summaries, scripts, root, max_expansions)
+  joined <- join_source_values(
+    summaries, symbols$index$source_links, io, diagnostics, rules, root, max_expansions
+  )
+  io <- joined$io
+  diagnostics <- joined$diagnostics
+  relationships <- build_dependency_graph(io, scripts, root)
   symbol_results <- build_symbol_findings(symbols, definitions)
   findings <- c(relationships$findings, symbol_results$findings)
   evaluations <- c(relationships$evaluations, symbol_results$evaluations)
@@ -311,7 +323,7 @@ audit_project <- function(
         "Unqualified calls assume standard function bindings unless shadowed in the file.",
         "Unknown calls invalidate tracked values and the working directory.",
         "Only bounded branches, finite for loops, and pure local path helpers are interpreted.",
-        "Source files are inspected independently; their bindings are not imported.",
+        "Bindings are imported only from a top-level literal source with a statically resolved environment and final state.",
         "Pipes, replacement assignments, and while/repeat loops remain unresolved.",
         "Expression steps and loop states are bounded; depth is capped at min(max_expansions, 50), with a conservative 1 MiB string limit.",
         "Function bindings are conservatively checked across the whole source file.",

@@ -174,44 +174,11 @@ compile_script_symbols <- function(tree, definitions, shadows) {
   list(bindings = bindings, references = references, uncertainty = uncertainty)
 }
 
-symbol_source_sites <- function(program, script, root, scripts) {
+program_sources <- function(program) {
   sites <- list()
   visit <- function(node, guarded = FALSE) {
     if (node$op == "source") {
-      operand <- node$operand
-      args <- operand$arguments
-      tags <- names(args) %or% rep("", length(args))
-      names(args) <- tags
-      env <- args[["local"]]
-      chdir <- args[["chdir"]]
-      false_or_absent <- function(x) {
-        is.null(x) || (identical(x$op, "literal") && identical(x$value, FALSE))
-      }
-      valid_env <- identical(operand$identity$name, "source") &&
-        sum(!nzchar(tags)) <= 1L && false_or_absent(env) && false_or_absent(chdir)
-      literal <- node$path$value
-      target <- NULL
-      if (identical(node$path$op, "literal") && is.character(literal) &&
-          length(literal) == 1L && !is.na(literal) && nzchar(literal) &&
-          !grepl("^~|^[A-Za-z][A-Za-z0-9+.-]*://", literal)) {
-        path <- if (grepl("^/|^[A-Za-z]:[/\\\\]", literal)) literal else file.path(root, literal)
-        if (file.exists(path)) {
-          physical <- normalizePath(path, winslash = "/", mustWork = FALSE)
-          if (is_within(physical, root)) {
-            relative <- substring(physical, nchar(root) + 2L)
-            if (nzchar(relative) && identical(scripts[[relative]]$status, "parsed")) {
-              target <- relative
-            }
-          }
-        }
-      }
-      reason <- if (guarded) "source_order_unresolved" else if (!valid_env) {
-        "source_environment_unresolved"
-      } else if (is.null(target)) "source_target_unresolved"
-      sites[[length(sites) + 1L]] <<- list(
-        script = script, target = target, location = node$location,
-        io_id = node$io_id, reason = reason
-      )
+      sites[[length(sites) + 1L]] <<- list(node = node, guarded = guarded)
     }
     for (child in node$children) visit(child, guarded || node$op != "block")
     for (child in node$body) visit(child, TRUE)
@@ -221,6 +188,47 @@ symbol_source_sites <- function(program, script, root, scripts) {
   sites
 }
 
+source_uses_project_environment <- function(node) {
+  operand <- node$operand
+  args <- operand$arguments
+  tags <- names(args) %or% rep("", length(args))
+  names(args) <- tags
+  false_or_absent <- function(x) {
+    is.null(x) || (identical(x$op, "literal") && identical(x$value, FALSE))
+  }
+  identical(operand$identity$name, "source") &&
+    sum(!nzchar(tags)) <= 1L && false_or_absent(args[["local"]]) && false_or_absent(args[["chdir"]])
+}
+
+literal_source_path <- function(node, root) {
+  literal <- node$path$value
+  if (identical(node$path$op, "literal") && is.character(literal) &&
+      length(literal) == 1L && !is.na(literal) && nzchar(literal) &&
+      !grepl("^~|^[A-Za-z][A-Za-z0-9+.-]*://", literal)) {
+    if (grepl("^/|^[A-Za-z]:[/\\\\]", literal)) literal else file.path(root, literal)
+  }
+}
+
+symbol_source_sites <- function(program, script, root, scripts) {
+  lapply(program_sources(program), function(site) {
+    node <- site$node
+    path <- literal_source_path(node, root)
+    target <- NULL
+    if (!is.null(path) && file.exists(path)) {
+      physical <- normalizePath(path, winslash = "/", mustWork = FALSE)
+      if (is_within(physical, root)) {
+        relative <- substring(physical, nchar(root) + 2L)
+        if (nzchar(relative) && identical(scripts[[relative]]$status, "parsed")) {
+          target <- relative
+        }
+      }
+    }
+    reason <- if (site$guarded) "source_order_unresolved" else if (!source_uses_project_environment(node)) {
+      "source_environment_unresolved"
+    } else if (is.null(target)) "source_target_unresolved"
+    list(script = script, target = target, location = node$location, io_id = node$io_id, reason = reason)
+  })
+}
 join_script_symbols <- function(summaries, scripts, root, limit) {
   scripts <- stats::setNames(scripts, vapply(scripts, `[[`, "", "path"))
   paths <- sort_keys(names(summaries))
