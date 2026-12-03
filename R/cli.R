@@ -23,6 +23,8 @@
 #' The \code{impact AUDIT file:start-end} command traces affected entities.
 #' Use \code{--diff} to read a patch from standard input, optionally with
 #' \code{--base-audit FILE} for base-side changes.
+#' The \code{context TARGET} command accepts \code{--audit FILE}
+#' and \code{--format json|brief}.
 #' Scan and check accept \code{--cache DIR}, \code{--no-cache},
 #' \code{--cache-limit N}, and \code{--jobs N}. Tool errors go to standard error.
 #'
@@ -49,6 +51,7 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
           "       astr baseline ROOT --output FILE\n",
           "       astr check ROOT [--baseline FILE] [--fail-on new|any|none] [--output FILE]\n",
           "       astr impact AUDIT (file:start-end ... | --diff) [--base-audit FILE] [--depth N] [--output FILE]\n",
+          "       astr context TARGET [--audit FILE] [--format json|brief]\n",
           "Scan/check options: --cache DIR | --no-cache, --cache-limit N, --jobs N.\n",
           "Scan/plan/baseline/check options: --min-block-tokens N, --equivalence L0,L1,L2.\n",
           "Paths for --include and --exclude are relative to ROOT; both options may repeat.\n",
@@ -61,15 +64,16 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
       }
       if (
         length(args) < 2L ||
-          !args[[1L]] %in% c("scan", "plan", "run", "visualize", "diff", "baseline", "check", "impact")
+          !args[[1L]] %in% c("scan", "plan", "run", "visualize", "diff", "baseline", "check", "impact", "context")
       ) {
         stop(
-          "Expected scan, plan, run, visualize, diff, baseline, check, or impact. Use --help.",
+          "Expected scan, plan, run, visualize, diff, baseline, check, impact, or context. Use --help.",
           call. = FALSE
         )
       }
       command <- args[[1L]]
       if (command == "impact") return(impact_cli(args[-1L]))
+      if (command == "context") return(context_cli(args[-1L]))
       if (command %in% c("baseline", "check")) {
         return(audit_guard_cli(command, args[[2L]], args[-c(1L, 2L)]))
       }

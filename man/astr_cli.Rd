@@ -39,6 +39,8 @@ findings. The \code{check ROOT} command accepts \code{--baseline FILE},
 The \code{impact AUDIT file:start-end} command traces affected entities.
 Use \code{--diff} to read a patch from standard input, optionally with
 \code{--base-audit FILE} for base-side changes.
+The \code{context TARGET} command accepts \code{--audit FILE}
+and \code{--format json|brief}.
 Scan and check accept \code{--cache DIR}, \code{--no-cache},
 \code{--cache-limit N}, and \code{--jobs N}. Tool errors go to standard error.
 }

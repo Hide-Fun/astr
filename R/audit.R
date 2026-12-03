@@ -412,8 +412,8 @@ write_audit <- function(audit, file = "") {
   invisible(audit)
 }
 
-write_json_document <- function(value, file) {
-  text <- yyjsonr::write_json_str(
+json_document_text <- function(value) {
+  yyjsonr::write_json_str(
     value,
     auto_unbox = TRUE,
     num_specials = "null",
@@ -421,6 +421,10 @@ write_json_document <- function(value, file) {
     pretty = TRUE,
     digits = -1L
   )
+}
+
+write_json_document <- function(value, file) {
+  text <- json_document_text(value)
   if (identical(file, "")) {
     cat(text, "\n", sep = "")
   } else {

@@ -802,3 +802,14 @@ unified diff の追加行には変更後の監査、削除行には変更前の�
 - **L2** は L1 に加えて、型と `NA`、`NaN`、`Inf` などの特殊値の種別を保ち、通常のリテラルの値を抽象化します。
 
 条件分岐や動的な環境操作などで束縛の対応を決められない場合は、`equivalence.excluded` に理由を記録します。`--min-block-tokens N` でトップレベルの式の最小トークン数を指定できます。既定は8です。`forbid_equivalence` で宣言した段階の同値類は `forbidden_equivalence` として報告します。
+
+### スクリプト・関数・パスの周辺情報
+
+```sh
+astr context 'script:analysis.R' --audit audit.json
+astr context 'results/final.rds' --audit audit.json --format brief
+```
+
+`context` は上流・下流への経路、同じファイルへの書き込み候補、関連する指摘と同値類、未解決の判定に必要な入力を返します。実行監査に書き込みの観測があれば、その操作と版も参照できます。`--audit` を省略した場合は現在のディレクトリを静的にスキャンします。
+
+指定が複数に一致すると、無理に選ばず `candidates` に候補の種類とキーを返します。候補の `type` と `key` を `type:key` でつないで再指定できます。曖昧または未検出の場合の終了コードは2です。`--format brief` は、JSON と同じ事実を定型見出し付きの Markdown で出力します。[JSON Schema](inst/schema/context.schema.json) に出力形式を定義しています。

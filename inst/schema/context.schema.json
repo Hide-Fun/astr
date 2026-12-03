@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "astr audit context 0.5.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "type", "query", "status"],
+  "properties": {
+    "schema_version": {"const": "0.5.0"},
+    "type": {"const": "audit_context"},
+    "query": {"type": "string", "minLength": 1},
+    "status": {"enum": ["resolved", "ambiguous", "not_found"]},
+    "candidates": {"type": "array", "items": {"$ref": "#/$defs/target"}},
+    "target": {
+      "$ref": "#/$defs/target",
+      "required": ["record"],
+      "properties": {
+        "record": {
+          "anyOf": [
+            {"$ref": "audit.schema.json#/properties/scripts/items"},
+            {"$ref": "audit.schema.json#/properties/definitions/items"},
+            {"$ref": "audit.schema.json#/$defs/graph_file"},
+            {"$ref": "audit.schema.json#/properties/files/items"},
+            {"$ref": "runtime.schema.json#/properties/files/items"}
+          ]
+        }
+      }
+    },
+    "upstream": {"$ref": "#/$defs/relations"},
+    "downstream": {"$ref": "#/$defs/relations"},
+    "other_writers": {
+      "type": "object", "additionalProperties": false, "required": ["candidates", "observed"],
+      "properties": {
+        "candidates": {
+          "type": "array", "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["file_key", "io_key", "script", "location", "contributes", "reason"],
+            "properties": {
+              "file_key": {"type": "string"},
+              "io_key": {"type": "string"},
+              "script": {"type": "string"},
+              "location": {"$ref": "audit.schema.json#/$defs/location"},
+              "contributes": {"type": "boolean"},
+              "reason": {"type": ["string", "null"]}
+            }
+          }
+        },
+        "observed": {
+          "type": "array", "items": {
+            "type": "object", "additionalProperties": false, "required": ["file", "version", "operation"],
+            "properties": {
+              "file": {"$ref": "runtime.schema.json#/properties/files/items"},
+              "version": {"$ref": "runtime.schema.json#/properties/versions/items"},
+              "operation": {"$ref": "runtime.schema.json#/$defs/operation"}
+            }
+          }
+        }
+      }
+    },
+    "io": {"$ref": "audit.schema.json#/properties/io"},
+    "observed_dependencies": {"$ref": "runtime.schema.json#/properties/dependencies"},
+    "findings": {"$ref": "audit.schema.json#/properties/findings"},
+    "equivalence": {"$ref": "equivalence.schema.json#/properties/classes"},
+    "unresolved": {
+      "type": "array", "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["key", "script", "location", "reason", "alternatives", "resolves_with"],
+        "properties": {
+          "key": {"type": "string"},
+          "script": {"type": "string"},
+          "location": {"$ref": "audit.schema.json#/$defs/location"},
+          "reason": {"type": ["string", "null"]},
+          "alternatives": {"type": "array", "items": {"$ref": "audit.schema.json#/$defs/unresolved"}},
+          "resolves_with": {"$ref": "audit.schema.json#/$defs/resolves_with"}
+        }
+      }
+    },
+    "required_inputs": {
+      "type": "array", "items": {"$ref": "audit.schema.json#/$defs/resolves_with"}
+    }
+  },
+  "if": {"properties": {"status": {"const": "resolved"}}},
+  "then": {
+    "required": ["target", "upstream", "downstream", "other_writers", "io", "observed_dependencies", "findings", "equivalence", "unresolved", "required_inputs"]
+  },
+  "else": {"required": ["candidates"]},
+  "$defs": {
+    "target": {
+      "type": "object", "required": ["type", "key", "label"],
+      "properties": {
+        "type": {"enum": ["script", "function", "path"]},
+        "key": {"type": "string"},
+        "label": {"type": ["string", "null"]}
+      }
+    },
+    "relations": {
+      "type": "object", "additionalProperties": false, "required": ["nodes", "edges"],
+      "properties": {
+        "nodes": {
+          "type": "array", "items": {
+            "$ref": "impact.schema.json#/$defs/node",
+            "required": ["depth"],
+            "properties": {"depth": {"type": "integer", "minimum": 1}}
+          }
+        },
+        "edges": {"type": "array", "items": {"$ref": "impact.schema.json#/$defs/edge"}}
+      }
+    }
+  }
+}

@@ -635,4 +635,8 @@ test_that("runtime findings distinguish observed versions and optionally hash ou
   expect_length(duplicate$run_ids, 1L)
   versions <- indexed(second$runtime$versions)
   expect_length(unique(vapply(versions[unlist(duplicate$version_ids)], `[[`, "", "output_hash")), 1L)
+  context <- context_audit("dead.txt", second)
+  expect_length(context$other_writers$observed, 2L)
+  expect_length(context$observed_dependencies, 2L)
+  expect_true("duplicate_artifact" %in% vapply(context$findings, `[[`, "", "code"))
 })

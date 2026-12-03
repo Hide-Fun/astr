@@ -51,7 +51,7 @@
       }
     },
     "edge": {"type": "object", "required": ["type", "key", "from", "to", "evidence"], "properties": {
-      "type": {"enum": ["definition_in_script", "script_writes", "script_reads", "writes_file", "reads_file", "sources_script", "calls_definition"]},
+      "type": {"enum": ["definition_in_script", "script_writes", "script_reads", "writes_file", "reads_file", "sources_script", "calls_definition", "definition_writes", "definition_reads"]},
       "key": {"type": "string"}, "from": {"type": "string"}, "to": {"type": "string"},
       "evidence": {"type": "string"}
     }}

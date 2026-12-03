@@ -3,7 +3,7 @@ impact_node <- function(type, key) {
   if (nchar(id, type = "bytes") > 10000L) paste0("md5:", astr_hash(id)[[1L]]) else id
 }
 
-impact_graph <- function(audit) {
+impact_graph <- function(audit, definition_io = NULL) {
   nodes <- new.env(parent = emptyenv())
   edge_list <- list()
   add_node <- function(type, key) {
@@ -30,7 +30,9 @@ impact_graph <- function(audit) {
   for (file in files) add_node("file", file$key)
   for (definition in audit$definitions) {
     id <- add_node("definition", definition$key)
-    add_edge("definition_in_script", id, script_nodes[[definition$script]], definition$key)
+    if (is.null(definition_io)) {
+      add_edge("definition_in_script", id, script_nodes[[definition$script]], definition$key)
+    }
   }
   for (record in io) {
     id <- add_node("io", record$key)
@@ -41,6 +43,15 @@ impact_graph <- function(audit) {
       add_edge("script_writes", script, id, record$key)
     } else {
       add_edge("script_reads", id, script, record$key)
+    }
+    owner <- definition_io[[record$id]]
+    if (!is.null(owner)) {
+      definition <- impact_node("definition", owner)
+      if (record$operation == "write") {
+        add_edge("definition_writes", definition, id, record$key)
+      } else {
+        add_edge("definition_reads", id, definition, record$key)
+      }
     }
   }
   for (access in accesses) {
@@ -130,7 +141,7 @@ impact_seeds <- function(audit, requests, version) {
   list(nodes = sort_keys(seeds), boundary = boundary)
 }
 
-walk_impact <- function(graph, seeds, direction, limit, version) {
+walk_impact <- function(graph, seeds, direction, limit, version, with_paths = TRUE) {
   if (!length(seeds)) return(list(reached = list(), boundary = list()))
   index <- graph[[direction]]
   destination <- if (direction == "downstream") "to" else "from"
@@ -168,6 +179,7 @@ walk_impact <- function(graph, seeds, direction, limit, version) {
   results <- lapply(reached, function(id) {
     node <- get(id, graph$nodes, inherits = FALSE)
     state <- get(id, previous, inherits = FALSE)
+    if (!with_paths) return(c(node, list(depth = state$depth)))
     via <- vector("list", state$depth)
     cursor <- state
     for (i in rev(seq_len(state$depth))) {
