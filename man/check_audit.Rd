@@ -11,7 +11,8 @@ check_audit(
   cache = file.path(root, ".astr", "cache"),
   cache_limit = 10000L,
   jobs = 1L,
-  min_block_tokens = 8L
+  min_block_tokens = 8L,
+  equivalence_levels = character()
 )
 }
 \arguments{
@@ -27,6 +28,8 @@ check_audit(
 \code{audit_project()}.}
 
 \item{min_block_tokens}{Structural block length passed to \code{audit_project()}.}
+
+\item{equivalence_levels}{Requested structural comparison levels. Policy-forbidden levels are always included.}
 }
 \value{
 A list with status, exit code, reasons and warning counts.

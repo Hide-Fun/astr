@@ -12,7 +12,8 @@ audit_project(
   cache = NULL,
   cache_limit = 10000L,
   jobs = 1L,
-  min_block_tokens = 8L
+  min_block_tokens = 8L,
+  equivalence_levels = character()
 )
 }
 \arguments{
@@ -33,6 +34,8 @@ under an excluded directory.}
 
 \item{min_block_tokens}{Minimum number of tokens for a top-level expression
 to participate in structural equivalence.}
+
+\item{equivalence_levels}{Requested structural comparison levels. Policy-forbidden levels are always included.}
 }
 \value{
 A list with schema version, configuration, file inventory, script statuses, stable identities, function definitions, a symbol index, derived I/O rules, input fingerprints,

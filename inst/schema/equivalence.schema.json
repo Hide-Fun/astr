@@ -23,7 +23,10 @@
         "required": ["member", "levels", "reason"],
         "properties": {
           "member": {"$ref": "#/$defs/member"},
-          "levels": {"const": ["L1", "L2"]},
+          "levels": {
+            "type": "array", "minItems": 1, "uniqueItems": true,
+            "items": {"enum": ["L1", "L2"]}
+          },
           "reason": {"type": "string"}
         }
       }

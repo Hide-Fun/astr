@@ -20,6 +20,8 @@
 #' @param jobs Maximum number of workers preparing file summaries.
 #' @param min_block_tokens Minimum number of tokens for a top-level expression
 #'   to participate in structural equivalence.
+#' @param equivalence_levels Requested structural comparison levels: L0, L1 or L2.
+#'   Policy-forbidden levels are always included.
 #' @param max_expansions Integer from 1 to 10000. Bounds alternative states, candidate counts, vector sizes, evaluation steps per expression, and the total unrolled loop states per source file. Expression depth is bounded by the smaller of this value and 50. String computations also use a conservative 1 MiB bound.
 #'
 #' @details
@@ -79,7 +81,8 @@ audit_project <- function(
   cache = NULL,
   cache_limit = 10000L,
   jobs = 1L,
-  min_block_tokens = 8L
+  min_block_tokens = 8L,
+  equivalence_levels = character()
 ) {
   if (
     !is.character(root) ||
@@ -122,6 +125,11 @@ audit_project <- function(
   inventory <- scan_project(root, include, exclude)
   project_rules <- project_io_rules(root)
   policy <- project_policy(root)
+  levels <- equivalence_levels_checked(c(
+    equivalence_levels_checked(equivalence_levels),
+    unlist(policy$data$forbid_equivalence, use.names = FALSE)
+  ))
+  parameters$equivalence_levels <- as.list(levels)
   rules <- project_rules$rules
   rule_index <- index_io_rules(rules)
   rule_inputs <- if (length(project_rules$explicit)) {
@@ -155,7 +163,9 @@ audit_project <- function(
         )
       }
     }
-    cache_config <- new_summary_cache(cache, cache_limit, rules_hash, list(max_expansions = max_expansions))
+    cache_config <- new_summary_cache(cache, cache_limit, rules_hash, list(
+      max_expansions = max_expansions, equivalence_levels = as.list(levels)
+    ))
   }
   cache_records <- list()
   pending <- sort(unique(inventory$scripts), method = "radix")
@@ -164,7 +174,7 @@ audit_project <- function(
   diagnostics <- inventory$diagnostics
   seen <- character()
   prepared <- new.env(parent = emptyenv())
-  worker <- make_summary_worker(root, rule_index, max_expansions, cache_config)
+  worker <- make_summary_worker(root, rule_index, max_expansions, cache_config, levels)
   cluster <- NULL
   if (jobs > 1L && length(pending) > 1L) {
     if (.Platform$OS.type == "windows") {
@@ -277,7 +287,7 @@ audit_project <- function(
   diagnostics <- joined$diagnostics
   relationships <- build_dependency_graph(io, scripts, root, policy$data)
   symbol_results <- build_symbol_findings(symbols, definitions)
-  equivalence <- join_equivalence(summaries, min_block_tokens, policy$data$forbid_equivalence)
+  equivalence <- join_equivalence(summaries, min_block_tokens, policy$data$forbid_equivalence, levels)
   findings <- c(relationships$findings, symbol_results$findings, joined$findings, equivalence$findings)
   evaluations <- c(relationships$evaluations, symbol_results$evaluations, joined$evaluations,
                    equivalence$evaluations)

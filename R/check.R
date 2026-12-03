@@ -12,10 +12,11 @@ baseline_identity <- function(entities) {
 #' @param root Project directory to scan.
 #' @param file Optional output path for the baseline JSON.
 #' @param min_block_tokens Structural block length passed to \code{audit_project()}.
+#' @param equivalence_levels Structural comparison levels passed to \code{audit_project()}.
 #' @returns A baseline list with comparison inputs, findings and IO identities.
 #' @export
-baseline_audit <- function(root, file = NULL, min_block_tokens = 8L) {
-  audit <- audit_project(root, min_block_tokens = min_block_tokens)
+baseline_audit <- function(root, file = NULL, min_block_tokens = 8L, equivalence_levels = character()) {
+  audit <- audit_project(root, min_block_tokens = min_block_tokens, equivalence_levels = equivalence_levels)
   findings <- lapply(audit$findings, function(finding) {
     finding[c("key", "determination")]
   })
@@ -63,12 +64,13 @@ is_baseline <- function(baseline) {
 #' @param cache,cache_limit,jobs Summary cache and worker settings passed to
 #'   \code{audit_project()}.
 #' @param min_block_tokens Structural block length passed to \code{audit_project()}.
+#' @param equivalence_levels Structural comparison levels passed to \code{audit_project()}.
 #' @returns A list with status, exit code, reasons and warning counts.
 #' @export
 check_audit <- function(
   root, baseline = NULL, fail_on = c("new", "any", "none"),
   cache = file.path(root, ".astr", "cache"), cache_limit = 10000L, jobs = 1L,
-  min_block_tokens = 8L
+  min_block_tokens = 8L, equivalence_levels = character()
 ) {
   fail_on <- match.arg(fail_on)
   result <- list(
@@ -81,7 +83,7 @@ check_audit <- function(
     baseline <- read_saved_audit(baseline)
   }
   audit <- audit_project(root, cache = cache, cache_limit = cache_limit, jobs = jobs,
-                         min_block_tokens = min_block_tokens)
+                         min_block_tokens = min_block_tokens, equivalence_levels = equivalence_levels)
   result$meta <- audit$meta
   if (has_baseline) {
     result$reasons <- if (is_baseline(baseline)) {
@@ -140,7 +142,7 @@ audit_guard_cli <- function(command, root, args) {
   allowed <- if (command == "baseline") "--output" else {
     c("--output", "--baseline", "--fail-on", "--cache", "--cache-limit", "--jobs")
   }
-  allowed <- c(allowed, "--min-block-tokens")
+  allowed <- c(allowed, "--min-block-tokens", "--equivalence")
   options <- list()
   i <- 1L
   while (i <= length(args)) {
@@ -160,11 +162,12 @@ audit_guard_cli <- function(command, root, args) {
   }
   output <- options[["--output"]]
   minimum <- suppressWarnings(as.numeric(options[["--min-block-tokens"]] %or% 8L))
+  levels <- equivalence_cli_levels(options[["--equivalence"]])
   if (command == "baseline") {
     if (is.null(output) || !nzchar(output)) {
       stop("baseline requires --output FILE.", call. = FALSE)
     }
-    baseline_audit(root, output, min_block_tokens = minimum)
+    baseline_audit(root, output, min_block_tokens = minimum, equivalence_levels = levels)
     return(0L)
   }
   cache <- summary_cache_option(options, file.path(root, ".astr", "cache"))
@@ -173,7 +176,7 @@ audit_guard_cli <- function(command, root, args) {
     cache = cache,
     cache_limit = suppressWarnings(as.numeric(options[["--cache-limit"]] %or% 10000L)),
     jobs = suppressWarnings(as.numeric(options[["--jobs"]] %or% 1L)),
-    min_block_tokens = minimum
+    min_block_tokens = minimum, equivalence_levels = levels
   )
   write_json_document(result, output %or% "")
   result$exit_code

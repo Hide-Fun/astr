@@ -1,6 +1,6 @@
 new_summary_cache <- function(directory, limit, rules_hash, parameters) {
   context <- key_components(
-    .astr_version, .astr_audit_schema, 12L, rules_hash, parameters,
+    .astr_version, .astr_audit_schema, 13L, rules_hash, parameters,
     as.character(getRversion()), Sys.info()[["sysname"]]
   )
   list(
@@ -9,8 +9,8 @@ new_summary_cache <- function(directory, limit, rules_hash, parameters) {
   )
 }
 
-cached_script_summary <- function(input, rule_index, limit, cache) {
-  compute <- function() summarize_script(input, rule_index, limit)
+cached_script_summary <- function(input, rule_index, limit, cache, levels = character()) {
+  compute <- function() summarize_script(input, rule_index, limit, levels)
   md5 <- input$script$md5
   if (is.null(cache) || is.null(md5) || is.na(md5)) {
     return(list(summary = compute(), cache_status = "uncached"))
@@ -26,7 +26,7 @@ cached_script_summary <- function(input, rule_index, limit, cache) {
         identical(cached$summary$script$path, input$script$path) &&
         identical(cached$summary$script$md5, md5) &&
         is.character(cached$summary$shadows) &&
-        all(vapply(cached$summary[c("io", "definitions", "program", "symbols", "diagnostics")], is.list, logical(1)))) {
+        all(vapply(cached$summary[c("io", "definitions", "program", "symbols", "diagnostics", "equivalence")], is.list, logical(1)))) {
       return(list(summary = cached$summary, cache_status = "hit"))
     }
     corrupt <- TRUE
@@ -78,14 +78,15 @@ prune_summary_cache <- function(cache) {
   invisible(NULL)
 }
 
-make_summary_worker <- function(root, rule_index, limit, cache) {
+make_summary_worker <- function(root, rule_index, limit, cache, levels = character()) {
   force(root)
   force(rule_index)
   force(limit)
   force(cache)
+  force(levels)
   function(relative) {
     input <- read_script_input(relative, root)
-    cached_script_summary(input, rule_index, limit, cache)
+    cached_script_summary(input, rule_index, limit, cache, levels)
   }
 }
 

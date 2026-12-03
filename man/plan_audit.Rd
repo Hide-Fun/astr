@@ -15,7 +15,8 @@ plan_audit(
   timeout = 60,
   rscript = file.path(R.home("bin"), "Rscript"),
   library_paths = .libPaths(),
-  min_block_tokens = 8L
+  min_block_tokens = 8L,
+  equivalence_levels = character()
 )
 }
 \arguments{
@@ -40,6 +41,8 @@ plan_audit(
 \item{library_paths}{Existing library directories to use in each worker.}
 
 \item{min_block_tokens}{Structural block length, as for \code{audit_project()}.}
+
+\item{equivalence_levels}{Requested structural comparison levels. Policy-forbidden levels are always included.}
 }
 \value{
 An execution plan containing the static audit, execution conditions, ordering evidence, and per-script entries.

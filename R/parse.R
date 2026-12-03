@@ -225,7 +225,7 @@ read_script_input <- function(relative, root) {
   list(script = script, lines = lines, bytes = bytes, diagnostics = list())
 }
 
-summarize_script <- function(input, rule_index, limit) {
+summarize_script <- function(input, rule_index, limit, levels = character()) {
   script <- input$script
   relative <- script$path
   empty_summary <- function() {
@@ -347,7 +347,7 @@ summarize_script <- function(input, rule_index, limit) {
   tree$pipe_calls <- analyzed$pipe_calls
   identities <- script_identities(tree, analyzed$io, analyzed$io_nodes, rule_index)
   symbols <- compile_script_symbols(tree, identities$definitions, shadows)
-  equivalence <- equivalence_tokens(tree, identities$definitions)
+  equivalence <- if (length(levels)) equivalence_tokens(tree, identities$definitions, levels) else list()
   definition_keys <- stats::setNames(
     vapply(identities$definitions, `[[`, "", "key"),
     as.character(vapply(identities$definitions, `[[`, 1L, "node"))

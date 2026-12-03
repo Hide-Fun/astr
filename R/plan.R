@@ -148,6 +148,7 @@ dependency_order <- function(audit, scripts, settings) {
 #'
 #' @param max_expansions Static-analysis expansion limit, as for \code{audit_project()}.
 #' @param min_block_tokens Structural block length, as for \code{audit_project()}.
+#' @param equivalence_levels Structural comparison levels, as for \code{audit_project()}.
 #'
 #' @param order Optional explicit order containing every planned script exactly once.
 #'
@@ -201,7 +202,8 @@ plan_audit <- function(
   timeout = 60,
   rscript = file.path(R.home("bin"), "Rscript"),
   library_paths = .libPaths(),
-  min_block_tokens = 8L
+  min_block_tokens = 8L,
+  equivalence_levels = character()
 ) {
   if (
     !is.numeric(timeout) ||
@@ -230,7 +232,7 @@ plan_audit <- function(
     mustWork = TRUE
   ))
   audit <- audit_project(root, include, exclude, max_expansions,
-                         min_block_tokens = min_block_tokens)
+                         min_block_tokens = min_block_tokens, equivalence_levels = equivalence_levels)
   paths <- vapply(audit$scripts, `[[`, "", "path")
   order <- plan_characters(order, "order")
   skip <- plan_characters(skip, "skip")

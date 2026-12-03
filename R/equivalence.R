@@ -11,7 +11,23 @@ equivalence_locals <- function(expr) {
   ))
 }
 
-equivalence_tokens <- function(tree, definitions) {
+equivalence_levels_checked <- function(levels) {
+  available <- c("L0", "L1", "L2")
+  if (!is.character(levels) || anyNA(levels) || any(!levels %in% available)) {
+    stop("equivalence_levels must contain only L0, L1, or L2.", call. = FALSE)
+  }
+  available[available %in% levels]
+}
+
+equivalence_cli_levels <- function(value) {
+  if (is.null(value)) return(character())
+  if (!grepl("^L[012](,L[012])*$", value)) {
+    stop("--equivalence requires a comma-separated list of L0, L1 or L2.", call. = FALSE)
+  }
+  strsplit(value, ",", fixed = TRUE)[[1L]]
+}
+
+equivalence_tokens <- function(tree, definitions, levels) {
   data <- tree$data
   expr_rows <- data$token %in% c("expr", "expr_or_assign_or_help")
   row_by_id <- integer(max(data$id))
@@ -221,6 +237,9 @@ equivalence_tokens <- function(tree, definitions) {
     alpha <- unlist(renamed, use.names = FALSE)
     text <- token_text[rows]
     text[alpha != 0L] <- ""
+    signatures <- list()
+    if ("L1" %in% levels) signatures$L1 <- key_components(as.list(text), as.list(alpha))
+    if (!"L2" %in% levels) return(signatures)
     types <- rep("", length(rows))
     literals <- which(data$token[rows] %in% c("STR_CONST", "NUM_CONST"))
     for (i in literals) {
@@ -234,21 +253,28 @@ equivalence_tokens <- function(tree, definitions) {
       }
       text[[i]] <- ""
     }
-    alpha_text <- token_text[rows]
-    alpha_text[alpha != 0L] <- ""
-    list(
-      L1 = key_components(as.list(alpha_text), as.list(alpha)),
-      L2 = key_components(as.list(text), as.list(alpha), as.list(types))
-    )
+    signatures$L2 <- key_components(as.list(text), as.list(alpha), as.list(types))
+    signatures
   }
 
   entity <- function(row, kind, key, name = NULL) {
     rows <- terminals(row)
+    l0 <- if (kind == "block" || "L0" %in% levels) key_components(as.list(token_text[rows]))
+    signatures <- if ("L0" %in% levels) list(L0 = l0) else list()
+    if (any(c("L1", "L2") %in% levels)) {
+      signatures <- c(signatures, normalize(row, rows, parent_bindings(row)))
+    }
+    if (kind == "block") {
+      group <- key_components("block", script_key(tree$script), l0)
+      if (nchar(group, type = "bytes") > 10000L) {
+        group <- key_components("block", script_key(tree$script), astr_hash(group)[[1L]])
+      }
+      key <- key_components(group, number_key(block_keys, group))
+    }
     list(
       key = key, kind = kind, script = tree$script, name = name,
       location = tree$location(data$id[[row]]), token_count = length(rows),
-      signatures = c(list(L0 = key_components(as.list(token_text[rows]))),
-                     normalize(row, rows, parent_bindings(row)))
+      signatures = signatures
     )
   }
   functions <- lapply(definitions, function(definition) {
@@ -256,19 +282,11 @@ equivalence_tokens <- function(tree, definitions) {
   })
   roots <- which(expr_rows & data$parent == 0L)
   block_keys <- new.env(parent = emptyenv())
-  blocks <- lapply(roots, function(row) {
-    value <- entity(row, "block", "")
-    group <- key_components("block", script_key(tree$script), value$signatures$L0)
-    if (nchar(group, type = "bytes") > 10000L) {
-      group <- key_components("block", script_key(tree$script), astr_hash(group)[[1L]])
-    }
-    value$key <- key_components(group, number_key(block_keys, group))
-    value
-  })
+  blocks <- lapply(roots, entity, kind = "block", key = "")
   c(functions, blocks)
 }
 
-join_equivalence <- function(summaries, minimum, forbidden) {
+join_equivalence <- function(summaries, minimum, forbidden, levels) {
   entities <- unlist(lapply(summaries, `[[`, "equivalence"), recursive = FALSE, use.names = FALSE)
   entities <- Filter(function(entity) entity$kind == "function" || entity$token_count >= minimum, entities)
   member <- function(entity) entity[setdiff(names(entity), "signatures")]
@@ -276,19 +294,20 @@ join_equivalence <- function(summaries, minimum, forbidden) {
   for (entity in entities) {
     if (!is.null(entity$signatures$reason)) {
       excluded[[length(excluded) + 1L]] <- list(
-        member = member(entity), levels = list("L1", "L2"), reason = entity$signatures$reason
+        member = member(entity), levels = as.list(intersect(levels, c("L1", "L2"))),
+        reason = entity$signatures$reason
       )
     }
   }
   classes <- findings <- evaluations <- list()
-  for (level in c("L0", "L1", "L2")) {
+  for (level in levels) {
     supported <- Filter(function(entity) !is.null(entity$signatures[[level]]), entities)
     group_keys <- vapply(supported, function(entity) {
       key_components(entity$kind, entity$signatures[[level]])
     }, "")
     groups <- Filter(function(indices) length(indices) > 1L,
                      split(seq_along(supported), group_keys))
-    for (indices in unname(groups)) {
+    for (indices in unname(groups[sort_keys(names(groups))])) {
       members <- lapply(supported[indices], member)
       kind <- members[[1L]]$kind
       keys <- vapply(members, `[[`, "", "key")
