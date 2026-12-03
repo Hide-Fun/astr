@@ -218,6 +218,12 @@ analyze_flow <- function(tree, ast, rule_index, root, limit) {
     rows <- tree$children(id)
     tokens <- tree$data$token[rows]
     exprs <- children_expr(id)
+    if (!tree$has_ast(id)) {
+      reason <- "syntax_alignment_unresolved"
+      add_diagnostic(reason, id, "Expression could not be aligned with the parsed AST.")
+      scan_isolated(exprs, states, context, reason, piped)
+      return(lapply(states, invalidate_state, reason = reason))
+    }
     expression <- tree$ast(id)
     if (any(tokens %in% c("PIPE", "SPECIAL"))) {
       add_diagnostic(
@@ -228,7 +234,7 @@ analyze_flow <- function(tree, ast, rule_index, root, limit) {
       scan_isolated(exprs, states, context, "pipe_unsupported", piped = TRUE)
       return(lapply(states, invalidate_state, reason = "pipe_unsupported"))
     }
-    if ("FUNCTION" %in% tokens) {
+    if (any(is_function_token(tokens))) {
       # A definition is inspected, but does not execute in the outer state.
       isolated <- list(
         env = list(),

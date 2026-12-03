@@ -84,3 +84,35 @@ test_that("audit identities are independent of script enumeration order", {
     x[c("key", "md5")]
   }))
 })
+
+test_that("native pipes retain the original call and argument locations", {
+  skip_if(getRversion() < "4.2.0")
+  source <- c(
+    'readRDS("in.rds") |> saveRDS(file = "out.rds")',
+    'readRDS("in.rds") |> f(y = _, z = readRDS("other.rds"))',
+    'readRDS("in.rds") |> f(side |> g(z = _)) |> h()'
+  )
+  ast <- parse(text = source, keep.source = TRUE)
+  data <- utils::getParseData(ast)
+  children <- split(seq_len(nrow(data)), data$parent)
+  indexed <- index_parse_ast(ast, data, function(id) children[[as.character(id)]])
+  expr_ids <- as.character(data$id[data$token == "expr"])
+  expect_true(all(vapply(expr_ids, exists, logical(1), envir = indexed, inherits = FALSE)))
+
+  root <- project(list("main.R" = source))
+  result <- audit_project(root)
+  calls <- vapply(result$io, `[[`, "", "call")
+  expect_true('saveRDS(file = "out.rds")' %in% calls)
+  expect_true('readRDS("other.rds")' %in% calls)
+  expect_length(result$io, 5L)
+})
+
+test_that("shorthand functions and member accesses preserve nested IO scopes", {
+  root <- project(list("main.R" = paste0(
+    "f <- ", intToUtf8(92L), '(x) readRDS("object.rds")$value'
+  )))
+  result <- audit_project(root)
+  expect_identical(result$definitions[[1L]]$name, "f")
+  expect_identical(result$io[[1L]]$context, list("function"))
+  expect_identical(result$io[[1L]]$path$candidates[[1L]]$reachability, "deferred")
+})

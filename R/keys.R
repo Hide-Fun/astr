@@ -88,7 +88,7 @@ script_identities <- function(tree, io, io_nodes, rule_index) {
     list()
   }
 
-  definitions <- lapply(which(data$token == "FUNCTION"), function(token) {
+  definitions <- lapply(which(is_function_token(data$token)), function(token) {
     id <- data$parent[[token]]
     row <- row_by_id[[id]]
     parent <- data$parent[[row]]
@@ -102,8 +102,9 @@ script_identities <- function(tree, io, io_nodes, rule_index) {
       rhs <- if (right) 1L else 2L
       if (expressions[[rhs]] == row &&
           any(assignment %in% c("LEFT_ASSIGN", "RIGHT_ASSIGN", "EQ_ASSIGN"))) {
-        target <- tree$ast(data$id[[expressions[[3L - rhs]]]])
-        if (is.symbol(target)) {
+        target_id <- data$id[[expressions[[3L - rhs]]]]
+        target <- tree$ast(target_id)
+        if (tree$has_ast(target_id) && is.symbol(target)) {
           name <- as.character(target)
         }
       }
