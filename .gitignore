@@ -3,3 +3,5 @@
 /.astr/
 /*.Rcheck/
 /astr_*.tar.gz
+/GOAL.md
+.DS_Store
