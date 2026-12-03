@@ -11,7 +11,7 @@
       "required": ["astr_version", "schema_version", "key_version", "r_version", "os", "hash_algorithm", "rules_hash", "policy_hash", "parameters", "sources"],
       "properties": {
         "astr_version": {"type": "string"}, "schema_version": {"const": "0.5.0"},
-        "key_version": {"const": 1}, "r_version": {"type": "string"}, "os": {"type": "string"},
+        "key_version": {"enum": [1, 2]}, "r_version": {"type": "string"}, "os": {"type": "string"},
         "hash_algorithm": {"const": "md5"}, "rules_hash": {"$ref": "#/$defs/md5"},
         "policy_hash": {"anyOf": [{"$ref": "#/$defs/md5"}, {"type": "null"}]},
         "parameters": {"type": "object"},

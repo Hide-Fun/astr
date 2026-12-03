@@ -717,6 +717,8 @@ astr check . --baseline .astr/baseline.json --fail-on new
 
 `--fail-on new` は新たに `holds` になった警告で終了コード `1` を返します。baseline がなければ、現在 `holds` の警告が対象です。対応不明の警告は抑止を保留します。`any` はすべての警告を対象にし、`none` は判定結果だけを出します。比較条件が異なる場合はいずれも終了コード `2` です。規則や policy の変更時は、変更内容と baseline の更新を人が一緒に確認します。
 
+キー仕様2では、匿名関数のキーに `<anonymous>` と同じ親スコープ内での出現順を含めます。キー仕様1で作成した baseline を使っている場合は、現行版で監査し、指摘を確認してから baseline を作り直します。
+
 R API は `baseline_audit()` と `check_audit()` です。JSONは [baseline.schema.json](inst/schema/baseline.schema.json) と [check.schema.json](inst/schema/check.schema.json) で定義しています。[inst/templates](inst/templates) に Claude Code の PostToolUse、pre-commit、AGENTS.md・CLAUDE.md に貼る手順の例があります。
 
 ### ファイル要約の再利用

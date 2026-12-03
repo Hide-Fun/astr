@@ -1,5 +1,6 @@
 .astr_version <- "0.0.9"
 .astr_audit_schema <- "0.5.0"
+.astr_key_version <- 2L
 
 #' Inspect File Input and Output Candidates Without Running Code
 #'
@@ -302,7 +303,7 @@ audit_project <- function(
     inputs = list(
       astr_version = .astr_version,
       schema_version = .astr_audit_schema,
-      key_version = 1L,
+      key_version = .astr_key_version,
       r_version = as.character(getRversion()),
       os = unname(Sys.info()[["sysname"]]),
       hash_algorithm = "md5",

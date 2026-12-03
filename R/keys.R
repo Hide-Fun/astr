@@ -125,9 +125,12 @@ script_identities <- function(tree, io, io_nodes, rule_index) {
       }
       ancestor
     }
-    group <- key_components("definition", script, scope, name)
+    # The anonymous marker is an array so a quoted name with the same spelling
+    # remains a distinct symbol and has its own occurrence counter.
+    key_name <- if (is.null(name)) list("<anonymous>") else name
+    group <- key_components("definition", script, scope, key_name)
     ordinal <- number_key(counts, group)
-    assign(as.character(id), c(scope, list(list(name, ordinal))), scopes)
+    assign(as.character(id), c(scope, list(list(key_name, ordinal))), scopes)
     list(
       key = key_components(group, ordinal),
       identity_group = group,
