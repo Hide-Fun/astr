@@ -15,6 +15,8 @@
 #' Use \code{--help} for usage. Without an output path scan and plan write JSON to
 #' standard output. Run prints the saved audit path; target output goes to its logs.
 #' Visualize prints the HTML output path.
+#' The \code{diff BASE_AUDIT HEAD_AUDIT} command compares saved audits and accepts
+#' \code{--output FILE}. Incompatible inputs return status 2 with JSON reasons.
 #' Tool errors are written to standard error.
 #'
 #' @param args Character vector of command line arguments.
@@ -36,6 +38,7 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
           "       astr plan ROOT [scan options] [--timeout SECONDS] [--config FILE]\n",
           "       astr run PLAN --output-dir DIRECTORY [--strict]\n",
           "       astr visualize AUDIT --output FILE [--baseline AUDIT] [--title TEXT]\n",
+          "       astr diff BASE_AUDIT HEAD_AUDIT [--output FILE]\n",
           "Paths for --include and --exclude are relative to ROOT; both options may repeat.\n",
           "scan, plan, and visualize do not execute target code. run uses a fresh protected copy on macOS.\n",
           "Without --output, scan/plan JSON is written to stdout.\n",
@@ -46,14 +49,25 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
       }
       if (
         length(args) < 2L ||
-          !args[[1L]] %in% c("scan", "plan", "run", "visualize")
+          !args[[1L]] %in% c("scan", "plan", "run", "visualize", "diff")
       ) {
         stop(
-          "Expected scan, plan, run, or visualize. Use --help.",
+          "Expected scan, plan, run, visualize, or diff. Use --help.",
           call. = FALSE
         )
       }
       command <- args[[1L]]
+      if (command == "diff") {
+        if (length(args) != 3L &&
+            !(length(args) == 5L && identical(args[[4L]], "--output"))) {
+          stop("diff requires BASE_AUDIT HEAD_AUDIT, optionally with --output FILE.",
+            call. = FALSE
+          )
+        }
+        result <- diff_audits(args[[2L]], args[[3L]])
+        write_json_document(result, if (length(args) == 5L) args[[5L]] else "")
+        return(if (result$status == "completed") 0L else 2L)
+      }
       if (command == "visualize") {
         options <- list()
         i <- 3L

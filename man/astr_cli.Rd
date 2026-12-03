@@ -31,5 +31,7 @@ It does not execute target code or require the original project or logs.
 Use \code{--help} for usage. Without an output path scan and plan write JSON to
 standard output. Run prints the saved audit path; target output goes to its logs.
 Visualize prints the HTML output path.
+The \code{diff BASE_AUDIT HEAD_AUDIT} command compares saved audits and accepts
+\code{--output FILE}. Incompatible inputs return status 2 with JSON reasons.
 Tool errors are written to standard error.
 }

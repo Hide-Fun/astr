@@ -680,3 +680,11 @@ Rscript tools/benchmark-scan.R work/bench/scan.json
 ```
 
 出力先の後に、スクリプト数、各スクリプトのファイルI/O数、`source()` チェーンあたりのスクリプト数、分岐群の数、反復回数を指定できます。既定値は順に `200 10 10 2 3` です。変更前後を同じ環境と設定で計測し、各回の時間と中央値を比較します。
+
+### 保存済み監査の差分
+
+```sh
+astr diff base.json head.json --output diff.json
+```
+
+`diff` は保存済み監査を比較します。Rからは `diff_audits(base, head)` を使えます。出力は [diff.schema.json](inst/schema/diff.schema.json) で定義しています。エンティティごとに追加・削除・変更・変更なし・対応不明を記録し、指摘には判定の遷移も付きます。比較条件が異なる場合は理由をJSONに記録し、終了コード `2` を返します。
