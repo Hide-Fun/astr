@@ -35,6 +35,7 @@
       }
     }},
     "symbols": {"$ref": "symbols.schema.json"},
+    "equivalence": {"$ref": "equivalence.schema.json"},
     "derived_rules": {"type": "array", "items": {"$ref": "#/$defs/derived_rule"}},
     "tool": {
       "type": "object", "additionalProperties": false,
@@ -50,7 +51,8 @@
       "properties": {
         "include": {"$ref": "#/$defs/strings"}, "exclude": {"$ref": "#/$defs/strings"},
         "working_directory": {"type": "string"}, "encoding": {"const": "UTF-8"},
-        "max_expansions": {"type": "integer", "minimum": 1, "maximum": 10000}
+        "max_expansions": {"type": "integer", "minimum": 1, "maximum": 10000},
+        "min_block_tokens": {"type": "integer", "minimum": 1}
       }
     },
     "files": {
@@ -293,6 +295,7 @@
         "cycle_ids": {"$ref": "#/$defs/strings"}, "operation_ids": {"$ref": "#/$defs/strings"},
         "run_ids": {"$ref": "#/$defs/strings"}, "version_ids": {"$ref": "#/$defs/strings"},
         "definition_keys": {"$ref": "#/$defs/strings"},
+        "equivalence_key": {"type": "string"},
         "binding_keys": {"$ref": "#/$defs/strings"},
         "rule_evidence": {"$ref": "#/$defs/rule_evidence"}
       }

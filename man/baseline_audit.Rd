@@ -4,12 +4,14 @@
 \alias{baseline_audit}
 \title{Record the current findings as an audit baseline}
 \usage{
-baseline_audit(root, file = NULL)
+baseline_audit(root, file = NULL, min_block_tokens = 8L)
 }
 \arguments{
 \item{root}{Project directory to scan.}
 
 \item{file}{Optional output path for the baseline JSON.}
+
+\item{min_block_tokens}{Structural block length passed to \code{audit_project()}.}
 }
 \value{
 A baseline list with comparison inputs, findings and IO identities.

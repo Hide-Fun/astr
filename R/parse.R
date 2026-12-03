@@ -231,6 +231,7 @@ summarize_script <- function(input, rule_index, limit) {
   empty_summary <- function() {
     list(
       script = script, io = list(), definitions = list(), program = list(), shadows = character(),
+      equivalence = list(),
       symbols = list(bindings = list(), references = list(), uncertainty = list()),
       diagnostics = input$diagnostics
     )
@@ -346,6 +347,7 @@ summarize_script <- function(input, rule_index, limit) {
   tree$pipe_calls <- analyzed$pipe_calls
   identities <- script_identities(tree, analyzed$io, analyzed$io_nodes, rule_index)
   symbols <- compile_script_symbols(tree, identities$definitions, shadows)
+  equivalence <- equivalence_tokens(tree, identities$definitions)
   definition_keys <- stats::setNames(
     vapply(identities$definitions, `[[`, "", "key"),
     as.character(vapply(identities$definitions, `[[`, 1L, "node"))
@@ -355,11 +357,13 @@ summarize_script <- function(input, rule_index, limit) {
     definition$node <- definition$owner <- NULL
     definition
   })
+  identities <- hash_static_identities(identities$definitions, identities$io)
   list(
     script = script, io = identities$io, definitions = identities$definitions,
     program = compile_script_program(tree, analyzed$io, analyzed$io_nodes, rule_index, definition_keys),
     shadows = shadows,
     symbols = symbols,
+    equivalence = equivalence,
     diagnostics = analyzed$diagnostics
   )
 }

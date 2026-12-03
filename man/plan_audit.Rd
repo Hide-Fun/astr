@@ -14,7 +14,8 @@ plan_audit(
   settings = list(),
   timeout = 60,
   rscript = file.path(R.home("bin"), "Rscript"),
-  library_paths = .libPaths()
+  library_paths = .libPaths(),
+  min_block_tokens = 8L
 )
 }
 \arguments{
@@ -37,6 +38,8 @@ plan_audit(
 \item{rscript}{Path to the Rscript executable.}
 
 \item{library_paths}{Existing library directories to use in each worker.}
+
+\item{min_block_tokens}{Structural block length, as for \code{audit_project()}.}
 }
 \value{
 An execution plan containing the static audit, execution conditions, ordering evidence, and per-script entries.

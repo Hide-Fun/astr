@@ -11,7 +11,8 @@ audit_project(
   max_expansions = 100L,
   cache = NULL,
   cache_limit = 10000L,
-  jobs = 1L
+  jobs = 1L,
+  min_block_tokens = 8L
 )
 }
 \arguments{
@@ -29,6 +30,9 @@ under an excluded directory.}
 \item{cache_limit}{Maximum number of saved file summaries.}
 
 \item{jobs}{Maximum number of workers preparing file summaries.}
+
+\item{min_block_tokens}{Minimum number of tokens for a top-level expression
+to participate in structural equivalence.}
 }
 \value{
 A list with schema version, configuration, file inventory, script statuses, stable identities, function definitions, a symbol index, derived I/O rules, input fingerprints,

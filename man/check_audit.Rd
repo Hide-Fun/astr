@@ -10,7 +10,8 @@ check_audit(
   fail_on = c("new", "any", "none"),
   cache = file.path(root, ".astr", "cache"),
   cache_limit = 10000L,
-  jobs = 1L
+  jobs = 1L,
+  min_block_tokens = 8L
 )
 }
 \arguments{
@@ -24,6 +25,8 @@ check_audit(
 
 \item{cache, cache_limit, jobs}{Summary cache and worker settings passed to
 \code{audit_project()}.}
+
+\item{min_block_tokens}{Structural block length passed to \code{audit_project()}.}
 }
 \value{
 A list with status, exit code, reasons and warning counts.

@@ -50,6 +50,7 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
           "       astr check ROOT [--baseline FILE] [--fail-on new|any|none] [--output FILE]\n",
           "       astr impact AUDIT (file:start-end ... | --diff) [--base-audit FILE] [--depth N] [--output FILE]\n",
           "Scan/check options: --cache DIR | --no-cache, --cache-limit N, --jobs N.\n",
+          "Scan/plan/baseline/check option: --min-block-tokens N.\n",
           "Paths for --include and --exclude are relative to ROOT; both options may repeat.\n",
           "scan, plan, and visualize do not execute target code. run uses a fresh protected copy on macOS.\n",
           "Without --output, scan/plan JSON is written to stdout.\n",
@@ -199,6 +200,7 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
           "--exclude",
           "--output",
           "--max-expansions",
+          "--min-block-tokens",
           if (command == "plan") c("--timeout", "--config"),
           if (command == "scan") c("--cache", "--cache-limit", "--jobs")
         )
@@ -206,7 +208,7 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
           stop("Unknown option or missing value: ", option, call. = FALSE)
         }
         value <- args[[i + 1L]]
-        if (option %in% c("--cache", "--cache-limit", "--jobs")) {
+        if (option %in% c("--cache", "--cache-limit", "--jobs", "--min-block-tokens")) {
           if (!is.null(summary_options[[option]])) stop("Repeated option: ", option, call. = FALSE)
           summary_options[[option]] <- value
         }
@@ -282,7 +284,8 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
               root = root,
               include = include,
               exclude = exclude,
-              max_expansions = max_expansions
+              max_expansions = max_expansions,
+              min_block_tokens = suppressWarnings(as.numeric(summary_options[["--min-block-tokens"]] %or% 8L))
             ),
             config
           )
@@ -294,7 +297,8 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
           root, include, exclude, max_expansions,
           cache = summary_cache_option(summary_options),
           cache_limit = suppressWarnings(as.numeric(summary_options[["--cache-limit"]] %or% 10000L)),
-          jobs = suppressWarnings(as.numeric(summary_options[["--jobs"]] %or% 1L))
+          jobs = suppressWarnings(as.numeric(summary_options[["--jobs"]] %or% 1L)),
+          min_block_tokens = suppressWarnings(as.numeric(summary_options[["--min-block-tokens"]] %or% 8L))
         )
         write_audit(result, output)
       }

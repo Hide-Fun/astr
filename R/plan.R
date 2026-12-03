@@ -147,6 +147,7 @@ dependency_order <- function(audit, scripts, settings) {
 #' @param exclude Root-relative files or directory prefixes excluded from discovery and the working copy.
 #'
 #' @param max_expansions Static-analysis expansion limit, as for \code{audit_project()}.
+#' @param min_block_tokens Structural block length, as for \code{audit_project()}.
 #'
 #' @param order Optional explicit order containing every planned script exactly once.
 #'
@@ -199,7 +200,8 @@ plan_audit <- function(
   settings = list(),
   timeout = 60,
   rscript = file.path(R.home("bin"), "Rscript"),
-  library_paths = .libPaths()
+  library_paths = .libPaths(),
+  min_block_tokens = 8L
 ) {
   if (
     !is.numeric(timeout) ||
@@ -227,7 +229,8 @@ plan_audit <- function(
     winslash = "/",
     mustWork = TRUE
   ))
-  audit <- audit_project(root, include, exclude, max_expansions)
+  audit <- audit_project(root, include, exclude, max_expansions,
+                         min_block_tokens = min_block_tokens)
   paths <- vapply(audit$scripts, `[[`, "", "path")
   order <- plan_characters(order, "order")
   skip <- plan_characters(skip, "skip")

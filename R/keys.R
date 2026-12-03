@@ -177,7 +177,7 @@ script_identities <- function(tree, io, io_nodes, rule_index) {
   list(definitions = definitions, io = io)
 }
 
-finalize_static_identities <- function(definitions, io) {
+hash_static_identities <- function(definitions, io) {
   io_identity <- lapply(io, `[[`, "identity")
   contents <- c(
     lapply(definitions, `[[`, "content"),
@@ -186,23 +186,33 @@ finalize_static_identities <- function(definitions, io) {
   )
   unique_contents <- unique(unlist(contents, use.names = FALSE))
   hashes <- astr_hash(as.list(unique_contents))[match(contents, unique_contents)]
-  counts <- new.env(parent = emptyenv())
   for (i in seq_along(definitions)) {
     definitions[[i]]$content_hash <- hashes[[i]]
     definitions[[i]]$content <- NULL
   }
   for (i in seq_along(io)) {
-    identity <- io_identity[[i]]
+    io[[i]]$identity <- list(
+      scope = io_identity[[i]]$scope,
+      path_hash = hashes[[length(definitions) + length(io) + i]]
+    )
+    io[[i]]$content_hash <- hashes[[length(definitions) + i]]
+  }
+  list(definitions = definitions, io = io)
+}
+
+finalize_static_identities <- function(io) {
+  counts <- new.env(parent = emptyenv())
+  for (i in seq_along(io)) {
+    identity <- io[[i]]$identity
     group <- key_components(
       "io", script_key(io[[i]]$script), identity$scope, io[[i]]$rule, io[[i]]$operation,
-      hashes[[length(definitions) + length(io) + i]]
+      identity$path_hash
     )
     io[[i]]$identity <- NULL
     io[[i]]$key <- key_components(group, number_key(counts, group))
     io[[i]]$identity_group <- group
-    io[[i]]$content_hash <- hashes[[length(definitions) + i]]
   }
-  list(definitions = definitions, io = io)
+  io
 }
 
 file_key <- function(path, unresolved = FALSE) {

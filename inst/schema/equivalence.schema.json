@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "astr structural equivalence",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["classes", "excluded"],
+  "properties": {
+    "classes": {
+      "type": "array", "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["key", "level", "kind", "members"],
+        "properties": {
+          "key": {"type": "string"},
+          "level": {"enum": ["L0", "L1", "L2"]},
+          "kind": {"$ref": "#/$defs/kind"},
+          "members": {"type": "array", "minItems": 2, "items": {"$ref": "#/$defs/member"}}
+        }
+      }
+    },
+    "excluded": {
+      "type": "array", "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["member", "levels", "reason"],
+        "properties": {
+          "member": {"$ref": "#/$defs/member"},
+          "levels": {"const": ["L1", "L2"]},
+          "reason": {"type": "string"}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "kind": {"enum": ["block", "function"]},
+    "member": {
+      "type": "object", "additionalProperties": false,
+      "required": ["key", "kind", "script", "name", "location", "token_count"],
+      "properties": {
+        "key": {"type": "string"},
+        "kind": {"$ref": "#/$defs/kind"},
+        "script": {"type": "string"},
+        "name": {"type": ["string", "null"]},
+        "location": {"$ref": "audit.schema.json#/$defs/location"},
+        "token_count": {"type": "integer", "minimum": 1}
+      }
+    }
+  }
+}

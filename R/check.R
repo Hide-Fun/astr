@@ -11,10 +11,11 @@ baseline_identity <- function(entities) {
 #'
 #' @param root Project directory to scan.
 #' @param file Optional output path for the baseline JSON.
+#' @param min_block_tokens Structural block length passed to \code{audit_project()}.
 #' @returns A baseline list with comparison inputs, findings and IO identities.
 #' @export
-baseline_audit <- function(root, file = NULL) {
-  audit <- audit_project(root)
+baseline_audit <- function(root, file = NULL, min_block_tokens = 8L) {
+  audit <- audit_project(root, min_block_tokens = min_block_tokens)
   findings <- lapply(audit$findings, function(finding) {
     finding[c("key", "determination")]
   })
@@ -61,11 +62,13 @@ is_baseline <- function(baseline) {
 #'   \code{"any"} for all warnings, or \code{"none"} for reporting only.
 #' @param cache,cache_limit,jobs Summary cache and worker settings passed to
 #'   \code{audit_project()}.
+#' @param min_block_tokens Structural block length passed to \code{audit_project()}.
 #' @returns A list with status, exit code, reasons and warning counts.
 #' @export
 check_audit <- function(
   root, baseline = NULL, fail_on = c("new", "any", "none"),
-  cache = file.path(root, ".astr", "cache"), cache_limit = 10000L, jobs = 1L
+  cache = file.path(root, ".astr", "cache"), cache_limit = 10000L, jobs = 1L,
+  min_block_tokens = 8L
 ) {
   fail_on <- match.arg(fail_on)
   result <- list(
@@ -77,7 +80,8 @@ check_audit <- function(
   if (is.character(baseline)) {
     baseline <- read_saved_audit(baseline)
   }
-  audit <- audit_project(root, cache = cache, cache_limit = cache_limit, jobs = jobs)
+  audit <- audit_project(root, cache = cache, cache_limit = cache_limit, jobs = jobs,
+                         min_block_tokens = min_block_tokens)
   result$meta <- audit$meta
   if (has_baseline) {
     result$reasons <- if (is_baseline(baseline)) {
@@ -95,14 +99,15 @@ check_audit <- function(
   previous <- baseline$findings
   known <- vapply(previous, `[[`, "", "determination")
   names(known) <- vapply(previous, `[[`, "", "key")
-  uncertain <- if (has_baseline) {
-    unmatched_entity_keys(c(
-      compare_entities(baseline$io, baseline_identity(audit$io)),
-      compare_entities(baseline$definitions %or% list(), baseline_identity(audit$definitions))
-    ))
+  warnings <- Filter(function(x) identical(x$severity, "warning"), audit$findings)
+  unmatched <- function(previous, entities) {
+    current <- baseline_identity(entities)
+    if (!identical(previous, current)) unmatched_entity_keys(compare_entities(previous, current))
+  }
+  uncertain <- if (has_baseline && length(warnings)) {
+    c(unmatched(baseline$io, audit$io), unmatched(baseline$definitions %or% list(), audit$definitions))
   }
   io_keys <- stats::setNames(vapply(audit$io, `[[`, "", "key"), vapply(audit$io, `[[`, "", "id"))
-  warnings <- Filter(function(x) identical(x$severity, "warning"), audit$findings)
   warnings <- warnings[order(enc2utf8(vapply(warnings, `[[`, "", "key")), method = "radix")]
   result$warnings <- lapply(warnings, function(warning) {
     keys <- c(
@@ -135,6 +140,7 @@ audit_guard_cli <- function(command, root, args) {
   allowed <- if (command == "baseline") "--output" else {
     c("--output", "--baseline", "--fail-on", "--cache", "--cache-limit", "--jobs")
   }
+  allowed <- c(allowed, "--min-block-tokens")
   options <- list()
   i <- 1L
   while (i <= length(args)) {
@@ -153,11 +159,12 @@ audit_guard_cli <- function(command, root, args) {
     i <- i + 2L
   }
   output <- options[["--output"]]
+  minimum <- suppressWarnings(as.numeric(options[["--min-block-tokens"]] %or% 8L))
   if (command == "baseline") {
     if (is.null(output) || !nzchar(output)) {
       stop("baseline requires --output FILE.", call. = FALSE)
     }
-    baseline_audit(root, output)
+    baseline_audit(root, output, min_block_tokens = minimum)
     return(0L)
   }
   cache <- summary_cache_option(options, file.path(root, ".astr", "cache"))
@@ -165,7 +172,8 @@ audit_guard_cli <- function(command, root, args) {
     root, options[["--baseline"]], options[["--fail-on"]] %or% "new",
     cache = cache,
     cache_limit = suppressWarnings(as.numeric(options[["--cache-limit"]] %or% 10000L)),
-    jobs = suppressWarnings(as.numeric(options[["--jobs"]] %or% 1L))
+    jobs = suppressWarnings(as.numeric(options[["--jobs"]] %or% 1L)),
+    min_block_tokens = minimum
   )
   write_json_document(result, output %or% "")
   result$exit_code

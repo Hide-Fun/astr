@@ -18,6 +18,8 @@
 #'   under an excluded directory.
 #' @param cache_limit Maximum number of saved file summaries.
 #' @param jobs Maximum number of workers preparing file summaries.
+#' @param min_block_tokens Minimum number of tokens for a top-level expression
+#'   to participate in structural equivalence.
 #' @param max_expansions Integer from 1 to 10000. Bounds alternative states, candidate counts, vector sizes, evaluation steps per expression, and the total unrolled loop states per source file. Expression depth is bounded by the smaller of this value and 50. String computations also use a conservative 1 MiB bound.
 #'
 #' @details
@@ -76,7 +78,8 @@ audit_project <- function(
   max_expansions = 100L,
   cache = NULL,
   cache_limit = 10000L,
-  jobs = 1L
+  jobs = 1L,
+  min_block_tokens = 8L
 ) {
   if (
     !is.character(root) ||
@@ -102,11 +105,17 @@ audit_project <- function(
     )
   }
   max_expansions <- as.integer(max_expansions)
+  if (!is.numeric(min_block_tokens) || length(min_block_tokens) != 1L ||
+      !is.finite(min_block_tokens) || min_block_tokens < 1 ||
+      min_block_tokens > .Machine$integer.max || min_block_tokens != floor(min_block_tokens)) {
+    stop("min_block_tokens must be a positive integer.", call. = FALSE)
+  }
+  min_block_tokens <- as.integer(min_block_tokens)
   include <- relative_spec(include, "include")
   exclude <- relative_spec(unique(c(".astr", exclude)), "exclude")
   parameters <- list(
     include = as.list(include), exclude = as.list(exclude),
-    max_expansions = max_expansions
+    max_expansions = max_expansions, min_block_tokens = min_block_tokens
   )
   jobs <- summary_jobs(jobs)
   cache_config <- NULL
@@ -257,9 +266,7 @@ audit_project <- function(
   if (!is.null(cache_config)) {
     prune_summary_cache(cache_config)
   }
-  identities <- finalize_static_identities(definitions, io)
-  io <- identities$io
-  definitions <- identities$definitions
+  io <- finalize_static_identities(io)
   symbols <- join_script_symbols(summaries, scripts, root, max_expansions)
   derived <- derive_io_rules(summaries, definitions, io, symbols$index, max_expansions)
   joined <- join_source_values(
@@ -270,8 +277,10 @@ audit_project <- function(
   diagnostics <- joined$diagnostics
   relationships <- build_dependency_graph(io, scripts, root, policy$data)
   symbol_results <- build_symbol_findings(symbols, definitions)
-  findings <- c(relationships$findings, symbol_results$findings, joined$findings)
-  evaluations <- c(relationships$evaluations, symbol_results$evaluations, joined$evaluations)
+  equivalence <- join_equivalence(summaries, min_block_tokens, policy$data$forbid_equivalence)
+  findings <- c(relationships$findings, symbol_results$findings, joined$findings, equivalence$findings)
+  evaluations <- c(relationships$evaluations, symbol_results$evaluations, joined$evaluations,
+                   equivalence$evaluations)
   evaluations <- evaluations[order(
     enc2utf8(vapply(evaluations, `[[`, "", "key")), method = "radix"
   )]
@@ -309,11 +318,13 @@ audit_project <- function(
       exclude = as.list(exclude),
       working_directory = root,
       encoding = "UTF-8",
-      max_expansions = max_expansions
+      max_expansions = max_expansions,
+      min_block_tokens = min_block_tokens
     ),
     files = inventory$files,
     scripts = unname(scripts),
     definitions = definitions,
+    equivalence = equivalence[c("classes", "excluded")],
     symbols = symbols$index,
     derived_rules = derived$rules,
     exclusions = inventory$exclusions,
