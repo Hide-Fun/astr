@@ -297,7 +297,7 @@ audit_project <- function(
     tool = list(
       name = "astr",
       version = .astr_version,
-      rule_version = "5",
+      rule_version = "6",
       r_version = as.character(getRversion())
     ),
     mode = "static",

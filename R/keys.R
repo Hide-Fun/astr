@@ -150,9 +150,15 @@ script_identities <- function(tree, io, io_nodes, rule_index) {
     matched <- match_io_arguments(call, rule)
     path <- NULL
     if (!is.null(matched) && length(values) == length(matched$args)) {
-      index <- match(rule$argument, matched$names)
-      if (!is.na(index)) {
+      fields <- io_path_fields(rule)
+      index <- match(fields, matched$names)
+      selected <- which(!is.na(index))
+      if (length(fields) == 1L && length(selected)) {
         path <- normalize(values[[index]])
+      } else if (length(selected)) {
+        path <- lapply(selected, function(position) {
+          list(fields[[position]], normalize(values[[index[[position]]]]))
+        })
       }
     }
     io[[i]]$identity <- list(

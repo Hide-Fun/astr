@@ -100,7 +100,8 @@ derive_io_rules <- function(summaries, definitions, io, symbols, limit) {
           }
           items <- if (!is.null(base) && !is.null(node$path)) {
             list(list(rule = base$rule, operation = base$operation, resource = base$resource,
-              origin = base$key, path = node$path, trail = character(), reachability = "potential"))
+              origin = base$key, path = node$path, trail = character(), reachability = "potential",
+              file_or_command = isTRUE(node$file_or_command)))
           } else if (!is.null(callee)) {
             derived[[callee]]
           }
@@ -119,6 +120,7 @@ derive_io_rules <- function(summaries, definitions, io, symbols, limit) {
               key = item_key, definition = key, rule = item$rule,
               operation = item$operation, resource = item$resource, origin = item$origin,
               path = path, trail = c(key, item$trail),
+              file_or_command = isTRUE(item$file_or_command),
               reachability = if (reachability == "conditional" || item$reachability == "conditional") {
                 "conditional"
               } else "potential"
@@ -200,6 +202,11 @@ derived_io_records <- function(site, node, state, script, shadows, rules, root, 
       unknown_value("derived_binding_unresolved")
     } else {
       evaluate_path_operand(operand, state$env, shadows, limit)
+    }
+    if (isTRUE(rule$file_or_command) && value$kind == "constant" &&
+        is.character(value$value) && length(value$value) == 1L && !is.na(value$value) &&
+        grepl("[[:space:]]", value$value)) {
+      value <- unknown_value("file_or_command_unresolved")
     }
     path <- new_path_result(NULL)
     path <- add_path_value(path, value, list(

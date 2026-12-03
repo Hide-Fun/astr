@@ -94,7 +94,7 @@ runtime_source <- function(site, calls, job, rule, rules) {
           identical(x$name, identity$name) &&
             (is.null(identity$package) ||
               identical(x$package, identity$package)) &&
-            x$runtime_target == rule
+            identical(x$runtime_target, rule)
         },
         rules
       )
@@ -175,7 +175,7 @@ runtime_source <- function(site, calls, job, rule, rules) {
     candidates <- Filter(
       function(x) {
         compatible <- !is.null(rules[[x$rule]]) &&
-          rules[[x$rule]]$runtime_target == rule
+          identical(rules[[x$rule]]$runtime_target, rule)
         position <- result$location
         compatible &&
           x$script == result$path &&
@@ -216,7 +216,7 @@ new_runtime_observer <- function(job) {
   connection <- file(job$events_file, open = "a", encoding = "UTF-8")
   rules <- io_rules()
   primary <- Filter(
-    function(x) paste(x$package, x$name, sep = "::") == x$runtime_target,
+    function(x) identical(paste(x$package, x$name, sep = "::"), x$runtime_target),
     rules
   )
   primary[["base::setwd"]] <- list(

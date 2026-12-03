@@ -120,6 +120,7 @@ compile_script_program <- function(tree, io, io_nodes, rule_index, definition_ke
         node = id, location = tree$location(id), operand = operand,
         text = if (is.na(io_id)) tree$text(id),
         io_id = if (!is.na(io_id)) io_id,
+        file_or_command = isTRUE(selected$file_or_command),
         path = if (!is.null(selected) && is.null(selected$reason)) compile_path_operand(selected$expr)
       ))
     }

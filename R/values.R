@@ -15,6 +15,7 @@ path_functions <- function() {
     "paste",
     "paste0",
     "as.character",
+    "is.null",
     ":",
     "seq_len",
     "+",

@@ -32,6 +32,9 @@ join_source_values <- function(summaries, source_links, io, diagnostics, rules, 
     value <- evaluate_path_operand(node$path, state$env, shadows, limit)
     if (value$kind != "constant" || !is.character(value$value) ||
         length(value$value) != 1L || is.na(value$value)) return(invisible(NULL))
+    if (isTRUE(node$file_or_command) && grepl("[[:space:]]", value$value)) {
+      return(invisible(NULL))
+    }
     rule <- rules[[record$rule]]
     path <- record$path
     path["reason"] <- list(NULL)

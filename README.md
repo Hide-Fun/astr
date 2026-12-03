@@ -158,13 +158,20 @@ HTMLは生成時点の保存結果です。自動更新せず、必要なとき�
 | readrの読み込み | `read_csv()`、`read_csv2()`、`read_tsv()`、`read_delim()`、`read_table()`、`read_fwf()`、`read_log()`、`read_lines()`、`read_lines_raw()`、`read_file()`、`read_file_raw()`、`read_rds()` |
 | readrの書き込み | `write_csv()`、`write_csv2()`、`write_tsv()`、`write_delim()`、`write_excel_csv()`、`write_excel_csv2()`、`write_lines()`、`write_file()`、`write_rds()` |
 | readxlの読み込み | `read_excel()`、`read_xls()`、`read_xlsx()` |
+| data.table | `fread()`、`fwrite()` |
+| Arrow | Parquet、Feather、IPCの読み書き、`read_csv_arrow()`、`read_tsv_arrow()`、`read_delim_arrow()`、`read_json_arrow()`、`write_csv_arrow()`、`open_dataset()`、`write_dataset()` |
+| qs、writexl、openxlsx | `qread()`、`qsave()`、`write_xlsx()`、`read.xlsx()`、`write.xlsx()`、`loadWorkbook()`、`saveWorkbook()` |
+| jsonlite | `read_json()`、`write_json()` |
+| ggplot2 | `ggsave()` の `filename` と `path` |
 | コードの参照 | `source()`、`sys.source()` |
 | 図の出力先 | `pdf()`、`postscript()`、`svg()`、`png()`、`jpeg()`、`tiff()`、`bmp()`、`cairo_pdf()`、`cairo_ps()` |
 | raggの出力先 | `agg_png()`、`agg_jpeg()`、`agg_tiff()`、`agg_ppm()`、`agg_webp()`、`agg_webp_anim()` |
 
 readr・readxl・raggはastrの実行に必須ではありません。静的解析ではこれらを読み込まず、実行観測では対象コードがパッケージを読み込んだ時点で、その版に存在する対応APIへ観測を追加します。
 `library(readr)`後の`read_csv()`と、`readr::read_csv()`の両方を観測できます。
-`ggsave()`の出力は、内部で使われる対応デバイスから記録するため、`path`を含めた実際の出力先を取得します。`ggsave()`自体の静的なパス合成には未対応です。
+静的解析では `ggsave()` の `path` と `filename` を結合します。実行観測では、内部の対応デバイスを通じて実際の出力先を記録します。[ggplot2の引数仕様](https://ggplot2.tidyverse.org/reference/ggsave.html)
+
+`fread()` のコマンド入力や表データの文字列はファイル参照として扱いません。空白を含む `input` の解釈が確定しないときは未解決を記録します。
 
 構文エラーや読み込み失敗は対象一覧に残し、他のファイルの解析を続けます。
 未知の関数呼び出しは、その関数が入出力を行うか判断していないことを診断情報に残します。

@@ -145,7 +145,7 @@ io_rules <- function() {
       }
     }
   }
-  rules
+  c(rules, extra_io_rules())
 }
 
 match_io_arguments <- function(call, rule) {
@@ -204,11 +204,7 @@ path_argument <- function(call, rule) {
   if (is.null(matched)) {
     return(list(expr = NULL, reason = "argument_matching_unresolved"))
   }
-  index <- match(rule$argument, matched$names)
-  if (is.na(index)) {
-    return(list(expr = NULL, reason = "path_argument_omitted"))
-  }
-  list(expr = matched$args[[index]], reason = NULL)
+  select_io_path(matched, rule)
 }
 
 index_io_rules <- function(rules) {

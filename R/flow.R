@@ -107,6 +107,13 @@ analyze_flow <- function(tree, shadows, rule_index, limit) {
     } else {
       unknown_value(arg$reason)
     }
+    if (isTRUE(arg$file_or_command) && value$kind == "constant" &&
+        is.character(value$value) && length(value$value) == 1L &&
+        !is.na(value$value) && grepl("[[:space:]]", value$value)) {
+      value <- unknown_value(if (grepl("[\r\n]", value$value)) {
+        "literal_data_not_file"
+      } else "file_or_command_unresolved")
+    }
     if (
       isTRUE(rule$literal_input) &&
         value$kind == "constant" &&

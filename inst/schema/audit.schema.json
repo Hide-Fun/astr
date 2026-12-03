@@ -192,7 +192,8 @@
         "path": {"type": "object", "required": ["op"], "properties": {
           "op": {"enum": ["symbol", "literal", "call"]}
         }},
-        "reachability": {"enum": ["potential", "conditional"]}
+        "reachability": {"enum": ["potential", "conditional"]},
+        "file_or_command": {"type": "boolean"}
       }
     },
     "determination": {"enum": ["holds", "not_holds", "undetermined"]},
