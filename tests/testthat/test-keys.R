@@ -7,6 +7,10 @@ test_that("astr_hash preserves order and hashes UTF-8 and raw bytes", {
   expect_identical(astr_hash(list("abc", raw(), "\u00e9")), expected)
   expect_identical(astr_hash(list(as.raw(c(0xc3, 0xa9)))), expected[[3L]])
   expect_identical(astr_hash(list()), character())
+  path <- tempfile()
+  writeBin(charToRaw("abc"), path)
+  expect_identical(astr_hash(c(path, path), files = TRUE), rep(expected[[1L]], 2L))
+  expect_identical(astr_hash(character(), files = TRUE), character())
 })
 
 test_that("AST indexing preserves defaults, named arguments and rightward assignments", {

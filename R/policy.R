@@ -14,8 +14,11 @@ project_policy <- function(root) {
       dir.exists(path)) {
     stop(".astr/policy.json must be a file inside the project.", call. = FALSE)
   }
-  input <- jsonlite::fromJSON(path, simplifyVector = FALSE)
-  list(data = validate_policy(input), hash = unname(tools::md5sum(path))[[1L]])
+  connection <- file(path, "rb")
+  on.exit(close(connection), add = TRUE)
+  bytes <- readBin(connection, "raw", n = file.size(path))
+  input <- jsonlite::fromJSON(rawToChar(bytes), simplifyVector = FALSE)
+  list(data = validate_policy(input), hash = astr_hash(list(bytes))[[1L]])
 }
 
 validate_policy <- function(input) {

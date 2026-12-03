@@ -161,7 +161,7 @@ runtime_source <- function(site, calls, job, rule, rules) {
       end_line = values[[3L]],
       end_column = values[[6L]]
     )
-    checksum <- unname(tools::md5sum(filename))
+    checksum <- astr_hash(filename, files = TRUE)
     result["md5"] <- list(if (is.na(checksum)) NULL else checksum)
     expected <- Filter(function(x) x$path == result$path, job$scripts)
     if (
@@ -443,7 +443,10 @@ new_runtime_observer <- function(job) {
           is_within(destination$match_path, job$workspace) &&
           identical(destination$state$type, "file") &&
           utils::file_test("-f", destination$match_path)) {
-        checksum <- unname(tools::md5sum(destination$match_path))
+        checksum <- tryCatch(
+          suppressWarnings(astr_hash(destination$match_path, files = TRUE)),
+          error = function(error) NA_character_
+        )
         if (!is.na(checksum)) output_hash <- checksum
       }
       data <- list(

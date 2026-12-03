@@ -631,6 +631,8 @@ test_that("runtime findings distinguish observed versions and optionally hash ou
   second <- read_saved_audit(file.path(output, "audit.json"))
   expect_true(second$inputs$parameters$hash_outputs)
   duplicate <- finding(second, "duplicate_artifact", "holds")[[1L]]
+  expect_null(names(duplicate$operation_ids))
+  expect_null(names(duplicate$version_ids))
   expect_length(duplicate$version_ids, 2L)
   expect_length(duplicate$run_ids, 1L)
   versions <- indexed(second$runtime$versions)

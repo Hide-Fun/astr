@@ -1,22 +1,23 @@
-# Hash a batch of UTF-8 strings or raw byte vectors in input order.
-astr_hash <- function(values) {
+# Hash a batch of UTF-8 strings, raw byte vectors or existing files in input order.
+astr_hash <- function(values, files = FALSE) {
   if (!length(values)) {
     return(character())
   }
-  directory <- tempfile("astr-hash-")
-  if (!dir.create(directory, mode = "0700")) {
-    stop("Could not create the temporary hash directory.", call. = FALSE)
-  }
-  on.exit(unlink(directory, recursive = TRUE), add = TRUE)
-  files <- file.path(directory, seq_along(values))
-  for (i in seq_along(values)) {
-    value <- values[[i]]
-    if (!is.raw(value)) {
-      value <- charToRaw(enc2utf8(value))
+  paths <- values
+  if (!files) {
+    directory <- tempfile("astr-hash-")
+    if (!dir.create(directory, mode = "0700")) {
+      stop("Could not create the temporary hash directory.", call. = FALSE)
     }
-    writeBin(value, files[[i]])
+    on.exit(unlink(directory, recursive = TRUE), add = TRUE)
+    paths <- file.path(directory, seq_along(values))
+    for (i in seq_along(values)) {
+      value <- values[[i]]
+      if (!is.raw(value)) value <- charToRaw(enc2utf8(value))
+      writeBin(value, paths[[i]])
+    }
   }
-  unname(tools::md5sum(files))
+  unname(tools::md5sum(paths))
 }
 
 # JSON arrays preserve component boundaries, including names containing slashes

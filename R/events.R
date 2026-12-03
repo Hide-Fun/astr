@@ -746,12 +746,12 @@ runtime_observed_result <- function(plan, state) {
         use.names = FALSE
       ))),
       access_ids = list(),
-      file_ids = file_ids,
+      file_ids = unname(file_ids),
       dependency_ids = list(),
       cycle_ids = list(),
-      operation_ids = as.list(operation_ids),
+      operation_ids = unname(as.list(operation_ids)),
       run_ids = as.list(unique(vapply(observed, function(x) x$run_id, ""))),
-      version_ids = version_ids
+      version_ids = unname(version_ids)
     )
     if (identical(result$schema_version, .astr_audit_schema)) {
       finding$key <- finding_key(code, operation_ids)

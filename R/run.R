@@ -294,7 +294,7 @@ run_audit <- function(plan, output_dir, hash_outputs = FALSE) {
         identity$scope != "inside_root" ||
           !isTRUE(identity$state$exists) ||
           is.null(run$source_md5) ||
-          !identical(unname(tools::md5sum(source)), run$source_md5)
+          !identical(astr_hash(source, files = TRUE), run$source_md5)
       ) {
         stop(
           "Planned source changed or is unavailable; create a new plan: ",
@@ -417,7 +417,7 @@ run_audit <- function(plan, output_dir, hash_outputs = FALSE) {
     }
     if (
       !identical(
-        unname(tools::md5sum(file.path(workspace, run$script))),
+        astr_hash(file.path(workspace, run$script), files = TRUE),
         run$source_md5
       )
     ) {

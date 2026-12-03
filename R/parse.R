@@ -221,7 +221,7 @@ read_script_input <- function(relative, root) {
   if (inherits(lines, "error")) {
     return(failure("file_unreadable", conditionMessage(lines), "read_error"))
   }
-  script$md5 <- unname(tools::md5sum(full))
+  script$md5 <- astr_hash(full, files = TRUE)
   list(script = script, lines = lines, bytes = bytes, diagnostics = list())
 }
 
