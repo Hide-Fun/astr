@@ -161,10 +161,17 @@ script_identities <- function(tree, io, io_nodes, rule_index) {
         })
       }
     }
+    pipe <- tree$pipe_calls[[as.character(node)]]
+    content_row <- row
+    if (!is.null(pipe)) {
+      content_row <- row_by_id[[pipe$parent]]
+      selected <- path_argument(pipe$display, rule)
+      path <- if (is.null(selected$reason)) compile_path_operand(selected$expr)
+    }
     io[[i]]$identity <- list(
       scope = scope_for(data$parent[[row]]),
       path = key_components(path),
-      content = key_components(normalize(row))
+      content = key_components(normalize(content_row))
     )
   }
   list(definitions = definitions, io = io)

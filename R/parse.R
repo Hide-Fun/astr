@@ -324,6 +324,11 @@ summarize_script <- function(input, rule_index, limit) {
     FALSE
   }
   shadows <- bound_names(ast)
+  pipe_binding <- "..astr_pipe_value.."
+  if (any(data$token == "SPECIAL" & data$text == "%>%")) {
+    used_names <- all.names(ast, unique = TRUE)
+    while (pipe_binding %in% used_names) pipe_binding <- paste0(pipe_binding, ".")
+  }
   tree <- list(
     script = relative,
     shadows = shadows,
@@ -333,10 +338,12 @@ summarize_script <- function(input, rule_index, limit) {
     ast = ast_at,
     has_ast = function(id) exists(as.character(id), cache, inherits = FALSE),
     calls = calls,
+    pipe_binding = pipe_binding,
     has_control = has_control,
     location = function(id) locations(row_for(id))
   )
   analyzed <- analyze_flow(tree, shadows, rule_index, limit)
+  tree$pipe_calls <- analyzed$pipe_calls
   identities <- script_identities(tree, analyzed$io, analyzed$io_nodes, rule_index)
   symbols <- compile_script_symbols(tree, identities$definitions, shadows)
   definition_keys <- stats::setNames(

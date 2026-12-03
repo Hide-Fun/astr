@@ -7,8 +7,32 @@ invalidate_state <- function(state, reason) {
   state
 }
 
+magrittr_rhs <- function(rhs, input) {
+  if (is.symbol(rhs)) return(call(as.character(rhs), input))
+  if (!is.call(rhs)) return(NULL)
+  if (!is.null(call_identity(rhs)$package)) return(as.call(list(rhs, input)))
+  args <- as.list(rhs)[-1L]
+  dots <- which(vapply(args, identical, logical(1), quote(.)))
+  if (any(vapply(args, function(arg) {
+    !missing(arg) && is.call(arg) && "." %in% all.names(arg)
+  }, logical(1)))) return(NULL)
+  if (!length(dots)) return(as.call(c(as.list(rhs)[1L], list(input), args)))
+  args[dots] <- rep(list(input), length(dots))
+  as.call(c(as.list(rhs)[1L], args))
+}
+
+is_magrittr_value_pipe <- function(expr, shadows) {
+  if (!is.call(expr) || length(expr) != 3L ||
+      !identical(expr[[1L]], quote(`%>%`)) || "%>%" %in% shadows) return(FALSE)
+  input <- expr[[2L]]
+  while (is.call(input) && length(input) == 3L &&
+         identical(input[[1L]], quote(`%>%`))) input <- input[[2L]]
+  !identical(input, quote(.))
+}
+
 analyze_flow <- function(tree, shadows, rule_index, limit) {
   records <- list()
+  pipe_calls <- list()
   diagnostics <- list()
   iterations <- 0L
   deferred_seen <- integer()
@@ -136,12 +160,13 @@ analyze_flow <- function(tree, shadows, rule_index, limit) {
         context = as.list(unique(context)),
         evidence = "static",
         execution = "not_observed",
-        binding = if (is.null(tree$calls[[key]]$package)) {
+        binding = if (is.null(tree$calls[[key]]$package) &&
+                      is.null(pipe_calls[[key]]$identity$package)) {
           "assumed_standard"
         } else {
           "namespace_qualified"
         },
-        path = new_path_result(arg$expr)
+        path = new_path_result(if ("display" %in% names(arg)) arg$display else arg$expr)
       )
     }
     record <- records[[key]]
@@ -219,7 +244,7 @@ analyze_flow <- function(tree, shadows, rule_index, limit) {
       logical(1)
     ))
   }
-  walk <- function(id, states, context = character(), piped = FALSE) {
+  walk <- function(id, states, context = character(), piped = FALSE, pipe = NULL) {
     states <- merge_states(states, id)
     rows <- tree$children(id)
     tokens <- tree$data$token[rows]
@@ -230,12 +255,35 @@ analyze_flow <- function(tree, shadows, rule_index, limit) {
       scan_isolated(exprs, states, context, reason, piped)
       return(lapply(states, invalidate_state, reason = reason))
     }
-    expression <- tree$ast(id)
+    expression <- if (is.null(pipe)) tree$ast(id) else pipe$expression
     if (any(tokens %in% c("PIPE", "SPECIAL"))) {
+      if (!piped && length(exprs) == 2L && is_magrittr_value_pipe(expression, shadows)) {
+        marker <- tree$pipe_binding
+        rhs <- magrittr_rhs(expression[[3L]], as.name(marker))
+        identity <- if (!is.null(rhs)) call_identity(rhs[[1L]])
+        if (!is.null(lookup_io_rule(rule_index, identity)) ||
+            is_path_function(identity, list(), shadows)) {
+          right <- exprs[[2L]]
+          details <- list(
+            expression = rhs, identity = identity, parent = id,
+            display = magrittr_rhs(expression[[3L]], expression[[2L]])
+          )
+          pipe_calls[[as.character(right)]] <<- details
+          inputs <- walk(exprs[[1L]], states, context)
+          inputs <- lapply(inputs, function(state) {
+            state$env[[marker]] <- state$value
+            state
+          })
+          return(lapply(walk(right, inputs, context, pipe = details), function(state) {
+            state$env[[marker]] <- NULL
+            state
+          }))
+        }
+      }
       add_diagnostic(
         "pipe_unsupported",
         id,
-        "Pipes and custom infix calls are not interpreted."
+        "This pipe or custom infix call could not be interpreted."
       )
       scan_isolated(exprs, states, context, "pipe_unsupported", piped = TRUE)
       return(lapply(states, invalidate_state, reason = "pipe_unsupported"))
@@ -450,7 +498,7 @@ analyze_flow <- function(tree, shadows, rule_index, limit) {
     if ("'{'" %in% tokens || (length(tokens) && tokens[[1L]] == "'('")) {
       return(walk_many(exprs, states, context, piped))
     }
-    call <- tree$calls[[as.character(id)]]
+    call <- if (is.null(pipe)) tree$calls[[as.character(id)]] else pipe$identity
     if (!is.null(call)) {
       rule <- lookup_io_rule(rule_index, call)
       shadowed <- is.null(call$package) && isTRUE(call$name %in% shadows)
@@ -459,6 +507,9 @@ analyze_flow <- function(tree, shadows, rule_index, limit) {
           list(expr = NULL, reason = "pipe_unsupported")
         } else {
           path_argument(expression, rule)
+        }
+        if (!is.null(pipe)) {
+          arg["display"] <- list(path_argument(pipe$display, rule)$expr)
         }
         for (state in states) {
           effects <- any(vapply(
@@ -619,7 +670,8 @@ analyze_flow <- function(tree, shadows, rule_index, limit) {
       tree$data$parent == 0L
   ]
   walk_many(roots, list(initial), character())
-  order <- names(tree$calls)[names(tree$calls) %in% names(records)]
+  order <- as.character(tree$data$id)
+  order <- order[order %in% names(records)]
   io <- unname(records[order])
   for (i in seq_along(io)) {
     for (issue in io[[i]]$path$unresolved) {
@@ -634,5 +686,6 @@ analyze_flow <- function(tree, shadows, rule_index, limit) {
       )
     }
   }
-  list(io = io, io_nodes = as.integer(order), diagnostics = unname(diagnostics))
+  list(io = io, io_nodes = as.integer(order), diagnostics = unname(diagnostics),
+       pipe_calls = pipe_calls)
 }

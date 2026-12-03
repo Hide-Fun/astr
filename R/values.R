@@ -100,6 +100,13 @@ evaluate_value <- function(
   recur <- function(x, frame = env) {
     evaluate_value(x, frame, shadows, limit, depth + 1L, globals, budget)
   }
+  if (identical(name, "%>%") &&
+      is_magrittr_value_pipe(expr, c(names(env), shadows))) {
+    rhs <- magrittr_rhs(expr[[3L]], expr[[2L]])
+    if (!is.null(rhs) && is_path_function(call_identity(rhs[[1L]]), env, shadows)) {
+      return(recur(rhs))
+    }
+  }
   if (identical(name, "(") && length(expr) == 2L) {
     return(recur(expr[[2L]]))
   }
