@@ -231,6 +231,7 @@ summarize_script <- function(input, rule_index, limit) {
   empty_summary <- function() {
     list(
       script = script, io = list(), definitions = list(), program = list(), shadows = character(),
+      symbols = list(bindings = list(), references = list(), uncertainty = list()),
       diagnostics = input$diagnostics
     )
   }
@@ -322,8 +323,10 @@ summarize_script <- function(input, rule_index, limit) {
     }
     FALSE
   }
+  shadows <- bound_names(ast)
   tree <- list(
     script = relative,
+    shadows = shadows,
     data = data,
     children = child_rows,
     text = text_at,
@@ -333,13 +336,23 @@ summarize_script <- function(input, rule_index, limit) {
     has_control = has_control,
     location = function(id) locations(row_for(id))
   )
-  shadows <- bound_names(ast)
   analyzed <- analyze_flow(tree, shadows, rule_index, limit)
   identities <- script_identities(tree, analyzed$io, analyzed$io_nodes, rule_index)
+  symbols <- compile_script_symbols(tree, identities$definitions, shadows)
+  definition_keys <- stats::setNames(
+    vapply(identities$definitions, `[[`, "", "key"),
+    as.character(vapply(identities$definitions, `[[`, 1L, "node"))
+  )
+  identities$definitions <- lapply(identities$definitions, function(definition) {
+    definition["scope"] <- list(if (!is.null(definition$owner)) unname(definition_keys[[as.character(definition$owner)]]))
+    definition$node <- definition$owner <- NULL
+    definition
+  })
   list(
     script = script, io = identities$io, definitions = identities$definitions,
     program = compile_script_program(tree, analyzed$io, analyzed$io_nodes, rule_index),
     shadows = shadows,
+    symbols = symbols,
     diagnostics = analyzed$diagnostics
   )
 }

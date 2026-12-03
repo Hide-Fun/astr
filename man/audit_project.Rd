@@ -31,7 +31,7 @@ under an excluded directory.}
 \item{jobs}{Maximum number of workers preparing file summaries.}
 }
 \value{
-A list with schema version, configuration, file inventory, script statuses, stable identities, function definitions, input fingerprints,
+A list with schema version, configuration, file inventory, script statuses, stable identities, function definitions, a symbol index, input fingerprints,
 input/output candidates, diagnostics, dependency graph, findings, evaluations, coverage
 limitations, and summary counts.
 The status \code{completed} describes report production, not analysis completeness.

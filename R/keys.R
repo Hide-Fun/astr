@@ -109,6 +109,21 @@ script_identities <- function(tree, io, io_nodes, rule_index) {
         }
       }
     }
+    parent_call <- tree$calls[[as.character(parent)]]
+    if (is.null(name) && !is.null(parent_call) && identical(parent_call$name, "assign") &&
+        (!is.null(parent_call$package) || !parent_call$name %in% tree$shadows)) {
+      assignment_info <- literal_assign(tree$ast(parent))
+      if (!is.null(assignment_info) && identical(assignment_info$value, tree$ast(id))) {
+        name <- assignment_info$name
+      }
+    }
+    owner <- if (length(scope)) {
+      ancestor <- data$parent[[row]]
+      while (is.null(get0(as.character(ancestor), scopes, inherits = FALSE))) {
+        ancestor <- data$parent[[row_by_id[[ancestor]]]]
+      }
+      ancestor
+    }
     group <- key_components("definition", script, scope, name)
     ordinal <- number_key(counts, group)
     assign(as.character(id), c(scope, list(list(name, ordinal))), scopes)
@@ -117,6 +132,8 @@ script_identities <- function(tree, io, io_nodes, rule_index) {
       identity_group = group,
       script = tree$script,
       name = name,
+      node = id,
+      owner = owner,
       location = tree$location(id),
       content = key_components(normalize(row))
     )

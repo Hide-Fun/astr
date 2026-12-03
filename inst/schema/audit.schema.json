@@ -31,9 +31,10 @@
       "properties": {
         "key": {"type": "string"}, "identity_group": {"type": "string"},
         "script": {"type": "string"}, "name": {"$ref": "#/$defs/nullable_string"},
-        "location": {"$ref": "#/$defs/location"}, "content_hash": {"$ref": "#/$defs/md5"}
+        "scope": {"$ref": "#/$defs/nullable_string"}, "location": {"$ref": "#/$defs/location"}, "content_hash": {"$ref": "#/$defs/md5"}
       }
     }},
+    "symbols": {"$ref": "symbols.schema.json"},
     "tool": {
       "type": "object", "additionalProperties": false,
       "required": ["name", "version", "rule_version", "r_version"],

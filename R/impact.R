@@ -61,6 +61,14 @@ impact_graph <- function(audit) {
       impact_node("io", record$key), record$key
     )
   }
+  for (reference in audit$symbols$references) {
+    if (reference$kind != "call" || length(reference$definitions) != 1L) next
+    callee <- impact_node("definition", reference$definitions[[1L]])
+    caller <- if (is.null(reference$scope)) script_nodes[[reference$script]] else {
+      impact_node("definition", reference$scope)
+    }
+    add_edge("calls_definition", callee, caller, reference$key)
+  }
   keys <- enc2utf8(vapply(edge_list, `[[`, "", "key"))
   ordered <- order(keys, method = "radix")
   edges <- edge_list[ordered[!duplicated(keys[ordered])]]

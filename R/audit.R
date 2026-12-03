@@ -54,7 +54,7 @@
 #' overwrites, file versions, or past provenance.
 #'
 #' @returns
-#' A list with schema version, configuration, file inventory, script statuses, stable identities, function definitions, input fingerprints,
+#' A list with schema version, configuration, file inventory, script statuses, stable identities, function definitions, a symbol index, input fingerprints,
 #' input/output candidates, diagnostics, dependency graph, findings, evaluations, coverage
 #' limitations, and summary counts.
 #' The status \code{completed} describes report production, not analysis completeness.
@@ -145,7 +145,7 @@ audit_project <- function(
   }
   cache_records <- list()
   pending <- sort(unique(inventory$scripts), method = "radix")
-  scripts <- list()
+  scripts <- summaries <- list()
   io <- definitions <- list()
   diagnostics <- inventory$diagnostics
   seen <- character()
@@ -184,6 +184,7 @@ audit_project <- function(
     if (!is.null(cache_config)) {
       cache_records[[length(cache_records) + 1L]] <- list(path = relative, status = entry$cache_status)
     }
+    summaries[[relative]] <- entry$summary
     parsed <- materialize_script(entry$summary, root)
     scripts[[length(scripts) + 1L]] <- parsed$script
     io <- c(io, parsed$io)
@@ -248,6 +249,7 @@ audit_project <- function(
   io <- identities$io
   definitions <- identities$definitions
   relationships <- build_dependency_graph(io, scripts, root)
+  symbols <- join_script_symbols(summaries, scripts, root, max_expansions)
   list(
     schema_version = .astr_audit_schema,
     inputs = list(
@@ -287,6 +289,7 @@ audit_project <- function(
     files = inventory$files,
     scripts = unname(scripts),
     definitions = definitions,
+    symbols = symbols$index,
     exclusions = inventory$exclusions,
     io = io,
     diagnostics = diagnostics,
