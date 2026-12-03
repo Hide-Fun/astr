@@ -206,3 +206,31 @@ path_argument <- function(call, rule) {
   }
   list(expr = matched$args[[index]], reason = NULL)
 }
+
+index_io_rules <- function(rules) {
+  qualified <- vapply(rules, function(rule) {
+    paste(rule$package, rule$name, sep = "::")
+  }, "")
+  names <- vapply(rules, `[[`, "", "name")
+  list(
+    qualified = list2env(stats::setNames(rules, qualified), parent = emptyenv()),
+    unqualified = list2env(
+      stats::setNames(rules[!duplicated(names)], names[!duplicated(names)]),
+      parent = emptyenv()
+    )
+  )
+}
+
+lookup_io_rule <- function(index, call) {
+  if (is.null(call$name)) {
+    return(NULL)
+  }
+  if (is.null(call$package)) {
+    get0(call$name, index$unqualified, inherits = FALSE)
+  } else {
+    key <- paste(call$package, call$name, sep = "::")
+    if (nchar(key, type = "bytes") <= 10000L) {
+      get0(key, index$qualified, inherits = FALSE)
+    }
+  }
+}

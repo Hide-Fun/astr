@@ -99,6 +99,7 @@ audit_project <- function(
   exclude <- relative_spec(unique(c(".astr", exclude)), "exclude")
   inventory <- scan_project(root, include, exclude)
   rules <- io_rules()
+  rule_index <- index_io_rules(rules)
   pending <- sort(unique(inventory$scripts), method = "radix")
   scripts <- list()
   io <- definitions <- list()
@@ -111,7 +112,7 @@ audit_project <- function(
       next
     }
     seen <- c(seen, relative)
-    parsed <- parse_script(relative, root, rules, max_expansions)
+    parsed <- parse_script(relative, root, rule_index, max_expansions)
     scripts[[length(scripts) + 1L]] <- parsed$script
     io <- c(io, parsed$io)
     definitions <- c(definitions, parsed$definitions)

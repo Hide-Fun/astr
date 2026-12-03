@@ -127,7 +127,7 @@ index_parse_ast <- function(ast, data, child_rows) {
   indexed
 }
 
-parse_script <- function(relative, root, rules, limit) {
+parse_script <- function(relative, root, rule_index, limit) {
   full <- file.path(root, relative)
   script <- list(path = relative, key = script_key(relative), status = "parsed", md5 = NULL)
   failure <- function(code, message, status) {
@@ -272,8 +272,8 @@ parse_script <- function(relative, root, rules, limit) {
     has_control = has_control,
     location = function(id) locations(row_for(id))
   )
-  analyzed <- analyze_flow(tree, ast, rules, root, limit)
-  identities <- script_identities(tree, analyzed$io, analyzed$io_nodes, rules)
+  analyzed <- analyze_flow(tree, ast, rule_index, root, limit)
+  identities <- script_identities(tree, analyzed$io, analyzed$io_nodes, rule_index)
   list(
     script = script, io = identities$io, definitions = identities$definitions,
     diagnostics = analyzed$diagnostics

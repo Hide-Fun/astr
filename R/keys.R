@@ -33,7 +33,7 @@ number_key <- function(counts, group) {
   ordinal
 }
 
-script_identities <- function(tree, io, io_nodes, rules) {
+script_identities <- function(tree, io, io_nodes, rule_index) {
   data <- tree$data
   row_by_id <- integer(max(data$id))
   row_by_id[data$id] <- seq_len(nrow(data))
@@ -60,12 +60,7 @@ script_identities <- function(tree, io, io_nodes, rules) {
     rows <- tree$children(data$id[[row]])
     parts <- lapply(rows, normalize)
     if (!is.null(tree$calls[[id]]) && length(rows) >= 3L) {
-      head <- tree$calls[[id]]
-      rule <- if (!is.null(head$package) && !is.null(head$name)) {
-        rules[[paste(head$package, head$name, sep = "::")]]
-      } else if (!is.null(head$name)) {
-        by_name[[head$name]]
-      }
+      rule <- lookup_io_rule(rule_index, tree$calls[[id]])
       matched <- if (!is.null(rule)) match_io_arguments(tree$ast(as.integer(id)), rule) else NULL
       values <- rows[-1L]
       values <- values[is_expression[values]]
@@ -80,10 +75,6 @@ script_identities <- function(tree, io, io_nodes, rules) {
     }
     assign(id, parts, normalized)
     parts
-  }
-  by_name <- list()
-  for (rule in rev(rules)) {
-    by_name[[rule$name]] <- rule
   }
 
   scope_for <- function(parent) {
@@ -137,7 +128,7 @@ script_identities <- function(tree, io, io_nodes, rules) {
     rows <- tree$children(node)[-1L]
     values <- rows[is_expression[rows]]
     call <- tree$ast(node)
-    rule <- rules[[record$rule]]
+    rule <- get(record$rule, rule_index$qualified, inherits = FALSE)
     matched <- match_io_arguments(call, rule)
     path <- NULL
     if (!is.null(matched) && length(values) == length(matched$args)) {
