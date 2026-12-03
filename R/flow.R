@@ -7,7 +7,7 @@ invalidate_state <- function(state, reason) {
   state
 }
 
-analyze_flow <- function(tree, ast, rule_index, root, limit) {
+analyze_flow <- function(tree, ast, rule_index, limit) {
   shadows <- bound_names(ast)
   records <- list()
   diagnostics <- list()
@@ -601,7 +601,7 @@ analyze_flow <- function(tree, ast, rule_index, root, limit) {
   }
   initial <- list(
     env = list(),
-    cwd = root,
+    cwd = "",
     when = list(),
     uncertainty = character(),
     reachability = "potential",
@@ -616,7 +616,6 @@ analyze_flow <- function(tree, ast, rule_index, root, limit) {
   order <- names(tree$calls)[names(tree$calls) %in% names(records)]
   io <- unname(records[order])
   for (i in seq_along(io)) {
-    io[[i]]$path <- finish_path_result(io[[i]]$path)
     for (issue in io[[i]]$path$unresolved) {
       id <- as.integer(utils::tail(
         strsplit(io[[i]]$id, ":", fixed = TRUE)[[1L]],

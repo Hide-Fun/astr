@@ -701,3 +701,9 @@ astr check . --baseline .astr/baseline.json --fail-on new
 `--fail-on new` は新たに `holds` になった警告で終了コード `1` を返します。baseline がなければ、現在 `holds` の警告が対象です。対応不明の警告は抑止を保留します。`any` はすべての警告を対象にし、`none` は判定結果だけを出します。比較条件が異なる場合はいずれも終了コード `2` です。規則や policy の変更時は、変更内容と baseline の更新を人が一緒に確認します。
 
 R API は `baseline_audit()` と `check_audit()` です。JSONは [baseline.schema.json](inst/schema/baseline.schema.json) と [check.schema.json](inst/schema/check.schema.json) で定義しています。[inst/templates](inst/templates) に Claude Code の PostToolUse、pre-commit、AGENTS.md・CLAUDE.md に貼る手順の例があります。
+
+### ファイル要約の再利用
+
+R APIの `audit_project(root, cache = file.path(root, ".astr", "cache"))` は、ソースと静的解析設定から求めたファイル要約を保存します。プロジェクトルートへのパスの結合、ファイルの存在確認、依存グラフの構築は監査ごとに行います。キャッシュの利用状況は `meta.nondeterministic.cache` に記録します。上限は `cache_limit` で指定できます。
+
+プロジェクトの `.astr` は、初回作成の前から予約済みの除外先として監査に記録されます。キャッシュの保存先には `.astr`、既存の除外ディレクトリ、またはプロジェクト外を使えます。

@@ -1,0 +1,48 @@
+without_audit_meta <- function(audit) {
+  audit$meta$nondeterministic <- NULL
+  key_components(audit)
+}
+
+cache_status <- function(audit) {
+  items <- audit$meta$nondeterministic$cache$scripts
+  stats::setNames(vapply(items, `[[`, "", "status"), vapply(items, `[[`, "", "path"))
+}
+
+test_that("cached summaries are independent of cache and project filesystem state", {
+  root <- project(list(
+    "main.R" = c('source("helper.R")', 'readRDS("input.rds")'),
+    "helper.R" = 'readRDS("other.rds")'
+  ))
+  cache <- file.path(root, ".astr", "cache")
+  baseline <- audit_project(root)
+  cold <- audit_project(root, cache = cache)
+  warm <- audit_project(root, cache = cache)
+  expect_true(all(cache_status(cold) == "miss"))
+  expect_true(all(cache_status(warm) == "hit"))
+  expect_identical(without_audit_meta(baseline), without_audit_meta(cold))
+  expect_identical(without_audit_meta(baseline), without_audit_meta(warm))
+
+  writeLines('readRDS("updated.rds")', file.path(root, "helper.R"))
+  file.create(file.path(root, "input.rds"))
+  changed <- audit_project(root, cache = cache)
+  expect_identical(cache_status(changed), c(helper.R = "miss", main.R = "hit"))
+  expect_identical(without_audit_meta(changed), without_audit_meta(audit_project(root)))
+  expect_true(any(vapply(changed$findings, `[[`, "", "code") == "existing_external_input"))
+})
+
+test_that("damaged summary files are replaced and old cache entries are bounded", {
+  root <- project(list("a.R" = 'readRDS("a")'))
+  cache <- file.path(root, ".astr", "cache")
+  expected <- audit_project(root, cache = cache)
+  entries <- function() list.files(cache, pattern = "[.]rds$", recursive = TRUE, full.names = TRUE)
+  writeLines("broken", entries()[[1L]])
+  recovered <- audit_project(root, cache = cache)
+  expect_identical(cache_status(recovered), c(a.R = "corrupt"))
+  expect_identical(without_audit_meta(expected), without_audit_meta(recovered))
+  Sys.setFileTime(entries()[[1L]], Sys.time() - 60)
+  writeLines('readRDS("b")', file.path(root, "a.R"))
+  fresh <- audit_project(root, cache = cache, cache_limit = 1L)
+  expect_length(entries(), 1L)
+  expect_identical(cache_status(fresh), c(a.R = "miss"))
+  expect_identical(cache_status(audit_project(root, cache = cache)), c(a.R = "hit"))
+})

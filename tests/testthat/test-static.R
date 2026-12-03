@@ -58,15 +58,11 @@ test_that("worktrees are excluded from discovery, explicit includes, and source 
     "(^|/)\\.worktrees?/",
     vapply(result$files, `[[`, "", "path")
   )))
+  worktree_exclusions <- Filter(function(item) item$rule == "worktree", result$exclusions)
   expect_setequal(
-    vapply(result$exclusions, `[[`, "", "path"),
+    vapply(worktree_exclusions, `[[`, "", "path"),
     c(".worktree", "nested/.worktrees", "nested/.worktrees/branch/helper")
   )
-  expect_true(all(vapply(
-    result$exclusions,
-    function(item) item$rule == "worktree",
-    TRUE
-  )))
   expect_true("source_excluded" %in% codes(result))
 })
 

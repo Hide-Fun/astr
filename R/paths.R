@@ -91,7 +91,7 @@ literal_path <- function(
     result$reason <- "working_directory_unresolved"
   } else {
     # Keep '..' and symlinks intact: this is an assumed base, not a realpath.
-    result$anchored_path <- file.path(root, expr)
+    result["anchored_path"] <- list(if (nzchar(root)) file.path(root, expr))
     result$base_directory <- root
   }
   result

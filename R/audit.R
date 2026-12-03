@@ -14,6 +14,9 @@
 #'
 #' @param exclude Root-relative files or directory prefixes to exclude. No glob matching is performed.
 #'
+#' @param cache Optional directory for file summaries, outside the project or
+#'   under an excluded directory.
+#' @param cache_limit Maximum number of saved file summaries.
 #' @param max_expansions Integer from 1 to 10000. Bounds alternative states, candidate counts, vector sizes, evaluation steps per expression, and the total unrolled loop states per source file. Expression depth is bounded by the smaller of this value and 50. String computations also use a conservative 1 MiB bound.
 #'
 #' @details
@@ -69,7 +72,9 @@ audit_project <- function(
   root = ".",
   include = character(),
   exclude = character(),
-  max_expansions = 100L
+  max_expansions = 100L,
+  cache = NULL,
+  cache_limit = 10000L
 ) {
   if (
     !is.character(root) ||
@@ -97,9 +102,45 @@ audit_project <- function(
   max_expansions <- as.integer(max_expansions)
   include <- relative_spec(include, "include")
   exclude <- relative_spec(unique(c(".astr", exclude)), "exclude")
+  parameters <- list(
+    include = as.list(include), exclude = as.list(exclude),
+    max_expansions = max_expansions
+  )
+  cache_config <- NULL
   inventory <- scan_project(root, include, exclude)
   rules <- io_rules()
   rule_index <- index_io_rules(rules)
+  rules_hash <- astr_hash(key_components(rules))[[1L]]
+  if (!is.null(cache)) {
+    if (!is.character(cache) || length(cache) != 1L || is.na(cache) || !nzchar(cache)) {
+      stop("cache must be a directory path.", call. = FALSE)
+    }
+    if (!is.numeric(cache_limit) || length(cache_limit) != 1L || !is.finite(cache_limit) ||
+        cache_limit < 1L || cache_limit > .Machine$integer.max || cache_limit != floor(cache_limit)) {
+      stop("cache_limit must be a positive integer.", call. = FALSE)
+    }
+    physical <- inspect_graph_path(if (grepl("^/|^[A-Za-z]:", cache)) {
+      cache
+    } else {
+      file.path(getwd(), cache)
+    }, root)
+    if (physical$identity == "unresolved") {
+      stop("The cache directory could not be resolved.", call. = FALSE)
+    }
+    cache <- physical$match_path
+    if (is_within(cache, root)) {
+      relative_cache <- substring(cache, nchar(root) + 2L)
+      ignored <- if (nzchar(relative_cache)) excluded_by(relative_cache, exclude)
+      if (is.null(ignored) ||
+          (!identical(ignored, ".astr") && !dir.exists(file.path(root, ignored)))) {
+        stop("Place the cache outside the project, in .astr, or under an existing excluded directory.",
+          call. = FALSE
+        )
+      }
+    }
+    cache_config <- new_summary_cache(cache, cache_limit, rules_hash, list(max_expansions = max_expansions))
+  }
+  cache_records <- list()
   pending <- sort(unique(inventory$scripts), method = "radix")
   scripts <- list()
   io <- definitions <- list()
@@ -112,7 +153,12 @@ audit_project <- function(
       next
     }
     seen <- c(seen, relative)
-    parsed <- parse_script(relative, root, rule_index, max_expansions)
+    input <- read_script_input(relative, root)
+    entry <- cached_script_summary(input, rule_index, max_expansions, cache_config)
+    if (!is.null(cache_config)) {
+      cache_records[[length(cache_records) + 1L]] <- list(path = relative, status = entry$cache_status)
+    }
+    parsed <- materialize_script(entry$summary, root)
     scripts[[length(scripts) + 1L]] <- parsed$script
     io <- c(io, parsed$io)
     definitions <- c(definitions, parsed$definitions)
@@ -169,6 +215,9 @@ audit_project <- function(
       method = "radix"
     )]
   }
+  if (!is.null(cache_config)) {
+    prune_summary_cache(cache_config)
+  }
   identities <- finalize_static_identities(definitions, io)
   io <- identities$io
   definitions <- identities$definitions
@@ -182,16 +231,16 @@ audit_project <- function(
       r_version = as.character(getRversion()),
       os = unname(Sys.info()[["sysname"]]),
       hash_algorithm = "md5",
-      rules_hash = astr_hash(key_components(rules))[[1L]],
+      rules_hash = rules_hash,
       policy_hash = NULL,
-      parameters = list(
-        include = as.list(sort(include, method = "radix")),
-        exclude = as.list(sort(exclude, method = "radix")),
-        max_expansions = max_expansions
-      ),
+      parameters = parameters,
       sources = lapply(scripts, function(script) script[c("key", "md5")])
     ),
-    meta = list(nondeterministic = structure(list(), names = character())),
+    meta = list(nondeterministic = if (is.null(cache_config)) {
+      structure(list(), names = character())
+    } else {
+      list(cache = list(directory = cache, limit = cache_limit, scripts = cache_records))
+    }),
     tool = list(
       name = "astr",
       version = .astr_version,
