@@ -69,7 +69,7 @@ evaluate_path_operand <- function(operand, env, shadows, limit) {
   visit(operand, 0L)
 }
 
-compile_script_program <- function(tree, io, io_nodes, rule_index) {
+compile_script_program <- function(tree, io, io_nodes, rule_index, definition_keys) {
   data <- tree$data
   expressions <- data$token %in% c("expr", "expr_or_assign_or_help")
   io_ids <- stats::setNames(vapply(io, `[[`, "", "id"), as.character(io_nodes))
@@ -83,7 +83,7 @@ compile_script_program <- function(tree, io, io_nodes, rule_index) {
     }
     if (any(is_function_token(tokens))) {
       return(list(
-        op = "function", node = id,
+        op = "function", node = id, definition = definition_keys[[as.character(id)]],
         parameters = lapply(as.list(value[[2L]]), compile_path_operand),
         body = lapply(children[expressions[children]], compile)
       ))
@@ -118,6 +118,7 @@ compile_script_program <- function(tree, io, io_nodes, rule_index) {
       return(list(
         op = if (!is.na(io_id) && !is.null(rule) && rule$resource == "code") "source" else "call",
         node = id, location = tree$location(id), operand = operand,
+        text = if (is.na(io_id)) tree$text(id),
         io_id = if (!is.na(io_id)) io_id,
         path = if (!is.null(selected) && is.null(selected$reason)) compile_path_operand(selected$expr)
       ))

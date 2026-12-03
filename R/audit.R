@@ -54,7 +54,7 @@
 #' overwrites, file versions, or past provenance.
 #'
 #' @returns
-#' A list with schema version, configuration, file inventory, script statuses, stable identities, function definitions, a symbol index, input fingerprints,
+#' A list with schema version, configuration, file inventory, script statuses, stable identities, function definitions, a symbol index, derived I/O rules, input fingerprints,
 #' input/output candidates, diagnostics, dependency graph, findings, evaluations, coverage
 #' limitations, and summary counts.
 #' The status \code{completed} describes report production, not analysis completeness.
@@ -256,8 +256,10 @@ audit_project <- function(
   io <- identities$io
   definitions <- identities$definitions
   symbols <- join_script_symbols(summaries, scripts, root, max_expansions)
+  derived <- derive_io_rules(summaries, definitions, io, symbols$index, max_expansions)
   joined <- join_source_values(
-    summaries, symbols$index$source_links, io, diagnostics, rules, root, max_expansions
+    summaries, symbols$index$source_links, io, c(diagnostics, derived$diagnostics),
+    rules, root, max_expansions, derived$sites
   )
   io <- joined$io
   diagnostics <- joined$diagnostics
@@ -308,6 +310,7 @@ audit_project <- function(
     scripts = unname(scripts),
     definitions = definitions,
     symbols = symbols$index,
+    derived_rules = derived$rules,
     exclusions = inventory$exclusions,
     io = io,
     diagnostics = diagnostics,

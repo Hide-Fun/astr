@@ -167,11 +167,15 @@ match_io_arguments <- function(call, rule) {
   ) {
     return(NULL)
   }
+  positions <- match_io_tags(arg_names, rule$formals)
+  if (is.null(positions)) NULL else list(args = args, names = positions)
+}
+
+match_io_tags <- function(arg_names, signature) {
   named <- arg_names[nzchar(arg_names)]
   if (anyDuplicated(named)) {
     return(NULL)
   }
-  signature <- rule$formals
   before_dots <- if ("..." %in% signature) {
     utils::head(signature, match("...", signature) - 1L)
   } else {
@@ -192,7 +196,7 @@ match_io_arguments <- function(call, rule) {
   unnamed <- which(!nzchar(arg_names))
   count <- min(length(available), length(unnamed))
   arg_names[unnamed[seq_len(count)]] <- available[seq_len(count)]
-  list(args = args, names = arg_names)
+  arg_names
 }
 
 path_argument <- function(call, rule) {

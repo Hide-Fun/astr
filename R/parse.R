@@ -350,7 +350,7 @@ summarize_script <- function(input, rule_index, limit) {
   })
   list(
     script = script, io = identities$io, definitions = identities$definitions,
-    program = compile_script_program(tree, analyzed$io, analyzed$io_nodes, rule_index),
+    program = compile_script_program(tree, analyzed$io, analyzed$io_nodes, rule_index, definition_keys),
     shadows = shadows,
     symbols = symbols,
     diagnostics = analyzed$diagnostics

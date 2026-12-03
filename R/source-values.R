@@ -10,9 +10,11 @@ pure_path_operand <- function(operand, env, shadows) {
     all(vapply(operand$arguments, pure_path_operand, logical(1), env = env, shadows = shadows))
 }
 
-join_source_values <- function(summaries, source_links, io, diagnostics, rules, root, limit) {
+join_source_values <- function(summaries, source_links, io, diagnostics, rules, root, limit, derived_sites) {
   links <- Filter(function(link) is.null(link$reason), source_links)
-  if (!length(links)) return(list(io = io, diagnostics = diagnostics))
+  entries <- sort_keys(c(vapply(links, `[[`, "", "script"), names(derived_sites)))
+  if (!length(entries)) return(list(io = io, diagnostics = diagnostics))
+  derived_io <- list()
   link_by_io <- stats::setNames(links, vapply(links, `[[`, "", "io_id"))
   operation_ids <- vapply(io, `[[`, "", "id")
   operations <- stats::setNames(io, operation_ids)
@@ -51,14 +53,20 @@ join_source_values <- function(summaries, source_links, io, diagnostics, rules, 
     state$cwd_known <- state$complete <- state$propagated <- FALSE
     state
   }
-  for (entry in sort_keys(vapply(links, `[[`, "", "script"))) {
+  for (entry in entries) {
     expansion <- 0L
     execute <- function(program, state, shadows, collect, stack) {
       for (node in program) {
         identity <- node$operand$identity
         rebound <- !is.null(identity$name) && is.null(identity$package) &&
           !is.null(state$env[[identity$name]])
-        if (node$op == "source") {
+        derived <- if (collect && node$op == "call") derived_sites[[entry]][[as.character(node$node)]]
+        if (!is.null(derived)) {
+          derived_io <<- c(derived_io, derived_io_records(
+            derived, node, state, entry, shadows, rules, root, limit
+          ))
+          state <- invalid(state)
+        } else if (node$op == "source") {
           link <- if (!is.null(node$io_id)) link_by_io[[node$io_id]]
           literal <- node$path$value
           absolute <- is.character(literal) && length(literal) == 1L &&
@@ -113,7 +121,7 @@ join_source_values <- function(summaries, source_links, io, diagnostics, rules, 
             state$value <- known_value(NULL)
           }
         } else if (node$op == "function") {
-          state$value <- list(kind = "function_definition")
+          state$value <- list(kind = "function_definition", definition = node$definition)
         } else if (node$op == "call" && !is.null(node$io_id)) {
           arguments <- node$operand$arguments
           if (rebound || identical(identity$name, "load") ||
@@ -138,7 +146,8 @@ join_source_values <- function(summaries, source_links, io, diagnostics, rules, 
     ), summaries[[entry]]$shadows, TRUE, entry)
   }
 
-  if (!length(revisions)) return(list(io = io, diagnostics = diagnostics))
+  appended <- finalize_derived_io(derived_io)
+  if (!length(revisions)) return(list(io = c(io, appended), diagnostics = diagnostics))
   removed <- new.env(parent = emptyenv())
   diag_key <- function(script, location, expression) key_components(script, location, expression)
   for (i in seq_along(io)) {
@@ -154,5 +163,5 @@ join_source_values <- function(summaries, source_links, io, diagnostics, rules, 
     nchar(key, type = "bytes") > 10000L ||
       !item$code %in% get0(key, removed, inherits = FALSE)
   }, diagnostics)
-  list(io = io, diagnostics = diagnostics)
+  list(io = c(io, appended), diagnostics = diagnostics)
 }

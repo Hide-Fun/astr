@@ -35,6 +35,7 @@
       }
     }},
     "symbols": {"$ref": "symbols.schema.json"},
+    "derived_rules": {"type": "array", "items": {"$ref": "#/$defs/derived_rule"}},
     "tool": {
       "type": "object", "additionalProperties": false,
       "required": ["name", "version", "rule_version", "r_version"],
@@ -90,7 +91,8 @@
           "location": {"$ref": "#/$defs/location"}, "context": {"$ref": "#/$defs/strings"},
           "evidence": {"const": "static"}, "execution": {"enum": ["not_observed", "observed_call"]},
           "runtime_operation_ids": {"$ref": "#/$defs/strings"},
-          "binding": {"enum": ["namespace_qualified", "assumed_standard"]},
+          "binding": {"enum": ["namespace_qualified", "assumed_standard", "derived"]},
+          "derived_rule": {"type": "string"},
           "path": {
             "type": "object", "additionalProperties": false,
             "required": ["expression", "literal", "resolution", "anchored_path", "base_directory", "reason", "candidates", "unresolved"],
@@ -172,6 +174,19 @@
     }}}
   ],
   "$defs": {
+    "derived_rule": {
+      "type": "object", "additionalProperties": false,
+      "required": ["key", "definition", "rule", "operation", "resource", "origin", "path", "reachability"],
+      "properties": {
+        "key": {"type": "string"}, "definition": {"type": "string"},
+        "rule": {"type": "string"}, "origin": {"type": "string"},
+        "operation": {"enum": ["read", "write"]}, "resource": {"enum": ["data", "plot"]},
+        "path": {"type": "object", "required": ["op"], "properties": {
+          "op": {"enum": ["symbol", "literal", "call"]}
+        }},
+        "reachability": {"enum": ["potential", "conditional"]}
+      }
+    },
     "determination": {"enum": ["holds", "not_holds", "undetermined"]},
     "blocking": {
       "type": "array", "minItems": 1, "items": {
