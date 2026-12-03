@@ -3,3 +3,4 @@
 ^\.astr$
 ^.*\.Rcheck$
 ^astr_.*\.tar\.gz$
+^GOAL\.md$
