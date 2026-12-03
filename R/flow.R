@@ -7,8 +7,7 @@ invalidate_state <- function(state, reason) {
   state
 }
 
-analyze_flow <- function(tree, ast, rule_index, limit) {
-  shadows <- bound_names(ast)
+analyze_flow <- function(tree, shadows, rule_index, limit) {
   records <- list()
   diagnostics <- list()
   iterations <- 0L

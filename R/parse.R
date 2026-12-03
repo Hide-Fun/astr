@@ -229,7 +229,10 @@ summarize_script <- function(input, rule_index, limit) {
   script <- input$script
   relative <- script$path
   empty_summary <- function() {
-    list(script = script, io = list(), definitions = list(), diagnostics = input$diagnostics)
+    list(
+      script = script, io = list(), definitions = list(), program = list(), shadows = character(),
+      diagnostics = input$diagnostics
+    )
   }
   if (script$status != "parsed") {
     return(empty_summary())
@@ -330,10 +333,13 @@ summarize_script <- function(input, rule_index, limit) {
     has_control = has_control,
     location = function(id) locations(row_for(id))
   )
-  analyzed <- analyze_flow(tree, ast, rule_index, limit)
+  shadows <- bound_names(ast)
+  analyzed <- analyze_flow(tree, shadows, rule_index, limit)
   identities <- script_identities(tree, analyzed$io, analyzed$io_nodes, rule_index)
   list(
     script = script, io = identities$io, definitions = identities$definitions,
+    program = compile_script_program(tree, analyzed$io, analyzed$io_nodes, rule_index),
+    shadows = shadows,
     diagnostics = analyzed$diagnostics
   )
 }

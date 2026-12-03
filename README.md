@@ -704,7 +704,7 @@ R API は `baseline_audit()` と `check_audit()` です。JSONは [baseline.sche
 
 ### ファイル要約の再利用
 
-R APIの `audit_project(root, cache = file.path(root, ".astr", "cache"))` は、ソースと静的解析設定から求めたファイル要約を保存します。プロジェクトルートへのパスの結合、ファイルの存在確認、依存グラフの構築は監査ごとに行います。キャッシュの利用状況は `meta.nondeterministic.cache` に記録します。上限は `cache_limit` で指定できます。
+R APIの `audit_project(root, cache = file.path(root, ".astr", "cache"))` は、ソースと静的解析設定から求めたファイル要約を保存します。プロジェクトルートへのパスの結合、ファイルの存在確認、依存グラフの構築は監査ごとに行います。要約には代入、`source()`、呼び出しの引数を中間表現として保存し、ファイル間の値を扱う処理で再利用できます。キャッシュの利用状況は `meta.nondeterministic.cache` に記録します。上限は `cache_limit` で指定できます。
 
 プロジェクトの `.astr` は、初回作成の前から予約済みの除外先として監査に記録されます。キャッシュの保存先には `.astr`、既存の除外ディレクトリ、またはプロジェクト外を使えます。
 

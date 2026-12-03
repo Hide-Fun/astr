@@ -134,6 +134,10 @@ evaluate_value <- function(
   }
   args <- as.list(expr)[-1L]
   values <- lapply(args, recur)
+  apply_path_values(name, values, limit)
+}
+
+apply_path_values <- function(name, values, limit) {
   unknown <- which(vapply(values, function(x) x$kind != "constant", logical(1)))
   if (length(unknown)) {
     return(unknown_value(

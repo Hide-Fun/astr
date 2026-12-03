@@ -1,6 +1,6 @@
 new_summary_cache <- function(directory, limit, rules_hash, parameters) {
   context <- key_components(
-    .astr_version, .astr_audit_schema, 1L, rules_hash, parameters,
+    .astr_version, .astr_audit_schema, 2L, rules_hash, parameters,
     as.character(getRversion()), Sys.info()[["sysname"]]
   )
   list(
@@ -25,7 +25,8 @@ cached_script_summary <- function(input, rule_index, limit, cache) {
         is.list(cached$summary) &&
         identical(cached$summary$script$path, input$script$path) &&
         identical(cached$summary$script$md5, md5) &&
-        all(vapply(cached$summary[c("io", "definitions", "diagnostics")], is.list, logical(1)))) {
+        is.character(cached$summary$shadows) &&
+        all(vapply(cached$summary[c("io", "definitions", "program", "diagnostics")], is.list, logical(1)))) {
       return(list(summary = cached$summary, cache_status = "hit"))
     }
     corrupt <- TRUE
