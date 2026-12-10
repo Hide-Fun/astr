@@ -7,13 +7,13 @@ read_visualization_audit <- function(audit, label) {
   if (
     !is.list(audit) ||
       length(audit$schema_version) != 1L ||
-      !audit$schema_version %in% c("0.4.0", "0.4.1", "0.4.2") ||
+      !audit$schema_version %in% c("0.4.0", "0.4.1", "0.4.2", .astr_audit_schema) ||
       !identical(audit$mode, "runtime") ||
       !is.list(audit$runtime)
   ) {
     stop(
       label,
-      " must be an astr runtime audit with schema version 0.4.0, 0.4.1 or 0.4.2.",
+      " must be an astr runtime audit with schema version 0.4.0, 0.4.1, 0.4.2 or 0.5.0.",
       call. = FALSE
     )
   }
@@ -397,7 +397,7 @@ visualization_data <- function(audit, baseline = NULL, title = NULL) {
 #' need not be available. No JavaScript build tools, network access, or web server
 #' are required to generate or open the document.
 #'
-#' @param audit A runtime audit list returned by \code{run_audit()}, or the path to a saved runtime audit JSON file. Schema versions 0.4.0, 0.4.1 and 0.4.2 are supported.
+#' @param audit A runtime audit list returned by \code{run_audit()}, or the path to a saved runtime audit JSON file. Schema versions 0.4.0, 0.4.1, 0.4.2 and 0.5.0 are supported.
 #'
 #' @param file HTML output path. Parent directories are created and an existing output is replaced. An input audit file cannot be the output.
 #'

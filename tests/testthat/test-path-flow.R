@@ -267,7 +267,7 @@ test_that("computed candidates and unresolved alternatives survive JSON serializ
   output <- tempfile(fileext = ".json")
   write_audit(report, output)
   parsed <- jsonlite::fromJSON(output, simplifyVector = FALSE)
-  expect_equal(parsed$schema_version, "0.4.2")
+  expect_equal(parsed$schema_version, "0.5.0")
   expect_equal(parsed$io[[1]]$path$resolution, "partial")
   expect_length(parsed$io[[1]]$path$candidates, 1L)
   expect_length(parsed$io[[1]]$path$unresolved, 1L)

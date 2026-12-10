@@ -124,7 +124,7 @@ astr::write_visualization(result, "/path/to/comparison.html", baseline = previou
 
 `--title TEXT`またはAPIの`title`で表題を指定できます。既定は記録されたプロジェクト名です。
 出力先の親ディレクトリを作成し、既存のHTMLを上書きします。入力JSON自身への上書きは拒否します。
-対応する入力形式は0.4.0・0.4.1・0.4.2の**実行観測結果**です。静的解析だけのJSONの表示は未対応です。
+対応する入力形式は0.4.0・0.4.1・0.4.2・0.5.0の**実行観測結果**です。静的解析だけのJSONの表示は未対応です。
 `.git/`・`.worktree/`・`.worktrees/`配下と対象ルートの`.astr/`配下の実行は、過去の結果に含まれていても表示・集計・比較から除外します。
 
 画面では表示範囲をディレクトリで切り替え、次を確認できます。
@@ -308,7 +308,11 @@ JSON保存でも、変更のない項目の変換結果を再利用します。�
 
 ### 結果と終了コード
 
-JSONの形式は`inst/schema/`の`audit.schema.json`、`plan.schema.json`、`event.schema.json`、`runtime.schema.json`で定義しています（`schema_version: "0.4.2"`）。相互参照のため、同じフォルダに置いて使います。
+JSONの形式は`inst/schema/`の`audit.schema.json`、`plan.schema.json`、`event.schema.json`、`runtime.schema.json`で定義しています。監査の現行版は `0.5.0` で、実行計画とイベントは `0.4.2` です。相互参照のため、同じフォルダに置いて使います。
+
+監査の `inputs` にはツール・R・OS、規則セット、パラメータとソースの指紋を記録します。`scripts`、`definitions`、`io` は位置情報と別に安定キーを持ち、関数定義とI/O呼び出しには正規化した内容のハッシュが付きます。スクリプト名のNFC正規化にはstringiを使います。グラフのファイルと指摘にも安定キーが付きます。
+
+`evaluations` は実施した判定を `holds`、`not_holds`、`undetermined` で記録します。判定できない場合は `blocking` に理由、`resolves_with` に必要な入力の種類とJSON Pointerを記録します。`findings` は既存の条件で出力し、たとえば `multiple_writer_candidates` は書き込み候補が複数ある事実を表します。
 主な項目は`files`、`scripts`、`io`、`diagnostics`、`graph`、`findings`、`coverage`です。
 空の一覧も配列として出力し、分からない値は理由付きの`null`にします。
 `status: "completed"`はレポートの生成完了を示し、依存関係をすべて解明したことを意味しません。
@@ -666,3 +670,13 @@ CLIや結果形式を最後に付け足す構成にはしません。
 
 OS側の観測方式の候補は、[ReproZipの実行記録](https://docs.reprozip.org/en/latest/packing.html)などの既存実装を参考に比較します。
 利用する観測ツールは未選定です。
+
+### 静的解析の性能計測
+
+リポジトリのルートで次を実行すると、合成プロジェクトを作り、対象コードを実行せずに静的監査の所要時間を計測します。
+
+```sh
+Rscript tools/benchmark-scan.R work/bench/scan.json
+```
+
+出力先の後に、スクリプト数、各スクリプトのファイルI/O数、`source()` チェーンあたりのスクリプト数、分岐群の数、反復回数を指定できます。既定値は順に `200 10 10 2 3` です。変更前後を同じ環境と設定で計測し、各回の時間と中央値を比較します。

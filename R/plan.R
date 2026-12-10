@@ -350,7 +350,8 @@ validate_execution_plan <- function(plan) {
     !is.list(plan) ||
       !identical(plan$schema_version, "0.4.2") ||
       !identical(plan$type, "execution_plan") ||
-      !identical(plan$audit$schema_version, "0.4.2") ||
+      length(plan$audit$schema_version) != 1L ||
+      !plan$audit$schema_version %in% c("0.4.2", .astr_audit_schema) ||
       !identical(plan$audit$mode, "static") ||
       !identical(plan$audit$tool$version, .astr_version)
   ) {

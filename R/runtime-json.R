@@ -1,7 +1,8 @@
 runtime_json_fragments <- function(value, cache) {
-  if (!is.list(value) || !identical(value$schema_version, "0.4.2")) {
+  if (!is.list(value) || length(value$schema_version) != 1L ||
+      !value$schema_version %in% c("0.4.2", .astr_audit_schema)) {
     stop(
-      "audit must be an astr audit result with schema version 0.4.2.",
+      "audit must be an astr audit result with a supported schema version.",
       call. = FALSE
     )
   }

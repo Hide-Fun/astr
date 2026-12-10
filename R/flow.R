@@ -7,7 +7,7 @@ invalidate_state <- function(state, reason) {
   state
 }
 
-analyze_flow <- function(tree, ast, rules, root, limit) {
+analyze_flow <- function(tree, ast, rule_index, root, limit) {
   shadows <- bound_names(ast)
   records <- list()
   diagnostics <- list()
@@ -218,6 +218,12 @@ analyze_flow <- function(tree, ast, rules, root, limit) {
     rows <- tree$children(id)
     tokens <- tree$data$token[rows]
     exprs <- children_expr(id)
+    if (!tree$has_ast(id)) {
+      reason <- "syntax_alignment_unresolved"
+      add_diagnostic(reason, id, "Expression could not be aligned with the parsed AST.")
+      scan_isolated(exprs, states, context, reason, piped)
+      return(lapply(states, invalidate_state, reason = reason))
+    }
     expression <- tree$ast(id)
     if (any(tokens %in% c("PIPE", "SPECIAL"))) {
       add_diagnostic(
@@ -228,7 +234,7 @@ analyze_flow <- function(tree, ast, rules, root, limit) {
       scan_isolated(exprs, states, context, "pipe_unsupported", piped = TRUE)
       return(lapply(states, invalidate_state, reason = "pipe_unsupported"))
     }
-    if ("FUNCTION" %in% tokens) {
+    if (any(is_function_token(tokens))) {
       # A definition is inspected, but does not execute in the outer state.
       isolated <- list(
         env = list(),
@@ -440,16 +446,9 @@ analyze_flow <- function(tree, ast, rules, root, limit) {
     }
     call <- tree$calls[[as.character(id)]]
     if (!is.null(call)) {
-      matching <- Filter(
-        function(rule) {
-          identical(rule$name, call$name) &&
-            (is.null(call$package) || identical(rule$package, call$package))
-        },
-        rules
-      )
+      rule <- lookup_io_rule(rule_index, call)
       shadowed <- is.null(call$package) && isTRUE(call$name %in% shadows)
-      if (length(matching) && !shadowed) {
-        rule <- matching[[1L]]
+      if (!is.null(rule) && !shadowed) {
         arg <- if (piped) {
           list(expr = NULL, reason = "pipe_unsupported")
         } else {
@@ -514,7 +513,7 @@ analyze_flow <- function(tree, ast, rules, root, limit) {
         }))
       }
       result <- list()
-      if (shadowed && length(matching)) {
+      if (shadowed && !is.null(rule)) {
         add_diagnostic(
           "shadowed_function",
           id,
@@ -529,7 +528,7 @@ analyze_flow <- function(tree, ast, rules, root, limit) {
             state$env[[call$name]]$kind == "function" &&
             value$kind == "constant")
         if (!supported) {
-          code <- if (shadowed && length(matching)) {
+          code <- if (shadowed && !is.null(rule)) {
             "shadowed_function"
           } else {
             "unsupported_call"
@@ -630,5 +629,5 @@ analyze_flow <- function(tree, ast, rules, root, limit) {
       )
     }
   }
-  list(io = io, diagnostics = unname(diagnostics))
+  list(io = io, io_nodes = as.integer(order), diagnostics = unname(diagnostics))
 }
