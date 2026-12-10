@@ -11,7 +11,7 @@
       "required": ["astr_version", "schema_version", "key_version", "r_version", "os", "hash_algorithm", "rules_hash", "policy_hash", "parameters", "sources"],
       "properties": {
         "astr_version": {"type": "string"}, "schema_version": {"const": "0.5.0"},
-        "key_version": {"const": 1}, "r_version": {"type": "string"}, "os": {"type": "string"},
+        "key_version": {"enum": [1, 2]}, "r_version": {"type": "string"}, "os": {"type": "string"},
         "hash_algorithm": {"const": "md5"}, "rules_hash": {"$ref": "#/$defs/md5"},
         "policy_hash": {"anyOf": [{"$ref": "#/$defs/md5"}, {"type": "null"}]},
         "parameters": {"type": "object"},
@@ -23,7 +23,24 @@
     },
     "meta": {
       "type": "object", "additionalProperties": false, "required": ["nondeterministic"],
-      "properties": {"nondeterministic": {"type": "object"}}
+      "properties": {"nondeterministic": {
+        "type": "object",
+        "properties": {"runtime": {
+          "type": "object", "additionalProperties": false,
+          "required": ["output_directory", "fields"],
+          "properties": {
+            "output_directory": {"type": "string"},
+            "fields": {"type": "array", "items": {
+              "type": "object", "additionalProperties": false,
+              "required": ["path", "value"],
+              "properties": {
+                "path": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+                "value": {}
+              }
+            }}
+          }
+        }}
+      }}
     },
     "definitions": {"type": "array", "items": {
       "type": "object", "additionalProperties": false,
@@ -31,9 +48,13 @@
       "properties": {
         "key": {"type": "string"}, "identity_group": {"type": "string"},
         "script": {"type": "string"}, "name": {"$ref": "#/$defs/nullable_string"},
-        "location": {"$ref": "#/$defs/location"}, "content_hash": {"$ref": "#/$defs/md5"}
+        "scope": {"$ref": "#/$defs/nullable_string"}, "location": {"$ref": "#/$defs/location"}, "content_hash": {"$ref": "#/$defs/md5"}
       }
     }},
+    "symbols": {"$ref": "symbols.schema.json"},
+    "traversal": {"$ref": "traversal.schema.json"},
+    "equivalence": {"$ref": "equivalence.schema.json"},
+    "derived_rules": {"type": "array", "items": {"$ref": "#/$defs/derived_rule"}},
     "tool": {
       "type": "object", "additionalProperties": false,
       "required": ["name", "version", "rule_version", "r_version"],
@@ -48,7 +69,8 @@
       "properties": {
         "include": {"$ref": "#/$defs/strings"}, "exclude": {"$ref": "#/$defs/strings"},
         "working_directory": {"type": "string"}, "encoding": {"const": "UTF-8"},
-        "max_expansions": {"type": "integer", "minimum": 1, "maximum": 10000}
+        "max_expansions": {"type": "integer", "minimum": 1, "maximum": 10000},
+        "min_block_tokens": {"type": "integer", "minimum": 1}
       }
     },
     "files": {
@@ -89,7 +111,9 @@
           "location": {"$ref": "#/$defs/location"}, "context": {"$ref": "#/$defs/strings"},
           "evidence": {"const": "static"}, "execution": {"enum": ["not_observed", "observed_call"]},
           "runtime_operation_ids": {"$ref": "#/$defs/strings"},
-          "binding": {"enum": ["namespace_qualified", "assumed_standard"]},
+          "binding": {"enum": ["namespace_qualified", "assumed_standard", "derived"]},
+          "derived_rule": {"type": "string"},
+          "rule_evidence": {"$ref": "#/$defs/rule_evidence"},
           "path": {
             "type": "object", "additionalProperties": false,
             "required": ["expression", "literal", "resolution", "anchored_path", "base_directory", "reason", "candidates", "unresolved"],
@@ -171,6 +195,27 @@
     }}}
   ],
   "$defs": {
+    "rule_evidence": {
+      "type": "object", "additionalProperties": false, "required": ["explicit", "derived"],
+      "properties": {
+        "explicit": {"type": "string"},
+        "derived": {"$ref": "#/$defs/strings"}
+      }
+    },
+    "derived_rule": {
+      "type": "object", "additionalProperties": false,
+      "required": ["key", "definition", "rule", "operation", "resource", "origin", "path", "reachability"],
+      "properties": {
+        "key": {"type": "string"}, "definition": {"type": "string"},
+        "rule": {"type": "string"}, "origin": {"type": "string"},
+        "operation": {"enum": ["read", "write"]}, "resource": {"enum": ["data", "plot"]},
+        "path": {"type": "object", "required": ["op"], "properties": {
+          "op": {"enum": ["symbol", "literal", "call"]}
+        }},
+        "reachability": {"enum": ["potential", "conditional"]},
+        "file_or_command": {"type": "boolean"}
+      }
+    },
     "determination": {"enum": ["holds", "not_holds", "undetermined"]},
     "blocking": {
       "type": "array", "minItems": 1, "items": {
@@ -199,7 +244,10 @@
         "code": {"type": "string"}, "key": {"type": "string"},
         "determination": {"$ref": "#/$defs/determination"},
         "blocking": {"$ref": "#/$defs/blocking"},
-        "resolves_with": {"$ref": "#/$defs/resolves_with"}
+        "resolves_with": {"$ref": "#/$defs/resolves_with"},
+        "run_ids": {"$ref": "#/$defs/strings"},
+        "operation_ids": {"$ref": "#/$defs/strings"},
+        "version_ids": {"$ref": "#/$defs/strings"}
       },
       "$ref": "#/$defs/complete_determination"
     },
@@ -266,7 +314,11 @@
         "io_ids": {"$ref": "#/$defs/strings"}, "access_ids": {"$ref": "#/$defs/strings"},
         "file_ids": {"$ref": "#/$defs/strings"}, "dependency_ids": {"$ref": "#/$defs/strings"},
         "cycle_ids": {"$ref": "#/$defs/strings"}, "operation_ids": {"$ref": "#/$defs/strings"},
-        "run_ids": {"$ref": "#/$defs/strings"}, "version_ids": {"$ref": "#/$defs/strings"}
+        "run_ids": {"$ref": "#/$defs/strings"}, "version_ids": {"$ref": "#/$defs/strings"},
+        "definition_keys": {"$ref": "#/$defs/strings"},
+        "equivalence_key": {"type": "string"},
+        "binding_keys": {"$ref": "#/$defs/strings"},
+        "rule_evidence": {"$ref": "#/$defs/rule_evidence"}
       }
     },
     "reachability": {"enum": ["potential", "inactive", "deferred", "quoted"]},

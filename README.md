@@ -158,13 +158,20 @@ HTMLは生成時点の保存結果です。自動更新せず、必要なとき�
 | readrの読み込み | `read_csv()`、`read_csv2()`、`read_tsv()`、`read_delim()`、`read_table()`、`read_fwf()`、`read_log()`、`read_lines()`、`read_lines_raw()`、`read_file()`、`read_file_raw()`、`read_rds()` |
 | readrの書き込み | `write_csv()`、`write_csv2()`、`write_tsv()`、`write_delim()`、`write_excel_csv()`、`write_excel_csv2()`、`write_lines()`、`write_file()`、`write_rds()` |
 | readxlの読み込み | `read_excel()`、`read_xls()`、`read_xlsx()` |
+| data.table | `fread()`、`fwrite()` |
+| Arrow | Parquet、Feather、IPCの読み書き、`read_csv_arrow()`、`read_tsv_arrow()`、`read_delim_arrow()`、`read_json_arrow()`、`write_csv_arrow()`、`open_dataset()`、`write_dataset()` |
+| qs、writexl、openxlsx | `qread()`、`qsave()`、`write_xlsx()`、`read.xlsx()`、`write.xlsx()`、`loadWorkbook()`、`saveWorkbook()` |
+| jsonlite | `read_json()`、`write_json()` |
+| ggplot2 | `ggsave()` の `filename` と `path` |
 | コードの参照 | `source()`、`sys.source()` |
 | 図の出力先 | `pdf()`、`postscript()`、`svg()`、`png()`、`jpeg()`、`tiff()`、`bmp()`、`cairo_pdf()`、`cairo_ps()` |
 | raggの出力先 | `agg_png()`、`agg_jpeg()`、`agg_tiff()`、`agg_ppm()`、`agg_webp()`、`agg_webp_anim()` |
 
 readr・readxl・raggはastrの実行に必須ではありません。静的解析ではこれらを読み込まず、実行観測では対象コードがパッケージを読み込んだ時点で、その版に存在する対応APIへ観測を追加します。
 `library(readr)`後の`read_csv()`と、`readr::read_csv()`の両方を観測できます。
-`ggsave()`の出力は、内部で使われる対応デバイスから記録するため、`path`を含めた実際の出力先を取得します。`ggsave()`自体の静的なパス合成には未対応です。
+静的解析では `ggsave()` の `path` と `filename` を結合します。実行観測では、内部の対応デバイスを通じて実際の出力先を記録します。[ggplot2の引数仕様](https://ggplot2.tidyverse.org/reference/ggsave.html)
+
+`fread()` のコマンド入力や表データの文字列はファイル参照として扱いません。空白を含む `input` の解釈が確定しないときは未解決を記録します。
 
 構文エラーや読み込み失敗は対象一覧に残し、他のファイルの解析を続けます。
 未知の関数呼び出しは、その関数が入出力を行うか判断していないことを診断情報に残します。
@@ -174,6 +181,8 @@ readr・readxl・raggはastrの実行に必須ではありません。静的解�
 ソースの文字コードはUTF-8を前提とします。
 
 ### 代入とパス式の追跡
+
+パス式には `fs::path()`、`here::here()`、`sprintf()` と、既知の変数を埋め込む `glue::glue()` を使えます。`here::here()` の基準は監査に指定したプロジェクトルートです。`glue::glue()` の任意のR式や、出力サイズを安全に制限できない書式は未解決として記録します。 [hereのルート規則](https://here.r-lib.org/reference/here.html) · [glueの補間仕様](https://glue.tidyverse.org/reference/glue.html)
 
 例えば、次のコードからは`results/A.rds`と`results/B.rds`を候補として取得します。
 `model`を作成したり、`saveRDS()`を実行したりする必要はありません。
@@ -211,8 +220,8 @@ APIの`max_expansions`またはCLIの`--max-expansions`で、状態数、候補�
 
 現在の解析には、次の制限があります。
 
-- 未知の関数呼び出し、`source()`、`load()`などで環境が変わり得る場合は、保持していた値と作業ディレクトリを無効化します。無関係な値も未解決になる場合がありますが、古い値を確定値として流用しません。
-- 参照先のソースは独立して解析し、その代入内容を呼び出し元には取り込みません。パイプ、部分一致の引数名、省略されたパス、`while`と`repeat`、`break`と`next`を含むループ、置換代入や`<<-`も未解決として残します。
+- 未知の関数呼び出し、最終状態を確定できない`source()`、`load()`などで環境が変わり得る場合は、保持していた値と作業ディレクトリを無効化します。無関係な値も未解決になる場合がありますが、古い値を確定値として流用しません。
+- トップレベルのリテラル`source()`は、評価環境と参照先の最終状態を確定できる場合に、その束縛を呼び出し元のパス式へ伝えます。パイプ、部分一致の引数名、省略されたパス、`while`と`repeat`、`break`と`next`を含むループ、置換代入や`<<-`も未解決として残します。
 - 直接渡された複数要素の文字列ベクトルは、複数のファイルを読むという意味には変換せず、`non_scalar_path`とします。分岐やループから得た複数の候補とは区別します。
 - 相対パスは、対象ルートを初期の作業ディレクトリとする仮定で組み立てます。`anchored_path`は、`..`やシンボリックリンクを解決したファイル識別子ではありません。
 - 既知の入出力関数と同名の代入や引数は、ファイル全体で保守的に判定します。それ以外の非修飾の呼び出しには`binding: "assumed_standard"`を付けます。
@@ -297,6 +306,12 @@ JSON保存でも、変更のない項目の変換結果を再利用します。�
 `runtime.overwrites`には、事前に存在したパスへの置換APIが正常に戻った記録を残し、同じ箇所の反復、別の`source()`呼び出し、異なる保存箇所を区別します。
 表出力の内部で使われる`writeLines()`などは親操作に関連付け、別の書き込みとして二重計上しません。
 
+実行時の指摘には根拠となる run、操作、該当するファイルの版を記録します。同じ呼び出しでの同一版の再読込み、自分が書いた版の読戻し、run 内の同じファイルの再 `source()`、読み手が観測されないまま置換された版を区別します。書き込みが重なった場合や run の終了時に版が残った場合など、判断に必要な観測が不足する指摘は `undetermined` になります。
+
+観測から指摘が成り立たないと確定した場合は、`evaluations` に `not_holds` と根拠の run・操作・版を記録します。たとえば、書き込み後にその版を読んだことが確認できれば、`dead_write` は成り立ちません。
+
+`astr run PLAN --output-dir DIRECTORY --hash-outputs` を使うと、保護された作業コピー内で書き込み API が戻った時点の通常ファイルを MD5 で比較します。異なる書き込み箇所が同じハッシュの版を生成した場合は `duplicate_artifact` が記録されます。フラグの値は監査の `inputs.parameters.hash_outputs` に残ります。
+
 この段階の観測範囲は、エントリープロセスの評価中に呼ばれる対応APIです。
 図のAPIは`device_open`、文字列パスを渡した`sink()`は`stream_open`として記録し、完成したファイルの書き込みには数えません。
 `sink()`の解除と接続オブジェクトへの出力はファイルの線にしません。出力終了や接続先のファイル名の観測には未対応です。
@@ -305,6 +320,8 @@ JSON保存でも、変更のない項目の変換結果を再利用します。�
 省略されたパス、接続オブジェクト、操作中に作業ディレクトリが変わった相対パスは未解決になり得ます。
 起動前・セッション終了時の処理全体、直接のネイティブ入出力、子プロセスの入出力の観測は保証しません。
 したがって、読み込みと版の対応はR APIの履歴に基づく候補であり、OS上のすべての更新を確認した関係ではありません。
+
+保存された実行監査では、PID、実行時間、ファイルの更新時刻と出力先に依存する情報を `meta.nondeterministic.runtime` に保持します。本体に現れる `{output_dir}` は実行結果ディレクトリを表します。可視化は保存された元の値を復元します。生のイベントログと `run_audit()` が返す R オブジェクトには観測時の値が入ります。
 
 ### 結果と終了コード
 
@@ -680,3 +697,127 @@ Rscript tools/benchmark-scan.R work/bench/scan.json
 ```
 
 出力先の後に、スクリプト数、各スクリプトのファイルI/O数、`source()` チェーンあたりのスクリプト数、分岐群の数、反復回数を指定できます。既定値は順に `200 10 10 2 3` です。変更前後を同じ環境と設定で計測し、各回の時間と中央値を比較します。
+
+### 保存済み監査の差分
+
+```sh
+astr diff base.json head.json --output diff.json
+```
+
+`diff` は保存済み監査を比較します。Rからは `diff_audits(base, head)` を使えます。出力は [diff.schema.json](inst/schema/diff.schema.json) で定義しています。エンティティごとに追加・削除・変更・変更なし・対応不明を記録し、指摘には判定の遷移も付きます。比較条件が異なる場合は理由をJSONに記録し、終了コード `2` を返します。
+
+### baseline と変更後の確認
+
+既存の指摘を確認したうえで baseline を保存し、変更後に `check` を実行します。
+
+```sh
+astr baseline . --output .astr/baseline.json
+astr check . --baseline .astr/baseline.json --fail-on new
+```
+
+`--fail-on new` は新たに `holds` になった警告で終了コード `1` を返します。baseline がなければ、現在 `holds` の警告が対象です。対応不明の警告は抑止を保留します。`any` はすべての警告を対象にし、`none` は判定結果だけを出します。比較条件が異なる場合はいずれも終了コード `2` です。規則や policy の変更時は、変更内容と baseline の更新を人が一緒に確認します。
+
+キー仕様2では、匿名関数のキーに `<anonymous>` と同じ親スコープ内での出現順を含めます。キー仕様1で作成した baseline を使っている場合は、現行版で監査し、指摘を確認してから baseline を作り直します。
+
+R API は `baseline_audit()` と `check_audit()` です。JSONは [baseline.schema.json](inst/schema/baseline.schema.json) と [check.schema.json](inst/schema/check.schema.json) で定義しています。[inst/templates](inst/templates) に Claude Code の PostToolUse、pre-commit、AGENTS.md・CLAUDE.md に貼る手順の例があります。
+
+### ファイル要約の再利用
+
+R APIの `audit_project(root, cache = file.path(root, ".astr", "cache"))` は、ソースと静的解析設定から求めたファイル要約を保存します。プロジェクトルートへのパスの結合、ファイルの存在確認、依存グラフの構築は監査ごとに行います。要約には代入、`source()`、呼び出しの引数を中間表現として保存し、ファイル間の値を扱う処理で再利用できます。キャッシュの利用状況は `meta.nondeterministic.cache` に記録します。上限は `cache_limit` で指定できます。
+
+プロジェクトの `.astr` は、初回作成の前から予約済みの除外先として監査に記録されます。キャッシュの保存先には `.astr`、既存の除外ディレクトリ、またはプロジェクト外を使えます。
+
+`check` は既定でプロジェクトの `.astr/cache` を使います。`scan` でキャッシュを使う場合は `--cache DIR` を指定します。どちらのコマンドも `--no-cache`、`--cache-limit N`、`--jobs N` を受け付けます。既定は1ワーカー、キャッシュ上限は10,000件です。キャッシュとワーカーの設定は比較条件に含めません。
+
+1ファイル変更後のキャッシュ付き `check` は、次のコマンドで計測できます。変更しなかったファイルのキャッシュヒット数も記録します。
+
+```sh
+Rscript tools/benchmark-scan.R work/bench/check.json 200 10 10 2 3 check
+```
+
+### 変更箇所の影響範囲
+
+```sh
+astr impact head.json R/analysis.R:20-26 --depth 20
+git diff -- R/analysis.R | astr impact head.json --diff --base-audit base.json
+```
+
+`impact` は指定行と重なるI/Oや関数定義を起点にし、該当する実体がなければスクリプトを起点にします。保存済み監査のファイル依存と `source()` 参照を上流・下流にたどり、各結果に最短距離と根拠の経路を返します。深さは辺の数で、既定は20です。
+
+unified diff の追加行には変更後の監査、削除行には変更前の監査を使います。明示された改名は両方の版を起点にします。変更前の監査が必要な場合や、探索先のI/Oが解決できない場合は `boundary` に記録します。R APIは `impact_audit()`、出力形式は [impact.schema.json](inst/schema/impact.schema.json) です。
+
+### 関数とシンボルの索引
+
+静的監査の `symbols` に、関数の束縛、呼び出しと値としての参照、`source()` のリンクが入ります。定義の `scope` は囲んでいる関数のキーです。順序と環境を確定できるトップレベルの `source()` は、その順序で束縛を結びます。条件付き、循環、評価環境が不明なリンクには理由を記録します。解決先が一つの関数呼び出しは `impact` の探索に加わります。形式は [symbols.schema.json](inst/schema/symbols.schema.json) にあります。
+
+同名定義の可視性、`source()` による上書き、未参照、複数ファイルからのグローバル代入は `evaluations` に3値で記録します。成立または判定不能の結果は `findings` にも出し、根拠となる定義や束縛のキーを付けます。未参照と、可視範囲が分かれた同名定義の重大度は `info` です。
+
+### ラッパーから導出したI/O規則
+
+たとえば `save_result <- function(x, path) saveRDS(x, path)` を定義して `save_result(x, "out.rds")` を呼ぶと、静的監査は呼び出し元に出力候補を記録します。`derived_rules` には導出元のI/Oキー、関数定義、パス式、分岐の有無が入り、呼び出し元のI/Oは `derived_rule` を参照します。ほかのラッパーを経由する場合も、参照先が一意なら `max_expansions` の範囲で規則を伝播します。
+
+### 利用者定義のI/O規則
+
+`.astr/rules.json` は `package::name` をキーにしたJSONオブジェクトです。組み込み規則と同じレコード形式を使います。パッケージに属さないプロジェクト内の関数は `project::名前` で宣言できます。
+
+```json
+{
+  "project::save_result": {
+    "package": "project",
+    "name": "save_result",
+    "argument": "path",
+    "operation": "write",
+    "resource": "data",
+    "formals": ["x", "path"],
+    "template": false,
+    "literal_input": false,
+    "runtime_target": null,
+    "runtime_effect": null
+  }
+}
+```
+
+このファイルで追加した規則は静的監査で使います。形式は [rules.schema.json](inst/schema/rules.schema.json) で定義しています。導出規則と一致したI/Oは1件にまとめ、両方の根拠を `rule_evidence` に記録します。食い違う場合は `rule_conflict` を `undetermined` とし、どちらの規則も確定した依存の根拠に使いません。規則の変更後は、既存のbaselineを更新する前に差分を確認してください。
+
+### プロジェクトのポリシー
+
+`.astr/policy.json` に、書き込みを許可するスクリプト、読み取り専用のパス、層の間で許可するデータの流れ、最終成果物を宣言できます。[JSON Schema](inst/schema/policy.schema.json) に形式を定義しています。
+
+```json
+{
+  "owners": {"results/": ["analysis.R"], "results/final.rds": ["report.R"]},
+  "readonly": ["raw/"],
+  "layers": {"raw": ["raw/"], "results": ["results/"]},
+  "allowed_flows": [{"from": "raw", "to": "results"}],
+  "targets": ["results/final.rds"],
+  "entrypoints": ["report.R"],
+  "forbid_equivalence": ["L2"]
+}
+```
+
+パスはプロジェクトルートからの相対パスです。ディレクトリを指定するときは末尾に `/` を付けます。`owners` と `layers` では最も具体的な指定が適用され、`readonly` は所有者の許可に優先します。`allowed_flows` は同一スクリプトの入力候補から出力候補への向きを指定します。層内の流れを許す場合も、その層から同じ層への向きを宣言します。
+
+`targets` があれば、読み手の候補がない対象外の出力と、最終成果物の依存関係から到達しないスクリプトや出力が分かります。判定に必要な宣言がない場合は `undetermined` と、追加先の JSON Pointer が記録されます。`entrypoints` と `forbid_equivalence` の形式も検証します。ポリシーファイルの内容が変わったときは、変更を確認して baseline を作り直します。
+
+### 関数とトップレベルの式の構造比較
+
+`equivalence.classes` には、同じ構造を持つ関数やトップレベルの式を比較段階ごとにまとめます。`--equivalence L0,L1,L2` で必要な段階をカンマ区切りで指定します。既定では比較を行わず、ポリシーで禁止された段階は指定にかかわらず計算します。実際に使った段階は `inputs.parameters.equivalence_levels` に記録します。
+
+- **L0** はコメントと空白を除くトークン列を比較します。
+- **L1** は L0 に加えて、対応を静的に確定できるローカル変数と仮引数の名前をそろえます。
+- **L2** は L1 に加えて、型と `NA`、`NaN`、`Inf` などの特殊値の種別を保ち、通常のリテラルの値を抽象化します。
+
+条件分岐や動的な環境操作などで束縛の対応を決められない場合は、`equivalence.excluded` に理由を記録します。`--min-block-tokens N` でトップレベルの式の最小トークン数を指定できます。既定は8です。`forbid_equivalence` で宣言した段階の同値類は `forbidden_equivalence` として報告します。
+
+### スクリプト・関数・パスの周辺情報
+
+```sh
+astr context 'script:analysis.R' --audit audit.json
+astr context 'results/final.rds' --audit audit.json --format brief
+```
+
+`context` は上流・下流への経路、同じファイルへの書き込み候補、関連する指摘と同値類、未解決の判定に必要な入力を返します。実行監査に書き込みの観測があれば、その操作と版も参照できます。`--audit` を省略した場合は現在のディレクトリを静的にスキャンします。
+
+`impact` と `context` は監査JSONの `traversal` に保存された上下流の索引を使います。索引を持たない旧形式の監査では、保存済みの依存関係とシンボルの記録から索引を組み立てます。
+
+指定が複数に一致すると、無理に選ばず `candidates` に候補の種類とキーを返します。候補の `type` と `key` を `type:key` でつないで再指定できます。曖昧または未検出の場合の終了コードは2です。`--format brief` は、JSON と同じ事実を定型見出し付きの Markdown で出力します。[JSON Schema](inst/schema/context.schema.json) に出力形式を定義しています。

@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "astr static symbol index",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["bindings", "references", "source_links", "source_chains", "uncertainty"],
+  "properties": {
+    "bindings": {"type": "array", "items": {
+      "type": "object", "required": ["script", "name", "scope", "guarded", "location", "definition", "node", "key"],
+      "properties": {
+        "script": {"type": "string"}, "name": {"type": "string"},
+        "scope": {"$ref": "audit.schema.json#/$defs/nullable_string"},
+        "guarded": {"type": "boolean"}, "location": {"$ref": "audit.schema.json#/$defs/location"},
+        "definition": {"$ref": "audit.schema.json#/$defs/nullable_string"},
+        "node": {"type": "integer"}, "key": {"type": "string"}
+      }
+    }},
+    "references": {"type": "array", "items": {
+      "type": "object", "required": ["key", "script", "name", "kind", "scope", "location", "guarded", "definitions"],
+      "properties": {
+        "key": {"type": "string"}, "script": {"type": "string"},
+        "name": {"$ref": "audit.schema.json#/$defs/nullable_string"},
+        "kind": {"enum": ["call", "value", "unknown_reference"]},
+        "scope": {"$ref": "audit.schema.json#/$defs/nullable_string"},
+        "location": {"$ref": "audit.schema.json#/$defs/location"}, "guarded": {"type": "boolean"},
+        "definitions": {"$ref": "audit.schema.json#/$defs/strings"}
+      }
+    }},
+    "source_links": {"type": "array", "items": {
+      "type": "object", "required": ["script", "target", "location", "io_id", "reason"],
+      "properties": {
+        "script": {"type": "string"}, "target": {"$ref": "audit.schema.json#/$defs/nullable_string"},
+        "location": {"$ref": "audit.schema.json#/$defs/location"},
+        "io_id": {"$ref": "audit.schema.json#/$defs/nullable_string"},
+        "reason": {"$ref": "audit.schema.json#/$defs/nullable_string"}
+      }
+    }},
+    "source_chains": {"type": "array", "items": {
+      "type": "object", "required": ["entry", "scripts", "reasons"],
+      "properties": {
+        "entry": {"type": "string"},
+        "scripts": {"$ref": "audit.schema.json#/$defs/strings"},
+        "reasons": {"$ref": "audit.schema.json#/$defs/strings"}
+      }
+    }},
+    "uncertainty": {"type": "array", "items": {
+      "type": "object", "required": ["script", "reason", "location"],
+      "properties": {
+        "script": {"type": "string"}, "reason": {"type": "string"},
+        "location": {"$ref": "audit.schema.json#/$defs/location"}
+      }
+    }}
+  }
+}

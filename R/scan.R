@@ -1,7 +1,8 @@
 scan_project <- function(root, include, exclude) {
   files <- list()
   scripts <- character()
-  exclusions <- list()
+  # The reserved output directory is excluded even before its first use.
+  exclusions <- if (".astr" %in% exclude) list(list(path = ".astr", rule = ".astr")) else list()
   diagnostics <- list()
   visit <- function(directory, prefix = "") {
     if (file.access(directory, 4L) != 0L) {
@@ -19,6 +20,9 @@ scan_project <- function(root, include, exclude) {
     for (name in entries) {
       relative <- if (nzchar(prefix)) paste0(prefix, "/", name) else name
       rule <- excluded_by(relative, exclude)
+      if (identical(relative, ".astr") && identical(rule, ".astr")) {
+        next
+      }
       if (!is.null(rule)) {
         exclusions[[length(exclusions) + 1L]] <<- list(
           path = relative,

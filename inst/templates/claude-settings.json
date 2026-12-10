@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && { astr check . --baseline .astr/baseline.json --fail-on new >&2 || exit 2; }"
+          }
+        ]
+      }
+    ]
+  }
+}

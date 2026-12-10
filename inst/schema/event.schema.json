@@ -23,7 +23,8 @@
         "status": {"enum": ["succeeded", "returned", "failed"]}, "message": {"$ref": "#/$defs/nullable_string"},
         "effect": {"enum": ["unknown", "read", "replace", "append", "device_open", "stream_open", "control"]},
         "path_reason": {"$ref": "#/$defs/nullable_string"}, "operation_id": {"type": "string"},
-        "after": {"anyOf": [{"$ref": "runtime.schema.json#/$defs/state"}, {"type": "null"}]}
+        "after": {"anyOf": [{"$ref": "runtime.schema.json#/$defs/state"}, {"type": "null"}]},
+        "output_hash": {"type": "string", "pattern": "^[0-9a-f]{32}$"}
       }
     }
   },

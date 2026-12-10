@@ -15,6 +15,8 @@ path_functions <- function() {
     "paste",
     "paste0",
     "as.character",
+    "is.null",
+    "sprintf",
     ":",
     "seq_len",
     "+",
@@ -33,11 +35,22 @@ path_functions <- function() {
   )
 }
 
+path_function_name <- function(identity, env, shadows) {
+  name <- identity$name
+  if (is.null(name)) return(NULL)
+  if (is.null(identity$package)) {
+    if (name %in% path_functions() && !name %in% c(names(env), shadows)) return(name)
+  } else if (identity$package == "base") {
+    if (name %in% path_functions()) return(name)
+  } else {
+    qualified <- paste(identity$package, name, sep = "::")
+    if (qualified %in% c("fs::path", "here::here", "glue::glue")) return(qualified)
+  }
+  NULL
+}
+
 is_path_function <- function(identity, env, shadows) {
-  !is.null(identity$name) &&
-    identity$name %in% path_functions() &&
-    (identical(identity$package, "base") ||
-      (is.null(identity$package) && !identity$name %in% c(names(env), shadows)))
+  !is.null(path_function_name(identity, env, shadows))
 }
 
 # Only classless atomic values reach these trusted base functions. Inspected
@@ -87,6 +100,13 @@ evaluate_value <- function(
   recur <- function(x, frame = env) {
     evaluate_value(x, frame, shadows, limit, depth + 1L, globals, budget)
   }
+  if (identical(name, "%>%") &&
+      is_magrittr_value_pipe(expr, c(names(env), shadows))) {
+    rhs <- magrittr_rhs(expr[[3L]], expr[[2L]])
+    if (!is.null(rhs) && is_path_function(call_identity(rhs[[1L]]), env, shadows)) {
+      return(recur(rhs))
+    }
+  }
   if (identical(name, "(") && length(expr) == 2L) {
     return(recur(expr[[2L]]))
   }
@@ -134,6 +154,10 @@ evaluate_value <- function(
   }
   args <- as.list(expr)[-1L]
   values <- lapply(args, recur)
+  apply_path_values(path_function_name(identity, env, shadows), values, limit, env)
+}
+
+apply_path_values <- function(name, values, limit, env = list()) {
   unknown <- which(vapply(values, function(x) x$kind != "constant", logical(1)))
   if (length(unknown)) {
     return(unknown_value(
@@ -154,6 +178,24 @@ evaluate_value <- function(
   ))
   if (bytes * max(c(1L, lengths(inputs))) > 1048576) {
     return(unknown_value("expansion_limit"))
+  }
+  project <- which(vapply(values, function(x) isTRUE(x$project_path), logical(1)))
+  if (length(project) && !(identical(project, 1L) &&
+      name %in% c("file.path", "fs::path", "as.character"))) {
+    return(unknown_value("project_path_expression_unresolved"))
+  }
+  if (name == "sprintf" && (!length(inputs) || !safe_format_string(inputs))) {
+    return(unknown_value("format_unresolved"))
+  }
+  if (name == "glue::glue") return(glue_path_value(inputs, env, limit))
+  if (name == "here::here") {
+    if (!all(vapply(inputs, function(x) {
+      is.character(x) && length(x) == 1L && !is.na(x) && nzchar(x) &&
+        !grepl("^[/~]|^[A-Za-z]:|^\\\\", x)
+    }, logical(1)))) return(unknown_value("project_path_expression_unresolved"))
+    result <- known_value(if (length(inputs)) do.call(file.path, unname(inputs)) else ".")
+    result$project_path <- TRUE
+    return(result)
   }
   if (name == "seq_len") {
     if (
@@ -185,13 +227,13 @@ evaluate_value <- function(
   }
   result <- tryCatch(
     withCallingHandlers(
-      do.call(getExportedValue("base", name), inputs),
+      if (name == "fs::path") fs_path_value(inputs) else do.call(getExportedValue("base", name), inputs),
       warning = function(w) stop(conditionMessage(w), call. = FALSE)
     ),
     error = base::identity
   )
   if (
-    inherits(result, "error") ||
+    inherits(result, "error") || (name == "fs::path" && is.null(result)) ||
       (!is.null(result) && !is.atomic(result)) ||
       is.object(result)
   ) {
@@ -204,7 +246,9 @@ evaluate_value <- function(
   ) {
     return(unknown_value("expansion_limit"))
   }
-  known_value(result)
+  answer <- known_value(result)
+  if (length(project)) answer$project_path <- TRUE
+  answer
 }
 
 `%or%` <- function(x, alternative) if (is.null(x)) alternative else x

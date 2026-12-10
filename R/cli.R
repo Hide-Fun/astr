@@ -15,7 +15,18 @@
 #' Use \code{--help} for usage. Without an output path scan and plan write JSON to
 #' standard output. Run prints the saved audit path; target output goes to its logs.
 #' Visualize prints the HTML output path.
-#' Tool errors are written to standard error.
+#' The \code{diff BASE_AUDIT HEAD_AUDIT} command compares saved audits and accepts
+#' \code{--output FILE}. Incompatible inputs return status 2 with JSON reasons.
+#' The \code{baseline ROOT --output FILE} command saves comparison inputs and
+#' findings. The \code{check ROOT} command accepts \code{--baseline FILE},
+#' \code{--fail-on new|any|none} and \code{--output FILE}.
+#' The \code{impact AUDIT file:start-end} command traces affected entities.
+#' Use \code{--diff} to read a patch from standard input, optionally with
+#' \code{--base-audit FILE} for base-side changes.
+#' The \code{context TARGET} command accepts \code{--audit FILE}
+#' and \code{--format json|brief}.
+#' Scan and check accept \code{--cache DIR}, \code{--no-cache},
+#' \code{--cache-limit N}, and \code{--jobs N}. Tool errors go to standard error.
 #'
 #' @param args Character vector of command line arguments.
 #'
@@ -34,8 +45,15 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
         cat(
           "Usage: astr scan ROOT [--output FILE] [--include PATH] [--exclude PATH] [--max-expansions N] [--strict]\n",
           "       astr plan ROOT [scan options] [--timeout SECONDS] [--config FILE]\n",
-          "       astr run PLAN --output-dir DIRECTORY [--strict]\n",
+          "       astr run PLAN --output-dir DIRECTORY [--strict] [--hash-outputs]\n",
           "       astr visualize AUDIT --output FILE [--baseline AUDIT] [--title TEXT]\n",
+          "       astr diff BASE_AUDIT HEAD_AUDIT [--output FILE]\n",
+          "       astr baseline ROOT --output FILE\n",
+          "       astr check ROOT [--baseline FILE] [--fail-on new|any|none] [--output FILE]\n",
+          "       astr impact AUDIT (file:start-end ... | --diff) [--base-audit FILE] [--depth N] [--output FILE]\n",
+          "       astr context TARGET [--audit FILE] [--format json|brief]\n",
+          "Scan/check options: --cache DIR | --no-cache, --cache-limit N, --jobs N.\n",
+          "Scan/plan/baseline/check options: --min-block-tokens N, --equivalence L0,L1,L2.\n",
           "Paths for --include and --exclude are relative to ROOT; both options may repeat.\n",
           "scan, plan, and visualize do not execute target code. run uses a fresh protected copy on macOS.\n",
           "Without --output, scan/plan JSON is written to stdout.\n",
@@ -46,14 +64,30 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
       }
       if (
         length(args) < 2L ||
-          !args[[1L]] %in% c("scan", "plan", "run", "visualize")
+          !args[[1L]] %in% c("scan", "plan", "run", "visualize", "diff", "baseline", "check", "impact", "context")
       ) {
         stop(
-          "Expected scan, plan, run, or visualize. Use --help.",
+          "Expected scan, plan, run, visualize, diff, baseline, check, impact, or context. Use --help.",
           call. = FALSE
         )
       }
       command <- args[[1L]]
+      if (command == "impact") return(impact_cli(args[-1L]))
+      if (command == "context") return(context_cli(args[-1L]))
+      if (command %in% c("baseline", "check")) {
+        return(audit_guard_cli(command, args[[2L]], args[-c(1L, 2L)]))
+      }
+      if (command == "diff") {
+        if (length(args) != 3L &&
+            !(length(args) == 5L && identical(args[[4L]], "--output"))) {
+          stop("diff requires BASE_AUDIT HEAD_AUDIT, optionally with --output FILE.",
+            call. = FALSE
+          )
+        }
+        result <- diff_audits(args[[2L]], args[[3L]])
+        write_json_document(result, if (length(args) == 5L) args[[5L]] else "")
+        return(if (result$status == "completed") 0L else 2L)
+      }
       if (command == "visualize") {
         options <- list()
         i <- 3L
@@ -87,10 +121,16 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
       if (command == "run") {
         output_dir <- NULL
         strict <- FALSE
+        hash_outputs <- FALSE
         i <- 3L
         while (i <= length(args)) {
           if (args[[i]] == "--strict") {
             strict <- TRUE
+            i <- i + 1L
+            next
+          }
+          if (args[[i]] == "--hash-outputs") {
+            hash_outputs <- TRUE
             i <- i + 1L
             next
           }
@@ -100,7 +140,7 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
               !is.null(output_dir)
           ) {
             stop(
-              "run requires --output-dir DIRECTORY, optionally with --strict.",
+              "run requires --output-dir DIRECTORY, optionally with --strict or --hash-outputs.",
               call. = FALSE
             )
           }
@@ -110,7 +150,7 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
         if (is.null(output_dir)) {
           stop("run requires --output-dir DIRECTORY.", call. = FALSE)
         }
-        result <- run_audit(args[[2L]], output_dir)
+        result <- run_audit(args[[2L]], output_dir, hash_outputs = hash_outputs)
         cat(
           file.path(dirname(result$runtime$workspace), "audit.json"),
           "\n",
@@ -144,6 +184,7 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
       max_expansions <- 100L
       config_file <- NULL
       timeout <- NULL
+      summary_options <- list()
       i <- 3L
       while (i <= length(args)) {
         option <- args[[i]]
@@ -152,17 +193,30 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
           i <- i + 1L
           next
         }
+        if (command == "scan" && option == "--no-cache") {
+          if (isTRUE(summary_options[[option]])) stop("Repeated --no-cache.", call. = FALSE)
+          summary_options[[option]] <- TRUE
+          i <- i + 1L
+          next
+        }
         allowed <- c(
           "--include",
           "--exclude",
           "--output",
           "--max-expansions",
-          if (command == "plan") c("--timeout", "--config")
+          "--min-block-tokens",
+          "--equivalence",
+          if (command == "plan") c("--timeout", "--config"),
+          if (command == "scan") c("--cache", "--cache-limit", "--jobs")
         )
         if (!option %in% allowed || i == length(args)) {
           stop("Unknown option or missing value: ", option, call. = FALSE)
         }
         value <- args[[i + 1L]]
+        if (option %in% c("--cache", "--cache-limit", "--jobs", "--min-block-tokens", "--equivalence")) {
+          if (!is.null(summary_options[[option]])) stop("Repeated option: ", option, call. = FALSE)
+          summary_options[[option]] <- value
+        }
         if (option == "--include") {
           include <- c(include, value)
         }
@@ -235,7 +289,9 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
               root = root,
               include = include,
               exclude = exclude,
-              max_expansions = max_expansions
+              max_expansions = max_expansions,
+              min_block_tokens = suppressWarnings(as.numeric(summary_options[["--min-block-tokens"]] %or% 8L)),
+              equivalence_levels = equivalence_cli_levels(summary_options[["--equivalence"]])
             ),
             config
           )
@@ -243,7 +299,14 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
         write_plan(plan, output)
         result <- plan$audit
       } else {
-        result <- audit_project(root, include, exclude, max_expansions)
+        result <- audit_project(
+          root, include, exclude, max_expansions,
+          cache = summary_cache_option(summary_options),
+          cache_limit = suppressWarnings(as.numeric(summary_options[["--cache-limit"]] %or% 10000L)),
+          jobs = suppressWarnings(as.numeric(summary_options[["--jobs"]] %or% 1L)),
+          min_block_tokens = suppressWarnings(as.numeric(summary_options[["--min-block-tokens"]] %or% 8L)),
+          equivalence_levels = equivalence_cli_levels(summary_options[["--equivalence"]])
+        )
         write_audit(result, output)
       }
       if (

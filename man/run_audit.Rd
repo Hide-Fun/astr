@@ -4,12 +4,14 @@
 \alias{run_audit}
 \title{Execute a Saved Plan in a Protected Working Copy}
 \usage{
-run_audit(plan, output_dir)
+run_audit(plan, output_dir, hash_outputs = FALSE)
 }
 \arguments{
 \item{plan}{An execution-plan list or the path to its JSON file.}
 
 \item{output_dir}{A new or empty result directory. A fresh shared workspace, logs, events, control files, and \code{audit.json} are saved here. Existing executions are not reused.}
+
+\item{hash_outputs}{Whether to compute MD5 hashes when observed file writes return.}
 }
 \value{
 An audit result with \code{mode = "runtime"}, per-run statuses, invocations,

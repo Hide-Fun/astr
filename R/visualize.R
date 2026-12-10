@@ -43,7 +43,7 @@ read_visualization_audit <- function(audit, label) {
       )
     }
   }
-  list(audit = audit, file = file)
+  list(audit = restore_runtime_metadata(audit), file = file)
 }
 
 visualization_index <- function(records, field, label) {

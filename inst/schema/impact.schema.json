@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "astr change impact 0.5.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "type", "inputs", "versions", "boundary"],
+  "properties": {
+    "schema_version": {"const": "0.5.0"},
+    "type": {"const": "audit_impact"},
+    "inputs": {"type": "object", "required": ["parameters"], "properties": {
+      "parameters": {"type": "object", "required": ["depth"], "properties": {
+        "depth": {"type": "integer", "minimum": 0}
+      }}
+    }},
+    "versions": {"type": "array", "items": {
+      "type": "object", "required": ["version", "requests", "downstream", "upstream"],
+      "properties": {
+        "version": {"enum": ["base", "head"]},
+        "requests": {"type": "array", "items": {"$ref": "#/$defs/request"}},
+        "downstream": {"type": "array", "items": {"$ref": "#/$defs/reached"}},
+        "upstream": {"type": "array", "items": {"$ref": "#/$defs/reached"}}
+      }
+    }},
+    "boundary": {"type": "array", "items": {
+      "type": "object", "required": ["version", "request", "node", "blocking"],
+      "properties": {
+        "version": {"enum": ["base", "head"]},
+        "request": {"anyOf": [{"$ref": "#/$defs/request"}, {"type": "null"}]},
+        "node": {"anyOf": [{"$ref": "#/$defs/node"}, {"type": "null"}]},
+        "blocking": {"$ref": "audit.schema.json#/$defs/blocking"}
+      }
+    }}
+  },
+  "$defs": {
+    "request": {"type": "object", "required": ["file", "start", "end"], "properties": {
+      "file": {"type": "string"},
+      "start": {"type": ["integer", "null"], "minimum": 1},
+      "end": {"type": ["integer", "null"], "minimum": 1}
+    }},
+    "node": {"type": "object", "required": ["id", "type", "key"], "properties": {
+      "id": {"type": "string"},
+      "type": {"enum": ["script", "definition", "io", "file"]},
+      "key": {"type": "string"}
+    }},
+    "reached": {
+      "$ref": "#/$defs/node",
+      "required": ["depth", "via"],
+      "properties": {
+        "depth": {"type": "integer", "minimum": 0},
+        "via": {"type": "array", "items": {"$ref": "#/$defs/edge"}}
+      }
+    },
+    "edge": {"type": "object", "required": ["type", "key", "from", "to", "evidence"], "properties": {
+      "type": {"enum": ["definition_in_script", "script_writes", "script_reads", "writes_file", "reads_file", "sources_script", "calls_definition", "definition_writes", "definition_reads"]},
+      "key": {"type": "string"}, "from": {"type": "string"}, "to": {"type": "string"},
+      "evidence": {"type": "string"}
+    }}
+  }
+}

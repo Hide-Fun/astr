@@ -2,6 +2,11 @@
 
 export(astr_cli)
 export(audit_project)
+export(baseline_audit)
+export(check_audit)
+export(context_audit)
+export(diff_audits)
+export(impact_audit)
 export(plan_audit)
 export(run_audit)
 export(write_audit)

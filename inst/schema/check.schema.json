@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "astr audit check 0.5.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "type", "status", "exit_code", "fail_on", "reasons", "warnings", "blocking_warning_count", "meta"],
+  "properties": {
+    "schema_version": {"const": "0.5.0"},
+    "meta": {"$ref": "audit.schema.json#/properties/meta"},
+    "type": {"const": "audit_check"},
+    "status": {"enum": ["completed", "incompatible"]},
+    "exit_code": {"enum": [0, 1, 2]},
+    "fail_on": {"enum": ["new", "any", "none"]},
+    "reasons": {"type": "array", "items": {
+      "type": "object", "additionalProperties": false, "required": ["code"],
+      "properties": {
+        "code": {"enum": ["comparison_inputs_missing", "comparison_input_changed", "invalid_baseline"]},
+        "field": {"type": "string"}
+      }
+    }},
+    "warnings": {"type": "array", "items": {
+      "type": "object", "additionalProperties": false,
+      "required": ["key", "code", "determination", "transition", "blocking"],
+      "properties": {
+        "key": {"type": "string"}, "code": {"type": "string"},
+        "determination": {"enum": ["holds", "undetermined"]},
+        "transition": {"enum": ["new", "persisting", "determination_changed", "unmatched"]},
+        "blocking": {"type": "boolean"}
+      }
+    }},
+    "blocking_warning_count": {"type": "integer", "minimum": 0}
+  }
+}

@@ -8,7 +8,12 @@ audit_project(
   root = ".",
   include = character(),
   exclude = character(),
-  max_expansions = 100L
+  max_expansions = 100L,
+  cache = NULL,
+  cache_limit = 10000L,
+  jobs = 1L,
+  min_block_tokens = 8L,
+  equivalence_levels = character()
 )
 }
 \arguments{
@@ -19,9 +24,21 @@ audit_project(
 \item{exclude}{Root-relative files or directory prefixes to exclude. No glob matching is performed.}
 
 \item{max_expansions}{Integer from 1 to 10000. Bounds alternative states, candidate counts, vector sizes, evaluation steps per expression, and the total unrolled loop states per source file. Expression depth is bounded by the smaller of this value and 50. String computations also use a conservative 1 MiB bound.}
+
+\item{cache}{Optional directory for file summaries, outside the project or
+under an excluded directory.}
+
+\item{cache_limit}{Maximum number of saved file summaries.}
+
+\item{jobs}{Maximum number of workers preparing file summaries.}
+
+\item{min_block_tokens}{Minimum number of tokens for a top-level expression
+to participate in structural equivalence.}
+
+\item{equivalence_levels}{Requested structural comparison levels. Policy-forbidden levels are always included.}
 }
 \value{
-A list with schema version, configuration, file inventory, script statuses, stable identities, function definitions, input fingerprints,
+A list with schema version, configuration, file inventory, script statuses, stable identities, function definitions, a symbol index, derived I/O rules, input fingerprints,
 input/output candidates, diagnostics, dependency graph, findings, evaluations, coverage
 limitations, and summary counts.
 The status \code{completed} describes report production, not analysis completeness.

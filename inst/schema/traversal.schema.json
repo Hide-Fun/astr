@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "astr traversal index",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["nodes", "edges", "upstream", "downstream", "unresolved", "definition_io"],
+  "properties": {
+    "nodes": {"type": "array", "items": {"$ref": "impact.schema.json#/$defs/node"}},
+    "edges": {"type": "array", "items": {"$ref": "impact.schema.json#/$defs/edge"}},
+    "upstream": {"$ref": "#/$defs/adjacency"},
+    "downstream": {"$ref": "#/$defs/adjacency"},
+    "unresolved": {"$ref": "audit.schema.json#/$defs/strings"},
+    "definition_io": {
+      "anyOf": [
+        {"type": "object", "additionalProperties": {"type": "string"}},
+        {"const": []}
+      ]
+    }
+  },
+  "$defs": {
+    "adjacency": {
+      "anyOf": [
+        {"type": "object", "additionalProperties": {
+          "type": "array", "minItems": 1, "uniqueItems": true,
+          "items": {"type": "integer", "minimum": 1}
+        }},
+        {"const": []}
+      ]
+    }
+  }
+}

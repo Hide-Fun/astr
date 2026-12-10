@@ -7,6 +7,10 @@ test_that("astr_hash preserves order and hashes UTF-8 and raw bytes", {
   expect_identical(astr_hash(list("abc", raw(), "\u00e9")), expected)
   expect_identical(astr_hash(list(as.raw(c(0xc3, 0xa9)))), expected[[3L]])
   expect_identical(astr_hash(list()), character())
+  path <- tempfile()
+  writeBin(charToRaw("abc"), path)
+  expect_identical(astr_hash(c(path, path), files = TRUE), rep(expected[[1L]], 2L))
+  expect_identical(astr_hash(character(), files = TRUE), character())
 })
 
 test_that("AST indexing preserves defaults, named arguments and rightward assignments", {
@@ -115,4 +119,33 @@ test_that("shorthand functions and member accesses preserve nested IO scopes", {
   expect_identical(result$definitions[[1L]]$name, "f")
   expect_identical(result$io[[1L]]$context, list("function"))
   expect_identical(result$io[[1L]]$path$candidates[[1L]]$reachability, "deferred")
+})
+
+test_that("anonymous keys use scope-local ordinals and cannot collide with a named symbol", {
+  root <- project(list("main.R" = c(
+    'outer <- function() {',
+    '  lapply(1, function(x) readRDS("out.rds"))',
+    '  lapply(1, function(x) readRDS("out.rds"))',
+    '  `<anonymous>` <- function(x) readRDS("out.rds")',
+    '}'
+  )))
+  first <- audit_project(root)
+  anonymous <- Filter(function(x) is.null(x$name), first$definitions)
+  named <- Filter(function(x) identical(x$name, "<anonymous>"), first$definitions)[[1L]]
+  expect_length(anonymous, 2L)
+  expect_identical(anonymous[[1L]]$identity_group, anonymous[[2L]]$identity_group)
+  expect_true(grepl("<anonymous>", anonymous[[1L]]$identity_group, fixed = TRUE))
+  expect_false(identical(anonymous[[1L]]$identity_group, named$identity_group))
+  expect_identical(vapply(anonymous, `[[`, "", "key"), vapply(seq_along(anonymous), function(i) {
+    key_components(anonymous[[i]]$identity_group, i)
+  }, ""))
+  expect_length(unique(vapply(first$io, `[[`, "", "key")), 3L)
+  path <- file.path(root, "main.R")
+  writeLines(c("# shifted", readLines(path)), path)
+  shifted <- audit_project(root)
+  expect_identical(vapply(shifted$io, `[[`, "", "key"), vapply(first$io, `[[`, "", "key"))
+  expect_identical(first$inputs$key_version, 2L)
+  older <- first
+  older$inputs$key_version <- 1L
+  expect_identical(diff_audits(older, first)$reasons[[1L]]$field, "key_version")
 })

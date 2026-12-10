@@ -115,7 +115,7 @@ write_runtime_snapshot <- function(result, output_dir, json_cache = NULL) {
   if (is.null(json_cache)) {
     write_audit(result, temporary)
   } else {
-    fragments <- runtime_json_fragments(result, json_cache)
+    fragments <- runtime_json_fragments(canonical_runtime_audit(result), json_cache)
     writeLines(c(fragments, "\n"), temporary, sep = "", useBytes = TRUE)
   }
   if (!file.rename(temporary, target)) {
@@ -250,7 +250,11 @@ runtime_process_alive <- function(handle) {
 #' \code{plan_audit()}, \code{write_plan()}, \code{astr_cli()}
 #'
 #' @export
-run_audit <- function(plan, output_dir) {
+#' @param hash_outputs Whether to compute MD5 hashes when observed file writes return.
+run_audit <- function(plan, output_dir, hash_outputs = FALSE) {
+  if (!is.logical(hash_outputs) || length(hash_outputs) != 1L || is.na(hash_outputs)) {
+    stop("hash_outputs must be TRUE or FALSE.", call. = FALSE)
+  }
   if (is.character(plan) && length(plan) == 1L && !is.na(plan)) {
     plan <- jsonlite::fromJSON(plan, simplifyVector = FALSE)
   }
@@ -290,7 +294,7 @@ run_audit <- function(plan, output_dir) {
         identity$scope != "inside_root" ||
           !isTRUE(identity$state$exists) ||
           is.null(run$source_md5) ||
-          !identical(unname(tools::md5sum(source)), run$source_md5)
+          !identical(astr_hash(source, files = TRUE), run$source_md5)
       ) {
         stop(
           "Planned source changed or is unavailable; create a new plan: ",
@@ -367,7 +371,7 @@ run_audit <- function(plan, output_dir) {
     )
   })
   issues <- list()
-  aggregation <- new_runtime_aggregation(workspace, root)
+  aggregation <- new_runtime_aggregation(workspace, root, hash_outputs)
   json_cache <- new.env(parent = emptyenv())
   active_process <- NULL
   active_group <- NULL
@@ -413,7 +417,7 @@ run_audit <- function(plan, output_dir) {
     }
     if (
       !identical(
-        unname(tools::md5sum(file.path(workspace, run$script))),
+        astr_hash(file.path(workspace, run$script), files = TRUE),
         run$source_md5
       )
     ) {
@@ -451,7 +455,8 @@ run_audit <- function(plan, output_dir) {
       library_paths = plan$execution$library_paths,
       implementation = implementation,
       scripts = plan$audit$scripts,
-      io = plan$audit$io
+      io = plan$audit$io,
+      hash_outputs = hash_outputs
     )
     saveRDS(job, manifest)
     writeLines(

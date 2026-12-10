@@ -58,15 +58,11 @@ test_that("worktrees are excluded from discovery, explicit includes, and source 
     "(^|/)\\.worktrees?/",
     vapply(result$files, `[[`, "", "path")
   )))
+  worktree_exclusions <- Filter(function(item) item$rule == "worktree", result$exclusions)
   expect_setequal(
-    vapply(result$exclusions, `[[`, "", "path"),
+    vapply(worktree_exclusions, `[[`, "", "path"),
     c(".worktree", "nested/.worktrees", "nested/.worktrees/branch/helper")
   )
-  expect_true(all(vapply(
-    result$exclusions,
-    function(item) item$rule == "worktree",
-    TRUE
-  )))
   expect_true("source_excluded" %in% codes(result))
 })
 
@@ -288,4 +284,23 @@ test_that("a damaged source is reported rather than silently truncated", {
   expect_equal(result$scripts[[1]]$status, "read_error")
   expect_equal(paths(result), "ok.rds")
   expect_true("file_unreadable" %in% codes(result))
+})
+
+test_that("magrittr pipelines propagate paths through static IO calls", {
+  root <- project(list("main.R" = c(
+    '"a.rds" %>% readRDS()',
+    '"b.rds" %>% readRDS(file = .)',
+    '"c.rds" %>% readRDS',
+    '"d" %>% paste0(".rds") %>% base::readRDS()',
+    'readRDS("e.rds") %>% saveRDS(file = "f.rds")',
+    'readRDS("g" %>% paste0(".rds"))',
+    '"h.rds" %>% base::readRDS',
+    '"i" %>% readRDS(paste0(".", .))'
+  )))
+  result <- audit_project(root)
+  expect_equal(sort(unlist(lapply(result$io, function(io) {
+    if (!is.null(io$path$anchored_path)) basename(io$path$anchored_path)
+  }))), paste0(letters[1:8], ".rds"))
+  expect_equal(sum(vapply(result$io, function(io) io$operation == "write", FALSE)), 1L)
+  expect_identical(utils::tail(result$io, 1L)[[1L]]$path$reason, "pipe_unsupported")
 })

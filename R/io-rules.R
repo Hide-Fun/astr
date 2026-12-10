@@ -145,7 +145,7 @@ io_rules <- function() {
       }
     }
   }
-  rules
+  c(rules, extra_io_rules())
 }
 
 match_io_arguments <- function(call, rule) {
@@ -167,11 +167,15 @@ match_io_arguments <- function(call, rule) {
   ) {
     return(NULL)
   }
+  positions <- match_io_tags(arg_names, rule$formals)
+  if (is.null(positions)) NULL else list(args = args, names = positions)
+}
+
+match_io_tags <- function(arg_names, signature) {
   named <- arg_names[nzchar(arg_names)]
   if (anyDuplicated(named)) {
     return(NULL)
   }
-  signature <- rule$formals
   before_dots <- if ("..." %in% signature) {
     utils::head(signature, match("...", signature) - 1L)
   } else {
@@ -192,7 +196,7 @@ match_io_arguments <- function(call, rule) {
   unnamed <- which(!nzchar(arg_names))
   count <- min(length(available), length(unnamed))
   arg_names[unnamed[seq_len(count)]] <- available[seq_len(count)]
-  list(args = args, names = arg_names)
+  arg_names
 }
 
 path_argument <- function(call, rule) {
@@ -200,11 +204,7 @@ path_argument <- function(call, rule) {
   if (is.null(matched)) {
     return(list(expr = NULL, reason = "argument_matching_unresolved"))
   }
-  index <- match(rule$argument, matched$names)
-  if (is.na(index)) {
-    return(list(expr = NULL, reason = "path_argument_omitted"))
-  }
-  list(expr = matched$args[[index]], reason = NULL)
+  select_io_path(matched, rule)
 }
 
 index_io_rules <- function(rules) {
@@ -212,10 +212,13 @@ index_io_rules <- function(rules) {
     paste(rule$package, rule$name, sep = "::")
   }, "")
   names <- vapply(rules, `[[`, "", "name")
+  project <- vapply(rules, function(rule) identical(rule$package, "project"), logical(1))
+  precedence <- c(which(project), which(!project))
+  providers <- precedence[!duplicated(names[precedence])]
   list(
     qualified = list2env(stats::setNames(rules, qualified), parent = emptyenv()),
     unqualified = list2env(
-      stats::setNames(rules[!duplicated(names)], names[!duplicated(names)]),
+      stats::setNames(rules[providers], names[providers]),
       parent = emptyenv()
     )
   )

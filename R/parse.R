@@ -179,15 +179,14 @@ index_parse_ast <- function(ast, data, child_rows) {
   indexed
 }
 
-parse_script <- function(relative, root, rule_index, limit) {
+read_script_input <- function(relative, root) {
   full <- file.path(root, relative)
   script <- list(path = relative, key = script_key(relative), status = "parsed", md5 = NULL)
   failure <- function(code, message, status) {
     script$status <- status
     list(
       script = script,
-      io = list(),
-      definitions = list(),
+      lines = NULL,
       diagnostics = list(diagnostic(code, relative, message))
     )
   }
@@ -222,7 +221,25 @@ parse_script <- function(relative, root, rule_index, limit) {
   if (inherits(lines, "error")) {
     return(failure("file_unreadable", conditionMessage(lines), "read_error"))
   }
-  script$md5 <- unname(tools::md5sum(full))
+  script$md5 <- astr_hash(full, files = TRUE)
+  list(script = script, lines = lines, bytes = bytes, diagnostics = list())
+}
+
+summarize_script <- function(input, rule_index, limit, levels = character()) {
+  script <- input$script
+  relative <- script$path
+  empty_summary <- function() {
+    list(
+      script = script, io = list(), definitions = list(), program = list(), shadows = character(),
+      equivalence = list(),
+      symbols = list(bindings = list(), references = list(), uncertainty = list()),
+      diagnostics = input$diagnostics
+    )
+  }
+  if (script$status != "parsed") {
+    return(empty_summary())
+  }
+  lines <- input$lines
   source <- srcfilecopy(relative, lines, isFile = FALSE)
   ast <- tryCatch(
     parse(
@@ -234,11 +251,13 @@ parse_script <- function(relative, root, rule_index, limit) {
     error = identity
   )
   if (inherits(ast, "error")) {
-    return(failure("parse_error", conditionMessage(ast), "parse_error"))
+    script$status <- "parse_error"
+    input$diagnostics <- list(diagnostic("parse_error", relative, conditionMessage(ast)))
+    return(empty_summary())
   }
   data <- utils::getParseData(ast)
   if (is.null(data) || !nrow(data)) {
-    return(list(script = script, io = list(), definitions = list(), diagnostics = list()))
+    return(empty_summary())
   }
   children <- split(seq_len(nrow(data)), data$parent)
   children <- lapply(children, function(rows) {
@@ -305,21 +324,64 @@ parse_script <- function(relative, root, rule_index, limit) {
     }
     FALSE
   }
+  shadows <- bound_names(ast)
+  pipe_binding <- "..astr_pipe_value.."
+  if (any(data$token == "SPECIAL" & data$text == "%>%")) {
+    used_names <- all.names(ast, unique = TRUE)
+    while (pipe_binding %in% used_names) pipe_binding <- paste0(pipe_binding, ".")
+  }
   tree <- list(
     script = relative,
+    shadows = shadows,
     data = data,
     children = child_rows,
     text = text_at,
     ast = ast_at,
     has_ast = function(id) exists(as.character(id), cache, inherits = FALSE),
     calls = calls,
+    pipe_binding = pipe_binding,
     has_control = has_control,
     location = function(id) locations(row_for(id))
   )
-  analyzed <- analyze_flow(tree, ast, rule_index, root, limit)
+  analyzed <- analyze_flow(tree, shadows, rule_index, limit)
+  tree$pipe_calls <- analyzed$pipe_calls
   identities <- script_identities(tree, analyzed$io, analyzed$io_nodes, rule_index)
+  symbols <- compile_script_symbols(tree, identities$definitions, shadows)
+  equivalence <- if (length(levels)) equivalence_tokens(tree, identities$definitions, levels) else list()
+  definition_keys <- stats::setNames(
+    vapply(identities$definitions, `[[`, "", "key"),
+    as.character(vapply(identities$definitions, `[[`, 1L, "node"))
+  )
+  identities$definitions <- lapply(identities$definitions, function(definition) {
+    definition["scope"] <- list(if (!is.null(definition$owner)) unname(definition_keys[[as.character(definition$owner)]]))
+    definition$node <- definition$owner <- NULL
+    definition
+  })
+  identities <- hash_static_identities(identities$definitions, identities$io)
   list(
     script = script, io = identities$io, definitions = identities$definitions,
+    program = compile_script_program(tree, analyzed$io, analyzed$io_nodes, rule_index, definition_keys),
+    shadows = shadows,
+    symbols = symbols,
+    equivalence = equivalence,
     diagnostics = analyzed$diagnostics
   )
+}
+
+# The summary distinguishes an unresolved working directory from a path that
+# can be anchored once the project root is supplied.
+materialize_script <- function(summary, root) {
+  for (i in seq_along(summary$io)) {
+    path <- summary$io[[i]]$path
+    for (j in seq_along(path$candidates)) {
+      candidate <- path$candidates[[j]]
+      if (identical(candidate$base_directory, "")) {
+        candidate$base_directory <- root
+        candidate$anchored_path <- file.path(root, candidate$value)
+        path$candidates[[j]] <- candidate
+      }
+    }
+    summary$io[[i]]$path <- finish_path_result(path)
+  }
+  summary
 }

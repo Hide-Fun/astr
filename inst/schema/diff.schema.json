@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "astr audit diff 0.5.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "type", "status", "reasons", "changes"],
+  "properties": {
+    "schema_version": {"const": "0.5.0"},
+    "type": {"const": "audit_diff"},
+    "status": {"enum": ["completed", "incompatible"]},
+    "reasons": {"type": "array", "items": {
+      "type": "object", "additionalProperties": false, "required": ["code"],
+      "properties": {
+        "code": {"enum": ["comparison_inputs_missing", "comparison_input_changed"]},
+        "field": {"type": "string"}
+      }
+    }},
+    "changes": {
+      "type": ["object", "null"], "additionalProperties": false,
+      "required": ["script", "definition", "io", "file", "dependency", "cycle", "finding"],
+      "properties": {
+        "script": {"$ref": "#/$defs/records"},
+        "definition": {"$ref": "#/$defs/records"},
+        "io": {"$ref": "#/$defs/records"},
+        "file": {"$ref": "#/$defs/records"},
+        "dependency": {"$ref": "#/$defs/records"},
+        "cycle": {"$ref": "#/$defs/records"},
+        "finding": {"$ref": "#/$defs/records"}
+      }
+    }
+  },
+  "allOf": [{
+    "if": {"properties": {"status": {"const": "completed"}}},
+    "then": {"properties": {"changes": {"type": "object"}, "reasons": {"maxItems": 0}}},
+    "else": {"properties": {"changes": {"type": "null"}, "reasons": {"minItems": 1}}}
+  }],
+  "$defs": {
+    "records": {"type": "array", "items": {"$ref": "#/$defs/record"}},
+    "record": {
+      "type": "object", "additionalProperties": false,
+      "required": ["classification", "base_key", "head_key", "transition", "base_determination", "head_determination"],
+      "properties": {
+        "classification": {"enum": ["added", "removed", "modified", "unchanged", "unmatched"]},
+        "base_key": {"type": ["string", "null"]},
+        "head_key": {"type": ["string", "null"]},
+        "transition": {"enum": [null, "new", "resolved", "persisting", "determination_changed"]},
+        "base_determination": {"enum": [null, "holds", "not_holds", "undetermined"]},
+        "head_determination": {"enum": [null, "holds", "not_holds", "undetermined"]}
+      }
+    }
+  }
+}

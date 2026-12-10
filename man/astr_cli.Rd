@@ -31,5 +31,16 @@ It does not execute target code or require the original project or logs.
 Use \code{--help} for usage. Without an output path scan and plan write JSON to
 standard output. Run prints the saved audit path; target output goes to its logs.
 Visualize prints the HTML output path.
-Tool errors are written to standard error.
+The \code{diff BASE_AUDIT HEAD_AUDIT} command compares saved audits and accepts
+\code{--output FILE}. Incompatible inputs return status 2 with JSON reasons.
+The \code{baseline ROOT --output FILE} command saves comparison inputs and
+findings. The \code{check ROOT} command accepts \code{--baseline FILE},
+\code{--fail-on new|any|none} and \code{--output FILE}.
+The \code{impact AUDIT file:start-end} command traces affected entities.
+Use \code{--diff} to read a patch from standard input, optionally with
+\code{--base-audit FILE} for base-side changes.
+The \code{context TARGET} command accepts \code{--audit FILE}
+and \code{--format json|brief}.
+Scan and check accept \code{--cache DIR}, \code{--no-cache},
+\code{--cache-limit N}, and \code{--jobs N}. Tool errors go to standard error.
 }

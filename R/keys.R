@@ -1,22 +1,23 @@
-# Hash a batch of UTF-8 strings or raw byte vectors in input order.
-astr_hash <- function(values) {
+# Hash a batch of UTF-8 strings, raw byte vectors or existing files in input order.
+astr_hash <- function(values, files = FALSE) {
   if (!length(values)) {
     return(character())
   }
-  directory <- tempfile("astr-hash-")
-  if (!dir.create(directory, mode = "0700")) {
-    stop("Could not create the temporary hash directory.", call. = FALSE)
-  }
-  on.exit(unlink(directory, recursive = TRUE), add = TRUE)
-  files <- file.path(directory, seq_along(values))
-  for (i in seq_along(values)) {
-    value <- values[[i]]
-    if (!is.raw(value)) {
-      value <- charToRaw(enc2utf8(value))
+  paths <- values
+  if (!files) {
+    directory <- tempfile("astr-hash-")
+    if (!dir.create(directory, mode = "0700")) {
+      stop("Could not create the temporary hash directory.", call. = FALSE)
     }
-    writeBin(value, files[[i]])
+    on.exit(unlink(directory, recursive = TRUE), add = TRUE)
+    paths <- file.path(directory, seq_along(values))
+    for (i in seq_along(values)) {
+      value <- values[[i]]
+      if (!is.raw(value)) value <- charToRaw(enc2utf8(value))
+      writeBin(value, paths[[i]])
+    }
   }
-  unname(tools::md5sum(files))
+  unname(tools::md5sum(paths))
 }
 
 # JSON arrays preserve component boundaries, including names containing slashes
@@ -109,14 +110,34 @@ script_identities <- function(tree, io, io_nodes, rule_index) {
         }
       }
     }
-    group <- key_components("definition", script, scope, name)
+    parent_call <- tree$calls[[as.character(parent)]]
+    if (is.null(name) && !is.null(parent_call) && identical(parent_call$name, "assign") &&
+        (!is.null(parent_call$package) || !parent_call$name %in% tree$shadows)) {
+      assignment_info <- literal_assign(tree$ast(parent))
+      if (!is.null(assignment_info) && identical(assignment_info$value, tree$ast(id))) {
+        name <- assignment_info$name
+      }
+    }
+    owner <- if (length(scope)) {
+      ancestor <- data$parent[[row]]
+      while (is.null(get0(as.character(ancestor), scopes, inherits = FALSE))) {
+        ancestor <- data$parent[[row_by_id[[ancestor]]]]
+      }
+      ancestor
+    }
+    # The anonymous marker is an array so a quoted name with the same spelling
+    # remains a distinct symbol and has its own occurrence counter.
+    key_name <- if (is.null(name)) list("<anonymous>") else name
+    group <- key_components("definition", script, scope, key_name)
     ordinal <- number_key(counts, group)
-    assign(as.character(id), c(scope, list(list(name, ordinal))), scopes)
+    assign(as.character(id), c(scope, list(list(key_name, ordinal))), scopes)
     list(
       key = key_components(group, ordinal),
       identity_group = group,
       script = tree$script,
       name = name,
+      node = id,
+      owner = owner,
       location = tree$location(id),
       content = key_components(normalize(row))
     )
@@ -133,21 +154,34 @@ script_identities <- function(tree, io, io_nodes, rule_index) {
     matched <- match_io_arguments(call, rule)
     path <- NULL
     if (!is.null(matched) && length(values) == length(matched$args)) {
-      index <- match(rule$argument, matched$names)
-      if (!is.na(index)) {
+      fields <- io_path_fields(rule)
+      index <- match(fields, matched$names)
+      selected <- which(!is.na(index))
+      if (length(fields) == 1L && length(selected)) {
         path <- normalize(values[[index]])
+      } else if (length(selected)) {
+        path <- lapply(selected, function(position) {
+          list(fields[[position]], normalize(values[[index[[position]]]]))
+        })
       }
+    }
+    pipe <- tree$pipe_calls[[as.character(node)]]
+    content_row <- row
+    if (!is.null(pipe)) {
+      content_row <- row_by_id[[pipe$parent]]
+      selected <- path_argument(pipe$display, rule)
+      path <- if (is.null(selected$reason)) compile_path_operand(selected$expr)
     }
     io[[i]]$identity <- list(
       scope = scope_for(data$parent[[row]]),
       path = key_components(path),
-      content = key_components(normalize(row))
+      content = key_components(normalize(content_row))
     )
   }
   list(definitions = definitions, io = io)
 }
 
-finalize_static_identities <- function(definitions, io) {
+hash_static_identities <- function(definitions, io) {
   io_identity <- lapply(io, `[[`, "identity")
   contents <- c(
     lapply(definitions, `[[`, "content"),
@@ -156,23 +190,33 @@ finalize_static_identities <- function(definitions, io) {
   )
   unique_contents <- unique(unlist(contents, use.names = FALSE))
   hashes <- astr_hash(as.list(unique_contents))[match(contents, unique_contents)]
-  counts <- new.env(parent = emptyenv())
   for (i in seq_along(definitions)) {
     definitions[[i]]$content_hash <- hashes[[i]]
     definitions[[i]]$content <- NULL
   }
   for (i in seq_along(io)) {
-    identity <- io_identity[[i]]
+    io[[i]]$identity <- list(
+      scope = io_identity[[i]]$scope,
+      path_hash = hashes[[length(definitions) + length(io) + i]]
+    )
+    io[[i]]$content_hash <- hashes[[length(definitions) + i]]
+  }
+  list(definitions = definitions, io = io)
+}
+
+finalize_static_identities <- function(io) {
+  counts <- new.env(parent = emptyenv())
+  for (i in seq_along(io)) {
+    identity <- io[[i]]$identity
     group <- key_components(
       "io", script_key(io[[i]]$script), identity$scope, io[[i]]$rule, io[[i]]$operation,
-      hashes[[length(definitions) + length(io) + i]]
+      identity$path_hash
     )
     io[[i]]$identity <- NULL
     io[[i]]$key <- key_components(group, number_key(counts, group))
     io[[i]]$identity_group <- group
-    io[[i]]$content_hash <- hashes[[length(definitions) + i]]
   }
-  list(definitions = definitions, io = io)
+  io
 }
 
 file_key <- function(path, unresolved = FALSE) {
@@ -183,12 +227,12 @@ finding_key <- function(code, entities) {
   key_components(code, as.list(sort(unique(enc2utf8(entities)), method = "radix")))
 }
 
-audit_determination <- function(value, kind = NULL, reason = NULL, pointer = NULL) {
+audit_determination <- function(value, kind = NULL, reason = NULL, pointer = NULL, input = "value") {
   result <- list(determination = value)
   if (identical(value, "undetermined")) {
     stopifnot(length(kind) == 1L, length(reason) == 1L, length(pointer) == 1L)
     result$blocking <- list(list(kind = kind, reason = reason))
-    result$resolves_with <- list(input = "value", pointer = pointer)
+    result$resolves_with <- list(input = input, pointer = pointer)
   }
   result
 }
