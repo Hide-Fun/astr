@@ -257,3 +257,19 @@ test_that("JSON API observation records writes, reads and failed reads", {
   expect_identical(vapply(operations, `[[`, "", "effect"), c("replace", "read", "read"))
   expect_identical(vapply(operations, `[[`, "", "status"), c("returned", "returned", "failed"))
 })
+
+test_that("fwrite observes one lazy path and distinguishes append from replacement", {
+  runtime_macos()
+  skip_if_not_installed("data.table")
+  root <- project(list("main.R" = c(
+    'hits <- 0L',
+    'data.table::fwrite(data.frame(x = 1L), { hits <- hits + 1L; "out.csv" })',
+    'data.table::fwrite(data.frame(x = 2L), { hits <- hits + 1L; "out.csv" }, append = TRUE)',
+    'stopifnot(hits == 2L, identical(readLines("out.csv"), c("x", "1", "2")))'
+  )))
+  audit <- execute_fixture(root)
+  expect_identical(audit$runtime$runs[[1L]]$status, "succeeded")
+  writes <- Filter(function(op) op$rule == "data.table::fwrite", audit$runtime$operations)
+  expect_identical(vapply(writes, `[[`, "", "effect"), c("replace", "append"))
+  expect_identical(vapply(writes, `[[`, "", "status"), rep("returned", 2L))
+})

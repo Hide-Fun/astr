@@ -171,6 +171,7 @@ HTMLは生成時点の保存結果です。自動更新せず、必要なとき�
 readr・readxl・raggはastrの実行に必須ではありません。静的解析ではこれらを読み込まず、実行観測では対象コードがパッケージを読み込んだ時点で、その版に存在する対応APIへ観測を追加します。
 `library(readr)`後の`read_csv()`と、`readr::read_csv()`の両方を観測できます。
 `jsonlite::read_json()` と `jsonlite::write_json()` も実行時に観測し、書き込みは置換操作として記録します。
+パスが明示された `data.table::fwrite()`、Arrow の Parquet 読み書き、qs の読み書き、`writexl::write_xlsx()` も観測対象です。`fwrite()` は `append` の値に応じて追記と置換を区別します。
 静的解析では `ggsave()` の `path` と `filename` を結合します。実行観測では、内部の対応デバイスを通じて実際の出力先を記録します。[ggplot2の引数仕様](https://ggplot2.tidyverse.org/reference/ggsave.html)
 
 `fread()` のコマンド入力や表データの文字列はファイル参照として扱いません。空白を含む `input` の解釈が確定しないときは未解決を記録します。

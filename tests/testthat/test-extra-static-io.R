@@ -74,3 +74,17 @@ test_that("JSON observation targets preserve their registered path argument", {
     rule$argument %in% names(formals(getExportedValue(rule$package, rule$name)))
   }, logical(1))))
 })
+
+test_that("additional single-path APIs register their observation effects", {
+  effects <- c("data.table::fwrite" = "append_argument",
+               "arrow::read_parquet" = "read", "arrow::write_parquet" = "replace",
+               "qs::qread" = "read", "qs::qsave" = "replace",
+               "writexl::write_xlsx" = "replace")
+  rules <- io_rules()[names(effects)]
+  expect_identical(vapply(rules, `[[`, "", "runtime_effect"), effects)
+  expect_identical(unname(vapply(rules, `[[`, "", "runtime_target")), names(effects))
+  for (rule in rules) {
+    if (!requireNamespace(rule$package, quietly = TRUE)) next
+    expect_true(rule$argument %in% names(formals(getExportedValue(rule$package, rule$name))))
+  }
+})
