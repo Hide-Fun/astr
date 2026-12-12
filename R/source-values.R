@@ -1,13 +1,17 @@
 # A script's cached program is sufficient for checking whether a value transfer
 # could change working directory or hidden bindings. This does not invoke R code
 # from the analyzed project.
-pure_path_operand <- function(operand, env, shadows) {
+pure_path_operand <- function(operand, env, shadows, limit = 100L) {
   if (is.null(operand) || operand$op == "unsupported") return(FALSE)
   if (operand$op != "call") return(TRUE)
   identity <- operand$identity
   control <- is.null(identity$package) && identity$name %in% c("(", "if")
-  (control || is_path_function(identity, env, shadows)) &&
-    all(vapply(operand$arguments, pure_path_operand, logical(1), env = env, shadows = shadows))
+  if (!all(vapply(operand$arguments, pure_path_operand, logical(1),
+                  env = env, shadows = shadows, limit = limit))) return(FALSE)
+  if (control || is_path_function(identity, env, shadows)) return(TRUE)
+  binding <- if (is.null(identity$package)) env[[identity$name]]
+  identical(binding$kind, "function_definition") &&
+    identical(evaluate_path_operand(operand, env, shadows, limit)$kind, "constant")
 }
 
 join_source_values <- function(summaries, source_links, io, diagnostics, rules, root, limit, derived_sites, explicit_rules) {
@@ -27,7 +31,8 @@ join_source_values <- function(summaries, source_links, io, diagnostics, rules, 
     }
     reasons <- vapply(record$path$unresolved, `[[`, "", "reason")
     if (!all(reasons %in% c(
-      "environment_effects_unresolved", "working_directory_unresolved", "unbound_symbol"
+      "environment_effects_unresolved", "working_directory_unresolved", "unbound_symbol",
+      "unsupported_path_expression"
     ))) return(invisible(NULL))
     value <- evaluate_path_operand(node$path, state$env, shadows, limit)
     if (value$kind != "constant" || !is.character(value$value) ||
@@ -88,7 +93,7 @@ join_source_values <- function(summaries, source_links, io, diagnostics, rules, 
           absolute <- is.character(literal) && length(literal) == 1L &&
             grepl("^/|^[A-Za-z]:[/\\\\]", literal)
           arguments_safe <- all(vapply(node$operand$arguments, pure_path_operand,
-            logical(1), env = state$env, shadows = shadows
+            logical(1), env = state$env, shadows = shadows, limit = limit
           ))
           if (is.null(link) || rebound || !arguments_safe || (!state$cwd_known && !absolute) ||
               link$target %in% stack || expansion >= limit) {
@@ -121,7 +126,7 @@ join_source_values <- function(summaries, source_links, io, diagnostics, rules, 
           state <- execute(node$children, state, shadows, collect, stack)
         } else if (node$op == "branch") {
           condition <- node$children[[1L]]$operand
-          if (!pure_path_operand(condition, state$env, shadows)) {
+          if (!pure_path_operand(condition, state$env, shadows, limit)) {
             state <- invalid(state)
             next
           }
@@ -137,17 +142,18 @@ join_source_values <- function(summaries, source_links, io, diagnostics, rules, 
             state$value <- known_value(NULL)
           }
         } else if (node$op == "function") {
-          state$value <- list(kind = "function_definition", definition = node$definition)
+          state$value <- list(kind = "function_definition", definition = node$definition,
+                              syntax = node$syntax, shadows = shadows)
         } else if (node$op == "call" && !is.null(node$io_id)) {
           arguments <- node$operand$arguments
           if (rebound || identical(identity$name, "load") ||
-              !all(vapply(arguments, pure_path_operand, logical(1), env = state$env, shadows = shadows))) {
+              !all(vapply(arguments, pure_path_operand, logical(1), env = state$env, shadows = shadows, limit = limit))) {
             state <- invalid(state)
             next
           }
           if (collect) refresh(node, state, shadows)
           state$value <- unknown_value("io_result")
-        } else if (pure_path_operand(node$operand, state$env, shadows)) {
+        } else if (pure_path_operand(node$operand, state$env, shadows, limit)) {
           state$value <- evaluate_path_operand(node$operand, state$env, shadows, limit)
           if (state$value$kind != "constant") state$complete <- FALSE
         } else {

@@ -90,3 +90,17 @@ test_that("native pipeline paths resolve after source propagation", {
                    file.path(audit$root, c("raw/first.rds", "raw/second.rds")))
   expect_false(any(vapply(audit$diagnostics, function(x) x$code == "pipe_unsupported", FALSE)))
 })
+
+test_that("bounded helpers evaluate paths using bindings from source", {
+  root <- project(list(
+    "config.R" = c('folder <- "raw"', 'make_path <- function(name = "input") {',
+                   '  file.path(folder, paste0(name, ".rds"))', '}'),
+    "main.R" = c('source("config.R")', 'readRDS(make_path())',
+                 'local_path <- function(path) file.path(path, "local.rds")',
+                 'readRDS(local_path(folder))')
+  ))
+  result <- audit_project(root)
+  reads <- Filter(function(io) io$resource == "data", result$io)
+  expect_identical(vapply(reads, function(io) io$path$anchored_path, ""),
+                   file.path(result$root, c("raw/input.rds", "raw/local.rds")))
+})

@@ -21,12 +21,26 @@ compile_path_operand <- function(expr) {
 }
 
 evaluate_path_operand <- function(operand, env, shadows, limit) {
-  remaining <- limit
+  budget <- new.env(parent = emptyenv())
+  budget$remaining <- limit
+  as_expression <- function(node) {
+    switch(node$op,
+      literal = node$value,
+      symbol = as.name(node$name),
+      call = {
+        identity <- node$identity
+        head <- if (is.null(identity$package)) as.name(identity$name) else
+          call("::", as.name(identity$package), as.name(identity$name))
+        as.call(c(list(head), lapply(node$arguments, as_expression)))
+      },
+      quote(..astr_unsupported_operand..())
+    )
+  }
   visit <- function(node, depth) {
-    if (remaining <= 0L || depth >= min(limit, 50L)) {
+    if (budget$remaining <= 0L || depth >= min(limit, 50L)) {
       return(unknown_value("expansion_limit"))
     }
-    remaining <<- remaining - 1L
+    budget$remaining <- budget$remaining - 1L
     if (node$op == "literal") {
       value <- node$value
       if (length(value) > limit ||
@@ -54,6 +68,17 @@ evaluate_path_operand <- function(operand, env, shadows, limit) {
       }
       if (condition$value) return(visit(args[[2L]], depth + 1L))
       return(if (length(args) == 3L) visit(args[[3L]], depth + 1L) else known_value(NULL))
+    }
+    binding <- if (is.null(node$identity$package)) env[[name]]
+    if (identical(binding$kind, "function_definition")) {
+      if (any(vapply(args, function(arg) arg$op == "missing", logical(1)))) {
+        return(unknown_value("helper_arguments_unresolved"))
+      }
+      frame <- lapply(env, function(value) {
+        if (identical(value$kind, "function_definition")) function_value(value$syntax) else value
+      })
+      return(evaluate_helper(as_expression(node), binding$syntax, frame, frame,
+                             union(shadows, binding$shadows), limit, depth + 1L, budget))
     }
     if (!is_path_function(node$identity, env, shadows)) {
       reason <- if (name %in% c(names(env), shadows)) {
@@ -84,6 +109,7 @@ compile_script_program <- function(tree, io, io_nodes, rule_index, definition_ke
     if (any(is_function_token(tokens))) {
       return(list(
         op = "function", node = id, definition = definition_keys[[as.character(id)]],
+        syntax = utils::removeSource(value),
         parameters = lapply(as.list(value[[2L]]), compile_path_operand),
         body = lapply(children[expressions[children]], compile)
       ))

@@ -1,5 +1,5 @@
 # Increment when changes invalidate existing file summaries.
-.astr_summary_version <- 17L
+.astr_summary_version <- 18L
 
 new_summary_cache <- function(directory, limit, rules_hash, parameters) {
   context <- key_components(

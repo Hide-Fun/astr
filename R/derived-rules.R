@@ -194,7 +194,7 @@ derived_io_records <- function(site, node, state, script, shadows, rules, root, 
       substitute_path_operand(rule$path, supplied, shadows, keep_symbols = TRUE)
     }
     args_safe <- all(vapply(node$operand$arguments, pure_path_operand, logical(1),
-      env = state$env, shadows = shadows
+      env = state$env, shadows = shadows, limit = limit
     ))
     value <- if (is.null(operand)) {
       unknown_value("argument_matching_unresolved")
