@@ -712,6 +712,9 @@ Git リビジョンを指定する場合は `astr diff --git ROOT BASE_REF HEAD_
 両コマンドは Git のアーカイブを一時ディレクトリに展開して静的監査します。作業ツリーの変更や未追跡ファイルは入力に含まれません。
 展開後の更新日時を比較から外し、ファイル内容のハッシュを比較します。配布用の `export-ignore` と `export-subst` は無効にし、コミット内のファイルと内容を保ちます。
 
+保存済みの静的監査は `astr visualize AUDIT --output FILE` で HTML として読めます。スクリプト、入出力候補、依存候補、未解決の呼び出し、指摘を表示します。
+変更を表示するには `--baseline BASE_AUDIT` に変更前の完全な静的監査を指定します。
+
 ### baseline と変更後の確認
 
 `baseline` と `check` は `scan` と同じ `--include`、`--exclude`、`--max-expansions` を受け付けます。比較する両方のコマンドに同じ設定を渡します。

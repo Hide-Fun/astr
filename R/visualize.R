@@ -4,6 +4,13 @@ read_visualization_audit <- function(audit, label) {
     file <- normalizePath(audit, winslash = "/", mustWork = TRUE)
     audit <- jsonlite::fromJSON(file, simplifyVector = FALSE)
   }
+  if (is.list(audit) && identical(audit$mode, "static") &&
+      identical(audit$schema_version, .astr_audit_schema) &&
+      is.character(audit$root) && length(audit$root) == 1L && !is.na(audit$root) &&
+      is.list(audit$scripts) && is.list(audit$io) && is.list(audit$findings) &&
+      is.list(audit$graph$files) && is.list(audit$graph$accesses)) {
+    return(list(audit = audit, file = file))
+  }
   if (
     !is.list(audit) ||
       length(audit$schema_version) != 1L ||
@@ -397,11 +404,11 @@ visualization_data <- function(audit, baseline = NULL, title = NULL) {
 #' need not be available. No JavaScript build tools, network access, or web server
 #' are required to generate or open the document.
 #'
-#' @param audit A runtime audit list returned by \code{run_audit()}, or the path to a saved runtime audit JSON file. Schema versions 0.4.0, 0.4.1, 0.4.2 and 0.5.0 are supported.
+#' @param audit A complete static or runtime audit list, or a path to its saved JSON file. Static audits use the current schema. Runtime audits also support 0.4.0, 0.4.1 and 0.4.2.
 #'
 #' @param file HTML output path. Parent directories are created and an existing output is replaced. An input audit file cannot be the output.
 #'
-#' @param baseline An optional runtime audit list or JSON path to compare with \code{audit}.
+#' @param baseline An optional complete audit list or JSON path in the same mode as \code{audit}.
 #'
 #' @param title An optional nonempty title. The default uses the recorded project directory name.
 #'
@@ -464,6 +471,18 @@ write_visualization <- function(audit, file, baseline = NULL, title = NULL) {
   } else {
     read_visualization_audit(baseline, "baseline")
   }
+  if (!is.null(previous) && !identical(current$audit$mode, previous$audit$mode)) {
+    stop("Both audits must use the same mode.", call. = FALSE)
+  }
+  html <- if (identical(current$audit$mode, "static")) {
+    static_visualization_html(current$audit, previous$audit, title)
+  } else {
+    runtime_visualization_html(current, previous, title)
+  }
+  write_visualization_html(html, file, c(current$file, previous$file))
+}
+
+runtime_visualization_html <- function(current, previous, title) {
   data <- visualization_data(current$audit, previous$audit, title)
   source_label <- function(x) {
     if (is.null(x$file)) {
@@ -509,7 +528,10 @@ write_visualization <- function(audit, file, baseline = NULL, title = NULL) {
   }
   html <- substitute(template, "@@ASTR_CSS@@", read_asset("viewer.css"))
   html <- substitute(html, "@@ASTR_JS@@", read_asset("viewer.js"))
-  html <- substitute(html, "@@ASTR_DATA@@", json)
+  substitute(html, "@@ASTR_DATA@@", json)
+}
+
+write_visualization_html <- function(html, file, inputs) {
   if (
     !dir.exists(dirname(file)) && !dir.create(dirname(file), recursive = TRUE)
   ) {
@@ -523,7 +545,7 @@ write_visualization <- function(audit, file, baseline = NULL, title = NULL) {
       basename(file)
     )
   }
-  if (target %in% c(current$file, previous$file)) {
+  if (target %in% inputs) {
     stop("HTML output must not overwrite an input audit.", call. = FALSE)
   }
   writeLines(enc2utf8(html), file, useBytes = TRUE)

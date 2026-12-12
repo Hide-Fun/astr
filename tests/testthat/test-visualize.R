@@ -563,8 +563,8 @@ test_that("invalid references and unsafe output destinations fail before replace
   )
   expect_identical(tools::md5sum(input), original)
   expect_error(
-    write_visualization(audit_project(project()), output),
-    "runtime audit"
+    write_visualization(audit, output, baseline = audit_project(project())),
+    "same mode"
   )
   expect_error(write_visualization(list(), output), "runtime audit")
   expect_error(write_visualization(audit, output, title = ""), "nonempty")
@@ -625,4 +625,19 @@ test_that("the installed CLI generates HTML without re-running targets", {
     ))$status,
     2L
   )
+})
+
+test_that("saved static audits render candidates, uncertainty and changes", {
+  root <- project(list("main.R" = c('readRDS("a.rds")', 'readRDS(dynamic_path)')))
+  base <- audit_project(root)
+  writeLines('saveRDS(1, "a.rds")', file.path(root, "producer.R"))
+  input <- tempfile(fileext = ".json")
+  output <- tempfile(fileext = ".html")
+  on.exit(unlink(c(input, output)))
+  write_audit(audit_project(root), input)
+  write_visualization(input, output, baseline = base, title = "<static>")
+  html <- paste(readLines(output, encoding = "UTF-8"), collapse = "\n")
+  for (value in c("&lt;static&gt;", "依存候補", "producer.R", "dynamic_path", "監査の差分", "added")) {
+    expect_match(html, value, fixed = TRUE)
+  }
 })
