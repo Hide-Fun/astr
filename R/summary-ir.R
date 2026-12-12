@@ -104,12 +104,21 @@ compile_script_program <- function(tree, io, io_nodes, rule_index, definition_ke
         children = lapply(children[expressions[children]], compile)
       ))
     }
+    call <- tree$calls[[as.character(id)]]
+    if ("PIPE" %in% tokens) {
+      right <- utils::tail(data$id[children[expressions[children]]], 1L)
+      pipe <- tree$pipe_calls[[as.character(right)]]
+      if (identical(pipe$parent, id)) {
+        id <- right
+        call <- pipe$identity
+        tokens <- setdiff(tokens, "PIPE")
+      }
+    }
     if (any(tokens %in% c("FOR", "WHILE", "REPEAT", "PIPE", "SPECIAL"))) {
       return(list(
         op = "opaque", node = id, children = lapply(children[expressions[children]], compile)
       ))
     }
-    call <- tree$calls[[as.character(id)]]
     operand <- compile_path_operand(value)
     if (!is.null(call)) {
       rule <- lookup_io_rule(rule_index, call)

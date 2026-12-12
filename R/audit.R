@@ -35,8 +35,8 @@
 #'
 #' Tracks simple assignments, supported base string functions, correlated branches,
 #' finite for loops, and local path helpers consisting of pure supported expressions.
-#' Unknown calls invalidate tracked values and the working directory. Source files
-#' are inspected separately; their bindings are not imported. Pipes, replacement
+#' Unknown calls invalidate tracked values and the working directory. Bindings from
+#' eligible literal source calls can be propagated. Unsupported pipes, replacement
 #' assignments, while/repeat loops, partial argument matching, and omitted path
 #' arguments remain unresolved. Function bindings are checked conservatively across
 #' the whole file. Unqualified known calls otherwise assume standard bindings.
@@ -358,7 +358,7 @@ audit_project <- function(
         "Unknown calls invalidate tracked values and the working directory.",
         "Only bounded branches, finite for loops, and pure local path helpers are interpreted.",
         "Bindings are imported only from a top-level literal source with a statically resolved environment and final state.",
-        "Native pipes, unsupported magrittr forms, replacement assignments, and while/repeat loops remain unresolved.",
+        "Unsupported pipe forms, replacement assignments, and while/repeat loops remain unresolved.",
         "Expression steps and loop states are bounded; depth is capped at min(max_expansions, 50), with a conservative 1 MiB string limit.",
         "Function bindings are conservatively checked across the whole source file.",
         "File reads use UTF-8; symbolic links are not traversed by directory discovery.",

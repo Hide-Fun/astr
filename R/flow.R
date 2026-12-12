@@ -257,6 +257,21 @@ analyze_flow <- function(tree, shadows, rule_index, limit) {
     }
     expression <- if (is.null(pipe)) tree$ast(id) else pipe$expression
     if (any(tokens %in% c("PIPE", "SPECIAL"))) {
+      if (!piped && "PIPE" %in% tokens && length(exprs) == 2L && is.call(expression)) {
+        right <- exprs[[2L]]
+        identity <- tree$calls[[as.character(right)]]
+        if (!is.null(identity) &&
+            (!is.null(lookup_io_rule(rule_index, identity)) ||
+             is_path_function(identity, list(), shadows))) {
+          # Use R's lowered call, preserving the original right-hand source site.
+          # Argument analysis accounts for the left operand's lazy evaluation.
+          details <- list(expression = expression, identity = identity,
+                          parent = id, display = expression)
+          pipe_calls[[as.character(right)]] <<- details
+          scan_isolated(exprs[[1L]], states, c(context, "argument"))
+          return(walk(right, states, context, pipe = details))
+        }
+      }
       if (!piped && length(exprs) == 2L && is_magrittr_value_pipe(expression, shadows)) {
         marker <- tree$pipe_binding
         rhs <- magrittr_rhs(expression[[3L]], as.name(marker))

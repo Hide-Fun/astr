@@ -199,14 +199,9 @@ test_that("contexts, pipes, and changed working directories retain uncertainty",
   expect_equal(result$io[[1]]$context, list("function"))
   expect_equal(result$io[[2]]$context, list("conditional"))
   expect_equal(result$io[[3]]$context, list("quoted"))
-  expect_equal(
-    sum(vapply(
-      result$io,
-      function(x) identical(x$path$reason, "pipe_unsupported"),
-      logical(1)
-    )),
-    1L + length(placeholder)
-  )
+  piped <- result$io[seq.int(4L, 4L + length(placeholder))]
+  expect_identical(vapply(piped, function(io) io$path$anchored_path, ""),
+                   rep(file.path(root, "input.rds"), length(piped)))
   expect_null(result$io[[1]]$path$anchored_path)
   expect_equal(
     result$io[[2]]$path$anchored_path,

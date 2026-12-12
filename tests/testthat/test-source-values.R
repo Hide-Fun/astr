@@ -74,3 +74,19 @@ test_that("literal source calls after an import still discover extensionless con
     file.path(audit$root, "ready.rds")
   )
 })
+
+test_that("native pipeline paths resolve after source propagation", {
+  root <- project(list(
+    "config.R" = 'folder <- "raw"',
+    "main.R" = c(
+      'source("config.R")',
+      'folder |> file.path("first.rds") |> readRDS()',
+      'readRDS(folder |> file.path("second.rds"))'
+    )
+  ))
+  audit <- audit_project(root)
+  reads <- Filter(function(io) io$resource == "data", audit$io)
+  expect_identical(vapply(reads, function(io) io$path$anchored_path, ""),
+                   file.path(audit$root, c("raw/first.rds", "raw/second.rds")))
+  expect_false(any(vapply(audit$diagnostics, function(x) x$code == "pipe_unsupported", FALSE)))
+})

@@ -59,8 +59,8 @@ followed. Fixed, in-root source references can add extensionless scripts.
 
 Tracks simple assignments, supported base string functions, correlated branches,
 finite for loops, and local path helpers consisting of pure supported expressions.
-Unknown calls invalidate tracked values and the working directory. Source files
-are inspected separately; their bindings are not imported. Pipes, replacement
+Unknown calls invalidate tracked values and the working directory. Bindings from
+eligible literal source calls can be propagated. Unsupported pipes, replacement
 assignments, while/repeat loops, partial argument matching, and omitted path
 arguments remain unresolved. Function bindings are checked conservatively across
 the whole file. Unqualified known calls otherwise assume standard bindings.
