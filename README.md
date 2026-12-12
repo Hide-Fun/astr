@@ -86,7 +86,8 @@ astr::write_plan(plan, "/path/to/project/.astr/plan.json")
 result <- astr::run_audit(plan, "/path/to/project/.astr/run-001")
 ```
 
-JSON設定の項目は`order`、`skip`、`settings`、`timeout`、`rscript`、`library_paths`です。
+JSON設定の項目は`order`、`skip`、`settings`、`timeout`、`rscript`、`library_paths`、`entrypoints_only`です。
+`"entrypoints_only": true` を指定すると、`.astr/policy.json` の `entrypoints` に列挙したスクリプトだけを単独起動の対象にします。`skip` で入口を除外することもできます。入口からの `source()` は通常どおり実行されます。
 起動は`Rscript --vanilla`で、標準入力を閉じ、指定したライブラリを使います。環境変数は継承しますが、値の一括保存はしません。
 計測用の一時領域と起動設定はツールが指定し、`R_TESTS`による起動時のコード実行は無効にします。
 エントリーファイルはUTF-8で構文解析し、ソース位置を保った一つのブロックとして`.GlobalEnv`で評価します。

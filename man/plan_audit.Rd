@@ -16,7 +16,8 @@ plan_audit(
   rscript = file.path(R.home("bin"), "Rscript"),
   library_paths = .libPaths(),
   min_block_tokens = 8L,
-  equivalence_levels = character()
+  equivalence_levels = character(),
+  entrypoints_only = FALSE
 )
 }
 \arguments{
@@ -41,6 +42,8 @@ plan_audit(
 \item{library_paths}{Existing library directories to use in each worker.}
 
 \item{min_block_tokens}{Structural block length, as for \code{audit_project()}.}
+
+\item{entrypoints_only}{Plan standalone runs only for scripts declared in policy entrypoints.}
 
 \item{equivalence_levels}{Requested structural comparison levels. Policy-forbidden levels are always included.}
 }

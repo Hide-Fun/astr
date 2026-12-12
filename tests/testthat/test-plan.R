@@ -132,3 +132,18 @@ test_that("plan settings, exclusions, parse errors, and unavailable sources surv
     "support only"
   )
 })
+
+test_that("entrypoint planning keeps sourced helpers out of standalone runs", {
+  root <- project(list(
+    "main.R" = 'source("helper.R")',
+    "helper.R" = 'x <- 1'
+  ))
+  dir.create(file.path(root, ".astr"))
+  writeLines('{"entrypoints":["main.R"]}', file.path(root, ".astr", "policy.json"))
+  plan <- plan_audit(root, entrypoints_only = TRUE)
+  expect_identical(plan$runs[[1L]]$script, "main.R")
+  expect_identical(plan$runs[[1L]]$status, "planned")
+  expect_identical(plan$runs[[2L]]$reason, "not_an_entrypoint")
+  expect_true(all(vapply(plan_audit(root)$runs, function(run) run$status == "planned", logical(1))))
+  expect_silent(validate_execution_plan(plan))
+})

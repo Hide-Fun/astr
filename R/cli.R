@@ -273,12 +273,13 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
                   "settings",
                   "timeout",
                   "rscript",
-                  "library_paths"
+                  "library_paths",
+                  "entrypoints_only"
                 )
             )
         ) {
           stop(
-            "Plan config supports order, skip, settings, timeout, rscript, and library_paths.",
+            "Plan config supports order, skip, settings, timeout, rscript, library_paths, and entrypoints_only.",
             call. = FALSE
           )
         }

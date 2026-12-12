@@ -148,6 +148,7 @@ dependency_order <- function(audit, scripts, settings) {
 #'
 #' @param max_expansions Static-analysis expansion limit, as for \code{audit_project()}.
 #' @param min_block_tokens Structural block length, as for \code{audit_project()}.
+#' @param entrypoints_only Plan standalone runs only for scripts declared in policy entrypoints.
 #' @param equivalence_levels Structural comparison levels, as for \code{audit_project()}.
 #'
 #' @param order Optional explicit order containing every planned script exactly once.
@@ -203,7 +204,8 @@ plan_audit <- function(
   rscript = file.path(R.home("bin"), "Rscript"),
   library_paths = .libPaths(),
   min_block_tokens = 8L,
-  equivalence_levels = character()
+  equivalence_levels = character(),
+  entrypoints_only = FALSE
 ) {
   if (
     !is.numeric(timeout) ||
@@ -255,8 +257,22 @@ plan_audit <- function(
   ) {
     stop("settings must be a named list of discovered scripts.", call. = FALSE)
   }
+  if (!is.logical(entrypoints_only) || length(entrypoints_only) != 1L || is.na(entrypoints_only)) {
+    stop("entrypoints_only must be TRUE or FALSE.", call. = FALSE)
+  }
+  entrypoints <- paths
+  if (entrypoints_only) {
+    policy <- project_policy(audit$root)
+    entrypoints <- policy$data$entrypoints
+    if (!identical(policy$hash, audit$inputs$policy_hash)) {
+      stop("Policy changed while planning.", call. = FALSE)
+    }
+    if (!length(entrypoints) || any(!entrypoints %in% paths)) {
+      stop("Policy entrypoints must name discovered scripts.", call. = FALSE)
+    }
+  }
   selected <- paths[
-    !paths %in% skip &
+    paths %in% entrypoints & !paths %in% skip &
       vapply(
         audit$scripts,
         function(x) x$status %in% c("parsed", "parse_error"),
@@ -291,7 +307,7 @@ plan_audit <- function(
       stop("Working directory does not exist: ", wd, call. = FALSE)
     }
     args <- plan_characters(setting$args %or% character(), "script args")
-    status <- if (path %in% skip) {
+    status <- if (path %in% skip || !path %in% entrypoints) {
       "excluded"
     } else if (path %in% selected) {
       "planned"
@@ -304,7 +320,7 @@ plan_audit <- function(
       source_md5 = script$md5,
       status = status,
       reason = if (status == "excluded") {
-        "user_requested"
+        if (path %in% skip) "user_requested" else "not_an_entrypoint"
       } else if (status == "unavailable") {
         script$status
       } else {
