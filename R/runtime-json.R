@@ -6,27 +6,17 @@ runtime_json_fragments <- function(value, cache) {
       call. = FALSE
     )
   }
-  to_json <- function(x) {
-    yyjsonr::write_json_str(
-      x,
-      auto_unbox = TRUE,
-      num_specials = "null",
-      str_specials = "null",
-      pretty = TRUE,
-      digits = -1L
-    )
-  }
   # Let the encoder supply the final indentation, then remove only the wrappers.
   # Cached fragments can be written directly without reformatting their text.
   at_depth <- function(value, depth) {
     if (!depth) {
-      return(to_json(value))
+      return(json_document_text(value))
     }
     wrapped <- value
     for (i in seq_len(depth)) {
       wrapped <- list(`_` = wrapped)
     }
-    json <- to_json(wrapped)
+    json <- json_document_text(wrapped)
     prefix <- paste(
       vapply(
         seq_len(depth),
@@ -78,7 +68,7 @@ runtime_json_fragments <- function(value, cache) {
           depth = depth + 1L
         )
         if (is.null(part$field)) {
-          part$label <- old$label %or% to_json(key)
+          part$label <- old$label %or% json_document_text(key)
           part$field <- c(
             paste0(strrep(" ", 2L * (depth + 1L)), part$label, ": "),
             part$json

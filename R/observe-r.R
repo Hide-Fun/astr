@@ -211,7 +211,7 @@ new_runtime_observer <- function(job) {
   state$bindings <- list()
   state$hooks <- list()
   write_line <- base::writeLines
-  to_json <- jsonlite::toJSON
+  loadNamespace("yyjsonr")
   loadNamespace("tools")
   connection <- file(job$events_file, open = "a", encoding = "UTF-8")
   rules <- io_rules()
@@ -259,13 +259,7 @@ new_runtime_observer <- function(job) {
           type = type,
           data = data
         )
-        text <- to_json(
-          event,
-          auto_unbox = TRUE,
-          null = "null",
-          na = "null",
-          digits = NA
-        )
+        text <- json_document_text(event, pretty = FALSE)
         write_line(text, connection, useBytes = TRUE)
         flush(connection)
       },

@@ -509,13 +509,7 @@ runtime_visualization_html <- function(current, previous, title) {
     )
   }
   template <- read_asset("index.html")
-  json <- as.character(jsonlite::toJSON(
-    data,
-    auto_unbox = TRUE,
-    null = "null",
-    na = "null",
-    digits = NA
-  ))
+  json <- json_document_text(data, pretty = FALSE)
   # A JSON string must not terminate its containing HTML script element.
   json <- gsub("<", "\\u003c", json, fixed = TRUE)
   json <- gsub("&", "\\u0026", json, fixed = TRUE)

@@ -11,7 +11,8 @@ read_runtime_events <- function(file, run_ids) {
     ended <- identical(readBin(stream, "raw", 1L), as.raw(10L))
     close(stream)
   }
-  events <- issues <- list()
+  events <- issues <- vector("list", length(lines))
+  event_count <- issue_count <- 0L
   sequences <- new.env(parent = emptyenv())
   for (i in seq_along(lines)) {
     event <- tryCatch(
@@ -19,7 +20,8 @@ read_runtime_events <- function(file, run_ids) {
       error = function(e) NULL
     )
     if (is.null(event)) {
-      issues[[length(issues) + 1L]] <- list(
+      issue_count <- issue_count + 1L
+      issues[[issue_count]] <- list(
         code = if (i == length(lines) && !ended) {
           "truncated_event"
         } else {
@@ -62,7 +64,8 @@ read_runtime_events <- function(file, run_ids) {
           "exit_cancelled"
         )
     if (!isTRUE(valid)) {
-      issues[[length(issues) + 1L]] <- list(
+      issue_count <- issue_count + 1L
+      issues[[issue_count]] <- list(
         code = "invalid_event",
         line = i,
         message = "Event identity or sequence is inconsistent."
@@ -164,7 +167,8 @@ read_runtime_events <- function(file, run_ids) {
         )
     }
     if (!isTRUE(valid)) {
-      issues[[length(issues) + 1L]] <- list(
+      issue_count <- issue_count + 1L
+      issues[[issue_count]] <- list(
         code = "invalid_event_payload",
         line = i,
         message = "Event payload is incomplete or inconsistent."
@@ -172,9 +176,11 @@ read_runtime_events <- function(file, run_ids) {
       next
     }
     sequences[[event$run_id]] <- event$sequence
-    events[[length(events) + 1L]] <- event
+    event_count <- event_count + 1L
+    events[[event_count]] <- event
   }
-  list(events = events, issues = issues, line_count = length(lines))
+  list(events = events[seq_len(event_count)], issues = issues[seq_len(issue_count)],
+       line_count = length(lines))
 }
 
 preserve_interrupted_event_tail <- function(file, run_id, output_dir) {

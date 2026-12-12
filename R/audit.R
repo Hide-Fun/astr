@@ -422,13 +422,13 @@ write_audit <- function(audit, file = "") {
   invisible(audit)
 }
 
-json_document_text <- function(value) {
+json_document_text <- function(value, pretty = TRUE) {
   yyjsonr::write_json_str(
     value,
     auto_unbox = TRUE,
     num_specials = "null",
     str_specials = "null",
-    pretty = TRUE,
+    pretty = pretty,
     digits = -1L
   )
 }
