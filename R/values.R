@@ -12,6 +12,8 @@ path_functions <- function() {
   c(
     "c",
     "file.path",
+    "basename",
+    "dirname",
     "paste",
     "paste0",
     "as.character",
@@ -44,7 +46,9 @@ path_function_name <- function(identity, env, shadows) {
     if (name %in% path_functions()) return(name)
   } else {
     qualified <- paste(identity$package, name, sep = "::")
-    if (qualified %in% c("fs::path", "here::here", "glue::glue")) return(qualified)
+    if (qualified %in% c("fs::path", "here::here", "glue::glue", "tools::file_path_sans_ext")) {
+      return(qualified)
+    }
   }
   NULL
 }
@@ -227,7 +231,11 @@ apply_path_values <- function(name, values, limit, env = list()) {
   }
   result <- tryCatch(
     withCallingHandlers(
-      if (name == "fs::path") fs_path_value(inputs) else do.call(getExportedValue("base", name), inputs),
+      switch(name,
+        "fs::path" = fs_path_value(inputs),
+        "tools::file_path_sans_ext" = do.call(tools::file_path_sans_ext, inputs),
+        do.call(getExportedValue("base", name), inputs)
+      ),
       warning = function(w) stop(conditionMessage(w), call. = FALSE)
     ),
     error = base::identity

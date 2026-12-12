@@ -41,3 +41,18 @@ test_that("compiled cross-file values use the same path operators", {
   read <- Filter(function(x) x$resource == "data", audit$io)[[1L]]
   expect_identical(read$path$anchored_path, file.path(audit$root, "run/07.rds"))
 })
+
+test_that("path components resolve in both local and sourced expressions", {
+  root <- project(list(
+    "config.R" = 'input <- "raw/a.csv.gz"',
+    "main.R" = c(
+      'readRDS(basename("raw/local.rds"))',
+      'source("config.R")',
+      'readRDS(file.path(dirname(input), paste0(tools::file_path_sans_ext(basename(input), compression = TRUE), ".rds")))'
+    )
+  ))
+  audit <- audit_project(root)
+  data <- Filter(function(io) io$resource == "data", audit$io)
+  expect_identical(vapply(data, function(io) io$path$anchored_path, ""),
+                   file.path(audit$root, c("local.rds", "raw/a.rds")))
+})
