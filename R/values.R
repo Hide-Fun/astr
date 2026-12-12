@@ -14,6 +14,8 @@ path_functions <- function() {
     "file.path",
     "basename",
     "dirname",
+    "file.exists",
+    "dir.exists",
     "paste",
     "paste0",
     "as.character",
@@ -162,6 +164,9 @@ evaluate_value <- function(
 }
 
 apply_path_values <- function(name, values, limit, env = list()) {
+  if (name %in% c("file.exists", "dir.exists")) {
+    return(unknown_value("filesystem_state_unresolved"))
+  }
   unknown <- which(vapply(values, function(x) x$kind != "constant", logical(1)))
   if (length(unknown)) {
     return(unknown_value(

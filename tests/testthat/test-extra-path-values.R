@@ -56,3 +56,16 @@ test_that("path components resolve in both local and sourced expressions", {
   expect_identical(vapply(data, function(io) io$path$anchored_path, ""),
                    file.path(audit$root, c("local.rds", "raw/a.rds")))
 })
+
+test_that("existence checks keep both branches and preserve known paths", {
+  root <- project(list("main.R" = c(
+    'p <- "raw/data.rds"',
+    'if (file.exists(p)) readRDS(p) else readRDS("fallback.rds")',
+    'present <- base::dir.exists("raw")',
+    'readRDS(p)'
+  )))
+  audit <- audit_project(root)
+  expect_identical(vapply(audit$io, function(io) io$path$anchored_path, ""),
+                   file.path(audit$root, c("raw/data.rds", "fallback.rds", "raw/data.rds")))
+  expect_false(any(vapply(audit$diagnostics, function(x) x$code == "unsupported_call", FALSE)))
+})
