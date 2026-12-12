@@ -707,6 +707,10 @@ astr diff base.json head.json --output diff.json
 
 `diff` は保存済み監査を比較します。Rからは `diff_audits(base, head)` を使えます。出力は [diff.schema.json](inst/schema/diff.schema.json) で定義しています。エンティティごとに追加・削除・変更・変更なし・対応不明を記録し、指摘には判定の遷移も付きます。比較条件が異なる場合は理由をJSONに記録し、終了コード `2` を返します。
 
+Git リビジョンを指定する場合は `astr diff --git ROOT BASE_REF HEAD_REF` または `astr impact --git ROOT BASE_REF HEAD_REF` を使います。
+両コマンドは Git のアーカイブを一時ディレクトリに展開して静的監査します。作業ツリーの変更や未追跡ファイルは入力に含まれません。
+展開後の更新日時を比較から外し、ファイル内容のハッシュを比較します。Git の `export-ignore` と `export-subst` はアーカイブに適用されます。
+
 ### baseline と変更後の確認
 
 `baseline` と `check` は `scan` と同じ `--include`、`--exclude`、`--max-expansions` を受け付けます。比較する両方のコマンドに同じ設定を渡します。

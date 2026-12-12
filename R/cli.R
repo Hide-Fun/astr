@@ -48,6 +48,7 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
           "       astr run PLAN --output-dir DIRECTORY [--strict] [--hash-outputs]\n",
           "       astr visualize AUDIT --output FILE [--baseline AUDIT] [--title TEXT]\n",
           "       astr diff BASE_AUDIT HEAD_AUDIT [--output FILE]\n",
+          "       astr diff|impact --git ROOT BASE_REF HEAD_REF [--output FILE]\n",
           "       astr baseline ROOT --output FILE\n",
           "       astr check ROOT [--baseline FILE] [--fail-on new|any|none] [--output FILE]\n",
           "       astr impact AUDIT (file:start-end ... | --diff) [--base-audit FILE] [--depth N] [--output FILE]\n",
@@ -72,6 +73,9 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
         )
       }
       command <- args[[1L]]
+      if (command %in% c("diff", "impact") && identical(args[2L], "--git")) {
+        return(git_audit_cli(command, args[-c(1L, 2L)]))
+      }
       if (command == "impact") return(impact_cli(args[-1L]))
       if (command == "context") return(context_cli(args[-1L]))
       if (command %in% c("baseline", "check")) {
