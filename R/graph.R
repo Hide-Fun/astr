@@ -202,7 +202,9 @@ build_dependency_graph <- function(io, scripts, root, policy = list(), diagnosti
       candidate <- record$path$candidates[[i]]
       file_id <- NULL
       reason <- candidate$reason
-      if (!is.null(candidate$anchored_path)) {
+      if (record$resource == "search") {
+        reason <- reason %or% "filesystem_search"
+      } else if (!is.null(candidate$anchored_path)) {
         info <- inspect(candidate$anchored_path)
         key <- file_key(info$match_path, info$identity == "unresolved")
         long_key <- nchar(key, type = "bytes") > 10000L
@@ -231,7 +233,7 @@ build_dependency_graph <- function(io, scripts, root, policy = list(), diagnosti
       if (is.null(file_id) && is.null(reason)) {
         reason <- "path_unresolved"
       }
-      if (!is.null(reason)) {
+      if (!is.null(reason) && reason != "filesystem_search") {
         unresolved <- c(unresolved, record$id)
       }
       if (candidate$reachability != "potential") {

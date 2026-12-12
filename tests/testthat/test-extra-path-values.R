@@ -69,3 +69,21 @@ test_that("existence checks keep both branches and preserve known paths", {
                    file.path(audit$root, c("raw/data.rds", "fallback.rds", "raw/data.rds")))
   expect_false(any(vapply(audit$diagnostics, function(x) x$code == "unsupported_call", FALSE)))
 })
+
+test_that("filesystem searches record their scope without inventing file reads", {
+  root <- project(list("main.R" = c(
+    'p <- "raw/known.rds"',
+    'matches <- list.files("raw", pattern = "[.]rds$")',
+    'Sys.glob(c("raw/*.rds", "backup/*.rds"))',
+    'dir(pattern = "notes")',
+    'readRDS(p)'
+  )))
+  audit <- audit_project(root)
+  search <- Filter(function(io) io$resource == "search", audit$io)
+  expect_identical(vapply(search, function(io) io$path$candidates[[1L]]$value, ""),
+                   c("raw", "raw/*.rds", "."))
+  expect_match(search[[1L]]$call, 'pattern = "[.]rds$"', fixed = TRUE)
+  expect_identical(search[[2L]]$path$candidates[[2L]]$value, "backup/*.rds")
+  expect_length(audit$graph$dependencies, 1L)
+  expect_identical(audit$io[[4L]]$path$anchored_path, file.path(audit$root, "raw/known.rds"))
+})

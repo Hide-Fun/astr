@@ -3,6 +3,11 @@
 # enabled individually once their argument forcing and effects are covered.
 extra_io_rules <- function() {
   table <- list(
+    "base::list.files" = list("read", "path", c("path", "pattern", "all.files",
+      "full.names", "recursive", "ignore.case", "include.dirs", "no..")),
+    "base::dir" = list("read", "path", c("path", "pattern", "all.files",
+      "full.names", "recursive", "ignore.case", "include.dirs", "no..")),
+    "base::Sys.glob" = list("read", "paths", c("paths", "dirmark")),
     "data.table::fread" = list("read", "file", c("input", "file", "text", "cmd", "...")),
     "data.table::fwrite" = list("write", "file", c("x", "file", "append", "...")),
     "arrow::read_parquet" = list("read", "file", c("file", "...")),
@@ -35,10 +40,11 @@ extra_io_rules <- function() {
     parts <- strsplit(key, "::", fixed = TRUE)[[1L]]
     entry <- table[[key]]
     plot <- identical(key, "ggplot2::ggsave")
+    search <- key %in% c("base::list.files", "base::dir", "base::Sys.glob")
     list(
       package = parts[[1L]], name = parts[[2L]], operation = entry[[1L]],
       argument = entry[[2L]], formals = entry[[3L]],
-      resource = if (plot) "plot" else "data", template = plot,
+      resource = if (plot) "plot" else if (search) "search" else "data", template = plot,
       literal_input = FALSE, runtime_target = NULL, runtime_effect = NULL
     )
   }), names(table))
@@ -61,6 +67,9 @@ select_io_path <- function(matched, rule) {
   key <- paste(rule$package, rule$name, sep = "::")
   get_arg <- function(name) matched$args[[match(name, matched$names)]]
   error <- function(reason) list(expr = NULL, reason = reason)
+  if (key %in% c("base::list.files", "base::dir") && !"path" %in% present) {
+    return(list(expr = ".", reason = NULL))
+  }
   if (identical(key, "data.table::fread")) {
     present <- Filter(function(name) name == "input" || !is.null(get_arg(name)), present)
     if (length(present) > 1L) return(error("argument_matching_unresolved"))

@@ -170,13 +170,13 @@ analyze_flow <- function(tree, shadows, rule_index, limit) {
       )
     }
     record <- records[[key]]
-    record$path <- add_path_value(
-      record$path,
-      value,
-      state,
-      rule$template,
-      limit
-    )
+    if (rule$resource == "search" && value$kind == "constant" && is.character(value$value)) {
+      for (path in value$value) {
+        record$path <- add_path_value(record$path, known_value(path), state, FALSE, limit)
+      }
+    } else {
+      record$path <- add_path_value(record$path, value, state, rule$template, limit)
+    }
     records[[key]] <<- record
   }
   walk_many <- function(ids, states, context, piped = FALSE) {
