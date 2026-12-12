@@ -3,6 +3,11 @@
 # from the analyzed project.
 pure_path_operand <- function(operand, env, shadows, limit = 100L) {
   if (is.null(operand) || operand$op == "unsupported") return(FALSE)
+  if (operand$op == "magrittr") {
+    return(!"%>%" %in% c(names(env), shadows) &&
+             pure_path_operand(operand$lowered, env, shadows, limit))
+  }
+  if (isTRUE(operand$magrittr) && "%>%" %in% c(names(env), shadows)) return(FALSE)
   if (operand$op != "call") return(TRUE)
   identity <- operand$identity
   control <- is.null(identity$package) && identity$name %in% c("(", "if")
@@ -65,6 +70,10 @@ join_source_values <- function(summaries, source_links, io, diagnostics, rules, 
     expansion <- 0L
     execute <- function(program, state, shadows, collect, stack) {
       for (node in program) {
+        if (isTRUE(node$operand$magrittr) && "%>%" %in% c(names(state$env), shadows)) {
+          state <- invalid(state)
+          next
+        }
         identity <- node$operand$identity
         rebound <- !is.null(identity$name) && is.null(identity$package) &&
           !is.null(state$env[[identity$name]])

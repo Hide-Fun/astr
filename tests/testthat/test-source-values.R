@@ -104,3 +104,23 @@ test_that("bounded helpers evaluate paths using bindings from source", {
   expect_identical(vapply(reads, function(io) io$path$anchored_path, ""),
                    file.path(result$root, c("raw/input.rds", "raw/local.rds")))
 })
+
+test_that("simple magrittr pipelines use source bindings without ignoring a rebound operator", {
+  root <- project(list(
+    "config.R" = 'folder <- "raw"',
+    "main.R" = c(
+      'source("config.R")',
+      'folder %>% file.path("first.rds") %>% readRDS()',
+      'readRDS(folder %>% file.path("second.rds"))'
+    )
+  ))
+  result <- audit_project(root)
+  reads <- Filter(function(io) io$resource == "data", result$io)
+  expect_identical(vapply(reads, function(io) io$path$anchored_path, ""),
+                   file.path(result$root, c("raw/first.rds", "raw/second.rds")))
+  cat('\n`%>%` <- function(x, y) "unrelated"\n',
+      file = file.path(root, "config.R"), append = TRUE)
+  result <- audit_project(root)
+  reads <- Filter(function(io) io$resource == "data", result$io)
+  expect_true(all(vapply(reads, function(io) is.null(io$path$anchored_path), FALSE)))
+})

@@ -74,7 +74,7 @@ select_io_path <- function(matched, rule) {
   key <- paste(rule$package, rule$name, sep = "::")
   get_arg <- function(name) matched$args[[match(name, matched$names)]]
   error <- function(reason) list(expr = NULL, reason = reason)
-  if (key %in% c("base::list.files", "base::dir") && !"path" %in% present) {
+  if (length(key) && key %in% c("base::list.files", "base::dir") && !"path" %in% present) {
     return(list(expr = ".", reason = NULL))
   }
   if (identical(key, "data.table::fread")) {

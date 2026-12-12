@@ -13,6 +13,12 @@ compile_path_operand <- function(expr) {
   if (!is.call(expr)) {
     return(list(op = "unsupported"))
   }
+  if (is_magrittr_value_pipe(expr, character())) {
+    lowered <- magrittr_rhs(expr[[3L]], expr[[2L]])
+    if (!is.null(lowered)) {
+      return(list(op = "magrittr", lowered = compile_path_operand(lowered)))
+    }
+  }
   identity <- call_identity(expr[[1L]])
   if (is.null(identity$name) || identical(identity$name, "function")) {
     return(list(op = "unsupported"))
@@ -51,6 +57,12 @@ evaluate_path_operand <- function(operand, env, shadows, limit) {
     }
     if (node$op == "symbol") {
       return(env[[node$name]] %or% unknown_value("unbound_symbol"))
+    }
+    if (node$op == "magrittr") {
+      if ("%>%" %in% c(names(env), shadows)) {
+        return(unknown_value("shadowed_path_function"))
+      }
+      return(visit(node$lowered, depth + 1L))
     }
     if (node$op != "call") {
       return(unknown_value(if (node$op == "missing") "missing_value" else "unsupported_path_expression"))
@@ -131,13 +143,16 @@ compile_script_program <- function(tree, io, io_nodes, rule_index, definition_ke
       ))
     }
     call <- tree$calls[[as.character(id)]]
-    if ("PIPE" %in% tokens) {
+    magrittr <- FALSE
+    if ("PIPE" %in% tokens || "SPECIAL" %in% tokens) {
       right <- utils::tail(data$id[children[expressions[children]]], 1L)
       pipe <- tree$pipe_calls[[as.character(right)]]
       if (identical(pipe$parent, id)) {
         id <- right
         call <- pipe$identity
-        tokens <- setdiff(tokens, "PIPE")
+        magrittr <- "SPECIAL" %in% tokens
+        value <- pipe$display
+        tokens <- setdiff(tokens, c("PIPE", "SPECIAL"))
       }
     }
     if (any(tokens %in% c("FOR", "WHILE", "REPEAT", "PIPE", "SPECIAL"))) {
@@ -146,6 +161,7 @@ compile_script_program <- function(tree, io, io_nodes, rule_index, definition_ke
       ))
     }
     operand <- compile_path_operand(value)
+    if (magrittr) operand$magrittr <- TRUE
     if (!is.null(call)) {
       rule <- lookup_io_rule(rule_index, call)
       io_id <- unname(io_ids[as.character(id)])
