@@ -334,7 +334,7 @@ plan_audit <- function(
     )
   }
   list(
-    schema_version = "0.4.2",
+    schema_version = .astr_plan_schema,
     type = "execution_plan",
     audit = audit,
     execution = list(
@@ -371,7 +371,7 @@ plan_audit <- function(
 validate_execution_plan <- function(plan) {
   if (
     !is.list(plan) ||
-      !identical(plan$schema_version, "0.4.2") ||
+      !identical(plan$schema_version, .astr_plan_schema) ||
       !identical(plan$type, "execution_plan") ||
       length(plan$audit$schema_version) != 1L ||
       !plan$audit$schema_version %in% c("0.4.2", .astr_audit_schema) ||

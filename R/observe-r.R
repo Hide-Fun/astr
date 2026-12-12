@@ -250,7 +250,7 @@ new_runtime_observer <- function(job) {
       {
         state$sequence <- state$sequence + 1L
         event <- list(
-          schema_version = "0.4.2",
+          schema_version = .astr_event_schema,
           run_id = job$run$id,
           event_id = paste(job$run$id, state$sequence, sep = ":"),
           sequence = state$sequence,

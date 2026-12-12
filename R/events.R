@@ -31,7 +31,7 @@ read_runtime_events <- function(file, run_ids) {
       next
     }
     valid <- is.list(event) &&
-      identical(event$schema_version, "0.4.2") &&
+      identical(event$schema_version, .astr_event_schema) &&
       is.character(event$run_id) &&
       length(event$run_id) == 1L &&
       event$run_id %in% run_ids &&
