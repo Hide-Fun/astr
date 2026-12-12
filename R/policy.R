@@ -107,7 +107,7 @@ policy_decision <- function(violation, field) {
   audit_determination(if (violation) "holds" else "not_holds")
 }
 
-evaluate_project_policy <- function(policy, root, files, reads, writes, dependencies, scripts, report) {
+evaluate_project_policy <- function(policy, root, files, reads, writes, dependencies, scripts, report, uncertain_scripts = character()) {
   relative <- lapply(files, function(file) policy_project_path(file$match_path, root))
   by_field <- function(accesses, field) {
     if (!length(accesses)) return(list())
@@ -202,10 +202,32 @@ evaluate_project_policy <- function(policy, root, files, reads, writes, dependen
       subject_scripts = script, severity = "info"
     )
   }
+  if (length(policy$entrypoints)) {
+    known_entries <- intersect(policy$entrypoints, scripts)
+    reachable <- policy_target_ancestors(
+      character(), writes, reads, dependencies, entrypoints = known_entries
+    )$scripts
+    for (script in scripts) {
+      verdict <- if (script %in% reachable) {
+        audit_determination("not_holds")
+      } else if (length(setdiff(policy$entrypoints, known_entries)) ||
+                 any(reachable %in% uncertain_scripts)) {
+        audit_determination("undetermined", "identity_unresolved",
+                            "entrypoint_dependencies_unresolved", "/entrypoints", input = "policy")
+      } else {
+        audit_determination("holds")
+      }
+      report(
+        "outside_entrypoint_dependencies",
+        "Script evaluated against the recorded dependencies of declared entrypoints.",
+        character(), character(), verdict, subject_scripts = script, severity = "info"
+      )
+    }
+  }
 }
 
-policy_target_ancestors <- function(target_ids, writes, reads, dependencies) {
-  if (!length(target_ids)) return(list(files = character(), scripts = character()))
+policy_target_ancestors <- function(target_ids, writes, reads, dependencies, entrypoints = character()) {
+  if (!length(target_ids) && !length(entrypoints)) return(list(files = character(), scripts = character()))
   namespaced <- function(prefix, values) {
     if (length(values)) paste0(prefix, values) else character()
   }
@@ -227,7 +249,7 @@ policy_target_ancestors <- function(target_ids, writes, reads, dependencies) {
     )
   )
   parents <- split(links[, 2L], links[, 1L])
-  reachable <- frontier <- target_ids
+  reachable <- frontier <- c(target_ids, script_node(entrypoints))
   while (length(frontier)) {
     frontier <- setdiff(unlist(parents[frontier], use.names = FALSE), reachable)
     reachable <- c(reachable, frontier)

@@ -286,7 +286,7 @@ audit_project <- function(
   )
   io <- joined$io
   diagnostics <- joined$diagnostics
-  relationships <- build_dependency_graph(io, scripts, root, policy$data)
+  relationships <- build_dependency_graph(io, scripts, root, policy$data, diagnostics)
   symbol_results <- build_symbol_findings(symbols, definitions)
   equivalence <- join_equivalence(summaries, min_block_tokens, policy$data$forbid_equivalence, levels)
   findings <- c(relationships$findings, symbol_results$findings, joined$findings, equivalence$findings)

@@ -83,3 +83,25 @@ test_that("policy rejects ambiguous declarations and invalid inputs", {
   writeLines('{"forbid_equivalence":["L3"]}', path)
   expect_error(audit_project(root), "/forbid_equivalence")
 })
+
+test_that("entrypoint dependencies follow source and producer edges", {
+  root <- project(list(
+    "main.R" = c('source("helper.R")', 'readRDS("data.rds")'),
+    "helper.R" = 'x <- 1',
+    "producer.R" = 'saveRDS(1, "data.rds")',
+    "other.R" = 'x <- 2',
+    ".astr/policy.json" = '{"entrypoints":["main.R"]}'
+  ))
+  outside <- function() Filter(function(x) {
+    x$code == "outside_entrypoint_dependencies"
+  }, audit_project(root)$findings)
+  findings <- outside()
+  expect_length(findings, 1L)
+  expect_identical(findings[[1L]]$scripts, list("other.R"))
+  expect_identical(findings[[1L]]$determination, "holds")
+  cat('\nsource(dynamic_path)\n', file = file.path(root, "main.R"), append = TRUE)
+  findings <- outside()
+  expect_length(findings, 1L)
+  expect_identical(findings[[1L]]$scripts, list("other.R"))
+  expect_identical(findings[[1L]]$determination, "undetermined")
+})

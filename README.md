@@ -802,6 +802,8 @@ unified diff の追加行には変更後の監査、削除行には変更前の�
 
 `targets` があれば、読み手の候補がない対象外の出力と、最終成果物の依存関係から到達しないスクリプトや出力が分かります。判定に必要な宣言がない場合は `undetermined` と、追加先の JSON Pointer が記録されます。`entrypoints` と `forbid_equivalence` の形式も検証します。ポリシーファイルの内容が変わったときは、変更を確認して baseline を作り直します。
 
+`entrypoints` を宣言すると、静的監査は入口から `source()` の参照先と入力の生成元をたどります。到達範囲外のスクリプトは `outside_entrypoint_dependencies` で報告します。入口が見つからない場合や、到達したスクリプトの解析に未解決の箇所がある場合、範囲外の判定は `undetermined` になります。
+
 ### 関数とトップレベルの式の構造比較
 
 `equivalence.classes` には、同じ構造を持つ関数やトップレベルの式を比較段階ごとにまとめます。`--equivalence L0,L1,L2` で必要な段階をカンマ区切りで指定します。既定では比較を行わず、ポリシーで禁止された段階は指定にかかわらず計算します。実際に使った段階は `inputs.parameters.equivalence_levels` に記録します。

@@ -103,7 +103,7 @@ inspect_graph_path <- function(path, root, probe = probe_graph_path) {
   )
 }
 
-build_dependency_graph <- function(io, scripts, root, policy = list()) {
+build_dependency_graph <- function(io, scripts, root, policy = list(), diagnostics = list()) {
   files <- accesses <- dependencies <- findings <- long_evaluations <- list()
   evaluations <- new.env(parent = emptyenv())
   io_keys <- vapply(io, `[[`, "", "key")
@@ -460,8 +460,17 @@ build_dependency_graph <- function(io, scripts, root, policy = list()) {
       )
     }
   }
+  uncertain_scripts <- character()
+  if (length(policy$entrypoints)) {
+    uncertain_scripts <- unique(c(
+      vapply(records[unique(unresolved)], `[[`, "", "script"),
+      vapply(Filter(function(x) x$status != "parsed", scripts), `[[`, "", "path"),
+      vapply(Filter(function(x) !is.null(x$script), diagnostics), `[[`, "", "script")
+    ))
+  }
   evaluate_project_policy(
-    policy, root, files, reads, writes, dependencies, script_paths, report_policy
+    policy, root, files, reads, writes, dependencies, script_paths, report_policy,
+    uncertain_scripts
   )
   ordered_evaluations <- c(as.list(evaluations, all.names = TRUE), long_evaluations)
   list(
