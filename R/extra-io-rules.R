@@ -9,6 +9,9 @@ extra_io_rules <- function() {
       "full.names", "recursive", "ignore.case", "include.dirs", "no..")),
     "base::Sys.glob" = list("read", "paths", c("paths", "dirmark")),
     "base::unlink" = list("delete", "x", c("x", "recursive", "force", "expand")),
+    "base::file.copy" = list("copy", "from", c("from", "to", "overwrite", "recursive",
+      "copy.mode", "copy.date")),
+    "base::file.rename" = list("move", "from", c("from", "to")),
     "data.table::fread" = list("read", "file", c("input", "file", "text", "cmd", "...")),
     "data.table::fwrite" = list("write", "file", c("x", "file", "append", "...")),
     "arrow::read_parquet" = list("read", "file", c("file", "...")),
@@ -68,6 +71,8 @@ io_path_fields <- function(rule) {
   if (is.null(rule$package) || is.null(rule$name)) return(rule$argument)
   key <- paste(rule$package, rule$name, sep = "::")
   c(rule$argument, switch(key,
+    "base::file.copy" = "to",
+    "base::file.rename" = "to",
     "data.table::fread" = c("input", "text", "cmd"),
     "arrow::write_csv_arrow" = "file",
     "openxlsx::loadWorkbook" = c("xlsxFile", "isUnzipped"),

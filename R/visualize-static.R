@@ -21,6 +21,7 @@ static_visualization_html <- function(audit, baseline, title) {
     candidate <- operation$path$candidates[[access$candidate_index]]
     c(access$script, operation$location$line, access$operation,
       file$match_path %or% candidate$value %or% "",
+      paste(vapply(operation$destination$candidates %or% list(), `[[`, "", "value"), collapse = ", "),
       access$reason %or% "候補")
   })
   by_access <- stats::setNames(audit$graph$accesses, vapply(audit$graph$accesses, `[[`, "", "id"))
@@ -33,7 +34,7 @@ static_visualization_html <- function(audit, baseline, title) {
   unresolved <- lapply(audit$graph$unresolved_io_ids, function(id) {
     operation <- operations[[id]]
     c(operation$script, operation$location$line, operation$operation, operation$call,
-      operation$path$reason %or% "未解決の候補")
+      operation$path$reason %or% operation$destination$reason %or% "未解決の候補")
   })
   findings <- lapply(audit$findings, function(finding) {
     c(finding$code, finding$determination, paste(unlist(finding$scripts), collapse = ", "),
@@ -65,7 +66,7 @@ static_visualization_html <- function(audit, baseline, title) {
     table("スクリプト", c("パス", "解析状態"), lapply(audit$scripts, function(script) {
       c(script$path, script$status)
     })),
-    table("入出力候補", c("スクリプト", "行", "操作", "パス", "状態"), accesses),
+    table("入出力候補", c("スクリプト", "行", "操作", "パス", "コピー・移動先の候補", "状態"), accesses),
     table("依存候補", c("読み手", "パス", "生成元・参照先", "状態"), dependencies),
     table("未解決の入出力", c("スクリプト", "行", "操作", "呼び出し", "理由"), unresolved),
     table("指摘", c("コード", "判定", "スクリプト", "根拠"), findings),

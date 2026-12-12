@@ -170,13 +170,25 @@ analyze_flow <- function(tree, shadows, rule_index, limit) {
       )
     }
     record <- records[[key]]
-    if ((rule$resource == "search" || rule$operation == "delete") &&
-        value$kind == "constant" && is.character(value$value)) {
-      for (path in value$value) {
-        record$path <- add_path_value(record$path, known_value(path), state, FALSE, limit)
+    multi_path <- rule$resource == "search" || rule$operation %in% c("delete", "copy", "move")
+    add_values <- function(path, value) {
+      if (multi_path && value$kind == "constant" && is.character(value$value)) {
+        for (item in value$value) {
+          path <- add_path_value(path, known_value(item), state, FALSE, limit)
+        }
+        path
+      } else {
+        add_path_value(path, value, state, rule$template, limit)
       }
-    } else {
-      record$path <- add_path_value(record$path, value, state, rule$template, limit)
+    }
+    record$path <- add_values(record$path, value)
+    if (rule$operation %in% c("copy", "move")) {
+      destination <- arg$destination
+      target <- if (is.null(destination)) unknown_value("destination_unresolved") else
+        eval_in(destination, state)
+      record$destination <- add_values(
+        record$destination %or% new_path_result(arg$destination_display %or% destination), target
+      )
     }
     records[[key]] <<- record
   }
@@ -526,6 +538,16 @@ analyze_flow <- function(tree, shadows, rule_index, limit) {
         }
         if (!is.null(pipe)) {
           arg["display"] <- list(path_argument(pipe$display, rule)$expr)
+        }
+        if (!piped && rule$operation %in% c("copy", "move")) {
+          matched <- match_io_arguments(expression, rule)
+          if ("to" %in% matched$names) arg$destination <- matched$args[[match("to", matched$names)]]
+          if (!is.null(pipe)) {
+            displayed <- match_io_arguments(pipe$display, rule)
+            if ("to" %in% displayed$names) {
+              arg$destination_display <- displayed$args[[match("to", displayed$names)]]
+            }
+          }
         }
         for (state in states) {
           effects <- any(vapply(

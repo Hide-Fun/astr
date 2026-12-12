@@ -103,3 +103,22 @@ test_that("unlink retains deletion targets without creating data-flow edges", {
   expect_length(audit$graph$dependencies[[1L]]$producers, 0L)
   expect_false(any(vapply(audit$graph$accesses[1:2], `[[`, FALSE, "contributes")))
 })
+
+test_that("copy and rename preserve source and destination candidates", {
+  root <- project(list("main.R" = c(
+    'file.copy(to = "archive", from = c("x.csv", "y.csv"))',
+    'base::file.rename(c("a.csv", "b.csv"), c("c.csv", "d.csv"))',
+    'file.copy("x.csv", get_destination())',
+    'readRDS("c.csv")'
+  )))
+  audit <- audit_project(root)
+  expect_identical(vapply(audit$io, `[[`, "", "operation"), c("copy", "move", "copy", "read"))
+  values <- function(path) vapply(path$candidates, `[[`, "", "value")
+  expect_identical(values(audit$io[[1L]]$path), c("x.csv", "y.csv"))
+  expect_identical(values(audit$io[[1L]]$destination), "archive")
+  expect_identical(values(audit$io[[2L]]$destination), c("c.csv", "d.csv"))
+  expect_true(audit$io[[3L]]$id %in% audit$graph$unresolved_io_ids)
+  expect_false(any(vapply(audit$graph$accesses, function(access) {
+    access$operation %in% c("copy", "move") && access$contributes
+  }, FALSE)))
+})

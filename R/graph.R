@@ -195,7 +195,8 @@ build_dependency_graph <- function(io, scripts, root, policy = list(), diagnosti
     }
   }
   for (record in io) {
-    if (length(record$path$unresolved) || !length(record$path$candidates)) {
+    if (length(record$path$unresolved) || !length(record$path$candidates) ||
+        length(record$destination$unresolved)) {
       unresolved <- c(unresolved, record$id)
     }
     for (i in seq_along(record$path$candidates)) {
@@ -206,6 +207,8 @@ build_dependency_graph <- function(io, scripts, root, policy = list(), diagnosti
         reason <- reason %or% "filesystem_search"
       } else if (record$operation == "delete") {
         reason <- reason %or% "deletion_candidate"
+      } else if (record$operation %in% c("copy", "move")) {
+        reason <- reason %or% "transfer_candidate"
       } else if (!is.null(candidate$anchored_path)) {
         info <- inspect(candidate$anchored_path)
         key <- file_key(info$match_path, info$identity == "unresolved")
@@ -235,7 +238,7 @@ build_dependency_graph <- function(io, scripts, root, policy = list(), diagnosti
       if (is.null(file_id) && is.null(reason)) {
         reason <- "path_unresolved"
       }
-      if (!is.null(reason) && !reason %in% c("filesystem_search", "deletion_candidate")) {
+      if (!is.null(reason) && !reason %in% c("filesystem_search", "deletion_candidate", "transfer_candidate")) {
         unresolved <- c(unresolved, record$id)
       }
       if (candidate$reachability != "potential") {

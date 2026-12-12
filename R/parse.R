@@ -376,8 +376,7 @@ summarize_script <- function(input, rule_index, limit, levels = character()) {
 # The summary distinguishes an unresolved working directory from a path that
 # can be anchored once the project root is supplied.
 materialize_script <- function(summary, root) {
-  for (i in seq_along(summary$io)) {
-    path <- summary$io[[i]]$path
+  materialize_path <- function(path) {
     for (j in seq_along(path$candidates)) {
       candidate <- path$candidates[[j]]
       if (identical(candidate$base_directory, "")) {
@@ -386,7 +385,13 @@ materialize_script <- function(summary, root) {
         path$candidates[[j]] <- candidate
       }
     }
-    summary$io[[i]]$path <- finish_path_result(path)
+    finish_path_result(path)
+  }
+  for (i in seq_along(summary$io)) {
+    summary$io[[i]]$path <- materialize_path(summary$io[[i]]$path)
+    if (!is.null(summary$io[[i]]$destination)) {
+      summary$io[[i]]$destination <- materialize_path(summary$io[[i]]$destination)
+    }
   }
   summary
 }
