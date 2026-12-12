@@ -25,7 +25,7 @@
 #' \code{--base-audit FILE} for base-side changes.
 #' The \code{context TARGET} command accepts \code{--audit FILE}
 #' and \code{--format json|brief}.
-#' Scan and check accept \code{--cache DIR}, \code{--no-cache},
+#' Scan, plan, baseline, and check accept \code{--cache DIR}, \code{--no-cache},
 #' \code{--cache-limit N}, and \code{--jobs N}. Tool errors go to standard error.
 #'
 #' @param args Character vector of command line arguments.
@@ -53,7 +53,7 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
           "       astr check ROOT [--baseline FILE] [--fail-on new|any|none] [--output FILE]\n",
           "       astr impact AUDIT (file:start-end ... | --diff) [--base-audit FILE] [--depth N] [--output FILE]\n",
           "       astr context TARGET [--audit FILE] [--format json|brief]\n",
-          "Scan/check options: --cache DIR | --no-cache, --cache-limit N, --jobs N.\n",
+          "Scan/plan/baseline/check options: --cache DIR | --no-cache, --cache-limit N, --jobs N.\n",
           "Scan/plan/baseline/check options: --min-block-tokens N, --equivalence L0,L1,L2.\n",
           "Paths for --include and --exclude are relative to ROOT; both options may repeat.\n",
           "scan, plan, and visualize do not execute target code. run uses a fresh protected copy on macOS.\n",
@@ -197,7 +197,7 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
           i <- i + 1L
           next
         }
-        if (command == "scan" && option == "--no-cache") {
+        if (option == "--no-cache") {
           if (isTRUE(summary_options[[option]])) stop("Repeated --no-cache.", call. = FALSE)
           summary_options[[option]] <- TRUE
           i <- i + 1L
@@ -211,7 +211,7 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
           "--min-block-tokens",
           "--equivalence",
           if (command == "plan") c("--timeout", "--config"),
-          if (command == "scan") c("--cache", "--cache-limit", "--jobs")
+          "--cache", "--cache-limit", "--jobs"
         )
         if (!option %in% allowed || i == length(args)) {
           stop("Unknown option or missing value: ", option, call. = FALSE)
@@ -298,6 +298,9 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
               include = include,
               exclude = exclude,
               max_expansions = max_expansions,
+              cache = summary_cache_option(summary_options),
+              cache_limit = suppressWarnings(as.numeric(summary_options[["--cache-limit"]] %or% 10000L)),
+              jobs = suppressWarnings(as.numeric(summary_options[["--jobs"]] %or% 1L)),
               min_block_tokens = suppressWarnings(as.numeric(summary_options[["--min-block-tokens"]] %or% 8L)),
               equivalence_levels = equivalence_cli_levels(summary_options[["--equivalence"]])
             ),

@@ -17,10 +17,15 @@ plan_audit(
   library_paths = .libPaths(),
   min_block_tokens = 8L,
   equivalence_levels = character(),
-  entrypoints_only = FALSE
+  entrypoints_only = FALSE,
+  cache = NULL,
+  cache_limit = 10000L,
+  jobs = 1L
 )
 }
 \arguments{
+\item{cache, cache_limit, jobs}{Summary cache and worker settings.}
+
 \item{root}{Existing project directory.}
 
 \item{include}{Additional root-relative scripts, as for \code{audit_project()}.}

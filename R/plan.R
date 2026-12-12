@@ -148,6 +148,7 @@ dependency_order <- function(audit, scripts, settings) {
 #'
 #' @param max_expansions Static-analysis expansion limit, as for \code{audit_project()}.
 #' @param min_block_tokens Structural block length, as for \code{audit_project()}.
+#' @param cache,cache_limit,jobs Summary cache and worker settings.
 #' @param entrypoints_only Plan standalone runs only for scripts declared in policy entrypoints.
 #' @param equivalence_levels Structural comparison levels, as for \code{audit_project()}.
 #'
@@ -205,7 +206,7 @@ plan_audit <- function(
   library_paths = .libPaths(),
   min_block_tokens = 8L,
   equivalence_levels = character(),
-  entrypoints_only = FALSE
+  entrypoints_only = FALSE, cache = NULL, cache_limit = 10000L, jobs = 1L
 ) {
   if (
     !is.numeric(timeout) ||
@@ -234,6 +235,7 @@ plan_audit <- function(
     mustWork = TRUE
   ))
   audit <- audit_project(root, include, exclude, max_expansions,
+                         cache = cache, cache_limit = cache_limit, jobs = jobs,
                          min_block_tokens = min_block_tokens, equivalence_levels = equivalence_levels)
   paths <- vapply(audit$scripts, `[[`, "", "path")
   order <- plan_characters(order, "order")

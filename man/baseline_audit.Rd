@@ -7,10 +7,15 @@
 baseline_audit(root, file = NULL, min_block_tokens = 8L, equivalence_levels = character(),
   include = character(),
   exclude = character(),
-  max_expansions = 100L
+  max_expansions = 100L,
+  cache = NULL,
+  cache_limit = 10000L,
+  jobs = 1L
 )
 }
 \arguments{
+\item{cache, cache_limit, jobs}{Summary cache and worker settings.}
+
 \item{root}{Project directory to scan.}
 
 \item{file}{Optional output path for the baseline JSON.}

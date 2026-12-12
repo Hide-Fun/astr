@@ -11,6 +11,7 @@ baseline_identity <- function(entities) {
 #'
 #' @param root Project directory to scan.
 #' @param file Optional output path for the baseline JSON.
+#' @param cache,cache_limit,jobs Summary cache and worker settings.
 #' @param min_block_tokens Structural block length passed to \code{audit_project()}.
 #' @param include,exclude,max_expansions Scan scope and expansion limit passed to \code{audit_project()}.
 #' @param equivalence_levels Structural comparison levels passed to \code{audit_project()}.
@@ -18,9 +19,12 @@ baseline_identity <- function(entities) {
 #' @export
 baseline_audit <- function(
   root, file = NULL, min_block_tokens = 8L, equivalence_levels = character(),
-  include = character(), exclude = character(), max_expansions = 100L
+  include = character(), exclude = character(), max_expansions = 100L,
+  cache = NULL, cache_limit = 10000L, jobs = 1L
 ) {
-  audit <- audit_project(root, include = include, exclude = exclude, max_expansions = max_expansions, min_block_tokens = min_block_tokens, equivalence_levels = equivalence_levels)
+  audit <- audit_project(root, include = include, exclude = exclude, max_expansions = max_expansions,
+                         cache = cache, cache_limit = cache_limit, jobs = jobs,
+                         min_block_tokens = min_block_tokens, equivalence_levels = equivalence_levels)
   findings <- lapply(audit$findings, function(finding) {
     finding[c("key", "determination")]
   })
@@ -146,14 +150,14 @@ check_audit <- function(
 
 audit_guard_cli <- function(command, root, args) {
   allowed <- if (command == "baseline") "--output" else {
-    c("--output", "--baseline", "--fail-on", "--cache", "--cache-limit", "--jobs")
+    c("--output", "--baseline", "--fail-on")
   }
   repeatable <- c("--include", "--exclude")
-  allowed <- c(allowed, repeatable, "--max-expansions", "--min-block-tokens", "--equivalence")
+  allowed <- c(allowed, repeatable, "--cache", "--cache-limit", "--jobs", "--max-expansions", "--min-block-tokens", "--equivalence")
   options <- list()
   i <- 1L
   while (i <= length(args)) {
-    if (command == "check" && identical(args[[i]], "--no-cache")) {
+    if (identical(args[[i]], "--no-cache")) {
       if (isTRUE(options[["--no-cache"]])) stop("Repeated --no-cache.", call. = FALSE)
       options[["--no-cache"]] <- TRUE
       i <- i + 1L
@@ -173,20 +177,22 @@ audit_guard_cli <- function(command, root, args) {
   include <- options[["--include"]] %or% character()
   exclude <- options[["--exclude"]] %or% character()
   expansions <- suppressWarnings(as.numeric(options[["--max-expansions"]] %or% 100L))
+  cache <- summary_cache_option(options, if (command == "check") file.path(root, ".astr", "cache"))
+  cache_limit <- suppressWarnings(as.numeric(options[["--cache-limit"]] %or% 10000L))
+  jobs <- suppressWarnings(as.numeric(options[["--jobs"]] %or% 1L))
   if (command == "baseline") {
     if (is.null(output) || !nzchar(output)) {
       stop("baseline requires --output FILE.", call. = FALSE)
     }
     baseline_audit(root, output, min_block_tokens = minimum, equivalence_levels = levels,
-                   include = include, exclude = exclude, max_expansions = expansions)
+                   include = include, exclude = exclude, max_expansions = expansions,
+                   cache = cache, cache_limit = cache_limit, jobs = jobs)
     return(0L)
   }
-  cache <- summary_cache_option(options, file.path(root, ".astr", "cache"))
   result <- check_audit(
     root, options[["--baseline"]], options[["--fail-on"]] %or% "new",
     cache = cache,
-    cache_limit = suppressWarnings(as.numeric(options[["--cache-limit"]] %or% 10000L)),
-    jobs = suppressWarnings(as.numeric(options[["--jobs"]] %or% 1L)),
+    cache_limit = cache_limit, jobs = jobs,
     min_block_tokens = minimum, equivalence_levels = levels,
     include = include, exclude = exclude, max_expansions = expansions
   )

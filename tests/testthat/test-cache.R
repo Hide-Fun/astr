@@ -78,3 +78,18 @@ test_that("scan and check cache options keep findings invariant", {
   expect_identical(astr_cli(c("check", root, "--no-cache", "--output", output)), 1L)
   expect_identical(without_audit_meta(read_saved_audit(output)), without_audit_meta(warm))
 })
+
+test_that("baseline and plan share scan caches without changing results", {
+  root <- project(list("main.R" = 'saveRDS(1, "out.rds")'))
+  cache <- file.path(root, ".astr", "cache")
+  baseline <- file.path(root, ".astr", "baseline.json")
+  plan <- file.path(root, ".astr", "plan.json")
+  settings <- c("--cache", cache, "--cache-limit", "10", "--jobs", "1")
+  expect_identical(astr_cli(c("baseline", root, settings, "--output", baseline)), 0L)
+  saved_baseline <- read_saved_audit(baseline)
+  saved_baseline$inputs <- audit_comparison_inputs(saved_baseline)
+  expect_identical(saved_baseline, baseline_audit(root))
+  expect_identical(astr_cli(c("plan", root, settings, "--output", plan)), 0L)
+  saved <- read_saved_audit(plan)
+  expect_identical(saved$audit$meta$nondeterministic$cache$scripts[[1L]]$status, "hit")
+})
