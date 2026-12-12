@@ -9,8 +9,13 @@ audit_comparison_inputs <- function(audit) {
   }
   result <- inputs[comparison_fields]
   if (is.list(result$parameters) && length(result$parameters)) {
-    for (field in intersect(c("include", "exclude"), names(result$parameters))) {
+    for (field in intersect(c("include", "exclude", "equivalence_levels"), names(result$parameters))) {
       result$parameters[[field]] <- as.list(result$parameters[[field]])
+    }
+    excluded <- unlist(result$parameters$exclude, use.names = FALSE)
+    if (".astr" %in% excluded) {
+      # Older CLI versions recorded output filenames inside the reserved directory.
+      result$parameters$exclude <- as.list(excluded[!startsWith(excluded, ".astr/")])
     }
     result$parameters <- result$parameters[sort(names(result$parameters), method = "radix")]
   }

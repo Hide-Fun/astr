@@ -250,7 +250,10 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
           basename(output)
         )
         if (is_within(output_abs, root_abs)) {
-          exclude <- c(exclude, substring(output_abs, nchar(root_abs) + 2L))
+          relative_output <- substring(output_abs, nchar(root_abs) + 2L)
+          if (is.null(excluded_by(relative_output, c(".astr", exclude)))) {
+            exclude <- c(exclude, relative_output)
+          }
         }
       }
       if (command == "plan") {

@@ -64,3 +64,18 @@ test_that("repetition and incompatible inputs are represented explicitly", {
   expect_identical(astr_cli(c("diff", base_file, head_file, "--output", output)), 2L)
   expect_identical(read_saved_audit(output)$status, "incompatible")
 })
+test_that("audit filenames under .astr do not change comparison inputs", {
+  root <- project(list("make.R" = 'saveRDS(1, "out.rds")'))
+  base <- file.path(root, ".astr", "first.json")
+  head <- file.path(root, ".astr", "second.json")
+  expect_identical(astr_cli(c("scan", root, "--output", base)), 0L)
+  expect_identical(astr_cli(c("scan", root, "--output", head)), 0L)
+  previous <- read_saved_audit(base)
+  expect_identical(as.list(previous$inputs$parameters$exclude), list(".astr"))
+  expect_identical(diff_audits(base, head)$status, "completed")
+
+  previous$inputs$parameters$exclude <- list(".astr", ".astr/first.json")
+  expect_identical(diff_audits(previous, head)$status, "completed")
+  previous$inputs$parameters$exclude <- list(".astr", "vendor")
+  expect_identical(diff_audits(previous, head)$status, "incompatible")
+})

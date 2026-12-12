@@ -52,3 +52,10 @@ test_that("new checks fail only on established warnings and report invalid basel
   replay$meta <- result$meta <- NULL
   expect_identical(replay, result)
 })
+test_that("saved equivalence settings match the same check settings", {
+  root <- project(list("make.R" = 'saveRDS(1, "out.rds")'))
+  baseline <- file.path(root, ".astr", "baseline.json")
+  expect_identical(astr_cli(c("baseline", root, "--equivalence", "L0", "--output", baseline)), 0L)
+  expect_identical(check_audit(root, baseline, cache = NULL, equivalence_levels = "L0")$exit_code, 0L)
+  expect_identical(check_audit(root, baseline, cache = NULL, equivalence_levels = "L1")$exit_code, 2L)
+})
