@@ -8,6 +8,7 @@ extra_io_rules <- function() {
     "base::dir" = list("read", "path", c("path", "pattern", "all.files",
       "full.names", "recursive", "ignore.case", "include.dirs", "no..")),
     "base::Sys.glob" = list("read", "paths", c("paths", "dirmark")),
+    "base::unlink" = list("delete", "x", c("x", "recursive", "force", "expand")),
     "data.table::fread" = list("read", "file", c("input", "file", "text", "cmd", "...")),
     "data.table::fwrite" = list("write", "file", c("x", "file", "append", "...")),
     "arrow::read_parquet" = list("read", "file", c("file", "...")),

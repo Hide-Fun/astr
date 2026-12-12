@@ -24,7 +24,7 @@ validate_io_rules <- function(rules, json = FALSE) {
     if (!all(vapply(value[c("package", "name", "argument", "operation", "resource")], scalar, logical(1))) ||
         !identical(key, paste(value$package, value$name, sep = "::")) ||
         grepl("::", value$package, fixed = TRUE) || grepl("::", value$name, fixed = TRUE) ||
-        !value$operation %in% c("read", "write") ||
+        !value$operation %in% c("read", "write", "delete") ||
         !value$resource %in% c("data", "code", "plot", "search") ||
         (value$resource == "code" && value$operation != "read") ||
         !is.character(value$formals) || anyNA(value$formals) || any(!nzchar(value$formals)) ||

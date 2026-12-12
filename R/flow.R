@@ -170,7 +170,8 @@ analyze_flow <- function(tree, shadows, rule_index, limit) {
       )
     }
     record <- records[[key]]
-    if (rule$resource == "search" && value$kind == "constant" && is.character(value$value)) {
+    if ((rule$resource == "search" || rule$operation == "delete") &&
+        value$kind == "constant" && is.character(value$value)) {
       for (path in value$value) {
         record$path <- add_path_value(record$path, known_value(path), state, FALSE, limit)
       }

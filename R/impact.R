@@ -39,7 +39,7 @@ build_traversal_index <- function(audit, definition_io) {
     # establish a path from the script to a file.
     if (record$operation == "write") {
       add_edge("script_writes", script, id, record$key)
-    } else {
+    } else if (record$operation == "read") {
       add_edge("script_reads", id, script, record$key)
     }
     owner <- definition_io[[record$id]]
@@ -47,7 +47,7 @@ build_traversal_index <- function(audit, definition_io) {
       definition <- impact_node("definition", owner)
       if (record$operation == "write") {
         add_edge("definition_writes", definition, id, record$key)
-      } else {
+      } else if (record$operation == "read") {
         add_edge("definition_reads", id, definition, record$key)
       }
     }

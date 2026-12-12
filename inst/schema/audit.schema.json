@@ -107,7 +107,7 @@
         "properties": {
           "id": {"type": "string"}, "key": {"type": "string"}, "identity_group": {"type": "string"},
           "content_hash": {"$ref": "#/$defs/md5"}, "script": {"type": "string"}, "call": {"type": "string"}, "rule": {"type": "string"},
-          "operation": {"enum": ["read", "write"]}, "resource": {"enum": ["data", "code", "plot", "search"]},
+          "operation": {"enum": ["read", "write", "delete"]}, "resource": {"enum": ["data", "code", "plot", "search"]},
           "location": {"$ref": "#/$defs/location"}, "context": {"$ref": "#/$defs/strings"},
           "evidence": {"const": "static"}, "execution": {"enum": ["not_observed", "observed_call"]},
           "runtime_operation_ids": {"$ref": "#/$defs/strings"},
@@ -208,7 +208,7 @@
       "properties": {
         "key": {"type": "string"}, "definition": {"type": "string"},
         "rule": {"type": "string"}, "origin": {"type": "string"},
-        "operation": {"enum": ["read", "write"]}, "resource": {"enum": ["data", "plot", "search"]},
+        "operation": {"enum": ["read", "write", "delete"]}, "resource": {"enum": ["data", "plot", "search"]},
         "path": {"type": "object", "required": ["op"], "properties": {
           "op": {"enum": ["symbol", "literal", "call"]}
         }},
@@ -280,7 +280,7 @@
       "properties": {
         "id": {"type": "string"}, "io_id": {"type": "string"},
         "candidate_index": {"type": "integer", "minimum": 1}, "script": {"type": "string"},
-        "operation": {"enum": ["read", "write"]}, "file_id": {"$ref": "#/$defs/nullable_string"},
+        "operation": {"enum": ["read", "write", "delete"]}, "file_id": {"$ref": "#/$defs/nullable_string"},
         "contributes": {"type": "boolean"}, "reason": {"$ref": "#/$defs/nullable_string"}
       }
     },

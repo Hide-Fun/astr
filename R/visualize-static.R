@@ -18,7 +18,9 @@ static_visualization_html <- function(audit, baseline, title) {
   accesses <- lapply(audit$graph$accesses, function(access) {
     file <- if (!is.null(access$file_id)) files[[access$file_id]]
     operation <- operations[[access$io_id]]
-    c(access$script, operation$location$line, access$operation, file$match_path %or% "",
+    candidate <- operation$path$candidates[[access$candidate_index]]
+    c(access$script, operation$location$line, access$operation,
+      file$match_path %or% candidate$value %or% "",
       access$reason %or% "候補")
   })
   by_access <- stats::setNames(audit$graph$accesses, vapply(audit$graph$accesses, `[[`, "", "id"))

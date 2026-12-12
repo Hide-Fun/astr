@@ -87,3 +87,19 @@ test_that("filesystem searches record their scope without inventing file reads",
   expect_length(audit$graph$dependencies, 1L)
   expect_identical(audit$io[[4L]]$path$anchored_path, file.path(audit$root, "raw/known.rds"))
 })
+
+test_that("unlink retains deletion targets without creating data-flow edges", {
+  root <- project(list("main.R" = c(
+    'unlink(c("out/old.rds", "scratch/*.csv"), recursive = TRUE)',
+    'readRDS("out/old.rds")'
+  ), "out/old.rds" = "sentinel"))
+  audit <- audit_project(root)
+  deletion <- audit$io[[1L]]
+  expect_identical(deletion$operation, "delete")
+  expect_identical(vapply(deletion$path$candidates, `[[`, "", "value"),
+                   c("out/old.rds", "scratch/*.csv"))
+  expect_identical(readLines(file.path(root, "out/old.rds")), "sentinel")
+  expect_length(audit$graph$dependencies, 1L)
+  expect_length(audit$graph$dependencies[[1L]]$producers, 0L)
+  expect_false(any(vapply(audit$graph$accesses[1:2], `[[`, FALSE, "contributes")))
+})
