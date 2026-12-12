@@ -20,8 +20,7 @@ literal_assign <- function(call) {
 
 compile_script_symbols <- function(tree, definitions, shadows) {
   data <- tree$data
-  row_by_id <- integer(max(data$id))
-  row_by_id[data$id] <- seq_len(nrow(data))
+  row_by_id <- tree$row_by_id
   expr <- data$token %in% c("expr", "expr_or_assign_or_help")
   scope_by_id <- stats::setNames(
     vapply(definitions, `[[`, "", "key"),

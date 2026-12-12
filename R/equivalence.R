@@ -30,8 +30,7 @@ equivalence_cli_levels <- function(value) {
 equivalence_tokens <- function(tree, definitions, levels) {
   data <- tree$data
   expr_rows <- data$token %in% c("expr", "expr_or_assign_or_help")
-  row_by_id <- integer(max(data$id))
-  row_by_id[data$id] <- seq_len(nrow(data))
+  row_by_id <- tree$row_by_id
   children <- function(row) tree$children(data$id[[row]])
   ast <- function(row) tree$ast(data$id[[row]])
   expressions <- function(rows) rows[expr_rows[rows]]
@@ -39,9 +38,7 @@ equivalence_tokens <- function(tree, definitions, levels) {
     if (data$terminal[[row]]) return(row)
     unlist(lapply(children(row), terminals), use.names = FALSE)
   }
-  token_text <- data$text
-  long_strings <- which(data$token == "STR_CONST" & startsWith(token_text, "["))
-  token_text[long_strings] <- utils::getParseText(data, data$id[long_strings])
+  token_text <- tree$token_text
   dynamic <- c(
     "assign", "get", "mget", "get0", "exists", "rm", "remove", "ls", "objects",
     "eval", "evalq", "parse", "substitute", "bquote", "quote", "expression", "alist",

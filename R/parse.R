@@ -264,9 +264,12 @@ summarize_script <- function(input, rule_index, limit, levels = character()) {
     rows[data$token[rows] != "COMMENT"]
   })
   child_index <- list2env(children, parent = emptyenv())
-  row_index <- seq_len(nrow(data))
-  names(row_index) <- as.character(data$id)
-  row_for <- function(id) unname(row_index[as.character(id)])
+  row_by_id <- integer(max(data$id))
+  row_by_id[data$id] <- seq_len(nrow(data))
+  row_for <- function(id) row_by_id[[id]]
+  token_text <- data$text
+  long_strings <- which(data$token == "STR_CONST" & startsWith(token_text, "["))
+  token_text[long_strings] <- utils::getParseText(data, data$id[long_strings])
   child_rows <- function(id) {
     get0(
       as.character(id),
@@ -334,6 +337,8 @@ summarize_script <- function(input, rule_index, limit, levels = character()) {
     script = relative,
     shadows = shadows,
     data = data,
+    row_by_id = row_by_id,
+    token_text = token_text,
     children = child_rows,
     text = text_at,
     ast = ast_at,

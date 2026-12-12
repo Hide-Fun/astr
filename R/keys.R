@@ -36,8 +36,7 @@ number_key <- function(counts, group) {
 
 script_identities <- function(tree, io, io_nodes, rule_index) {
   data <- tree$data
-  row_by_id <- integer(max(data$id))
-  row_by_id[data$id] <- seq_len(nrow(data))
+  row_by_id <- tree$row_by_id
   is_expression <- data$token %in% c("expr", "expr_or_assign_or_help")
   counts <- new.env(parent = emptyenv())
   scopes <- new.env(parent = emptyenv())
@@ -45,9 +44,7 @@ script_identities <- function(tree, io, io_nodes, rule_index) {
 
   # Compute each expression's normalized children only when used by a key.
   # Terminals retain their spelling, including spaces inside string literals.
-  token_text <- data$text
-  long_strings <- which(data$token == "STR_CONST" & startsWith(token_text, "["))
-  token_text[long_strings] <- utils::getParseText(data, data$id[long_strings])
+  token_text <- tree$token_text
   normalized <- new.env(parent = emptyenv())
   normalize <- function(row) {
     id <- as.character(data$id[[row]])
