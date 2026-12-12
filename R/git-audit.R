@@ -11,13 +11,25 @@ git_audit_snapshots <- function(root, base, head) {
   temporary <- tempfile("astr-git-")
   dir.create(temporary, mode = "0700")
   on.exit(unlink(temporary, recursive = TRUE), add = TRUE)
+  # Use the original object store with private, higher-priority attributes.
+  # This avoids copying objects or changing the source repository.
+  objects <- sub("\n$", "", git(c("rev-parse", "--path-format=absolute", "--git-path", "objects")))
+  format <- trimws(git(c("rev-parse", "--show-object-format")))
+  private_git <- file.path(temporary, "repo.git")
+  processx::run("git", c("init", "--bare", "--template=", paste0("--object-format=", format), private_git))
+  dir.create(file.path(private_git, "info"), showWarnings = FALSE)
+  writeLines("* -export-ignore -export-subst", file.path(private_git, "info", "attributes"))
   snapshot <- file.path(temporary, "snapshot")
   archive <- file.path(temporary, "tree.tar")
   scan <- function(commit) {
     # Both audits use the same root so checkout location cannot affect file keys.
     unlink(snapshot, recursive = TRUE)
     dir.create(snapshot)
-    git(c("archive", "--format=tar", paste0("--output=", archive), commit))
+    processx::run(
+      "git", c(paste0("--git-dir=", private_git), "archive", "--format=tar",
+               paste0("--output=", archive), commit),
+      env = c("current", GIT_OBJECT_DIRECTORY = objects)
+    )
     utils::untar(archive, exdir = snapshot)
     unlink(archive)
     audit <- audit_project(snapshot)

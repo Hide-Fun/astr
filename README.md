@@ -709,7 +709,7 @@ astr diff base.json head.json --output diff.json
 
 Git リビジョンを指定する場合は `astr diff --git ROOT BASE_REF HEAD_REF` または `astr impact --git ROOT BASE_REF HEAD_REF` を使います。
 両コマンドは Git のアーカイブを一時ディレクトリに展開して静的監査します。作業ツリーの変更や未追跡ファイルは入力に含まれません。
-展開後の更新日時を比較から外し、ファイル内容のハッシュを比較します。Git の `export-ignore` と `export-subst` はアーカイブに適用されます。
+展開後の更新日時を比較から外し、ファイル内容のハッシュを比較します。配布用の `export-ignore` と `export-subst` は無効にし、コミット内のファイルと内容を保ちます。
 
 ### baseline と変更後の確認
 
