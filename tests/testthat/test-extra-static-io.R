@@ -61,3 +61,16 @@ test_that("ggsave combines directory and filename and fingerprints both inputs",
   writeLines('ggplot2::ggsave("plot.pdf", path = "figures")', path)
   expect_identical(audit_project(root)$io[[1L]]$key, alternate$io[[1L]]$key)
 })
+
+test_that("JSON observation targets preserve their registered path argument", {
+  rules <- io_rules()
+  reader <- rules[["jsonlite::read_json"]]
+  writer <- rules[["jsonlite::write_json"]]
+  expect_identical(reader$runtime_target, "jsonlite::read_json")
+  expect_identical(writer$runtime_target, "jsonlite::write_json")
+  expect_identical(reader$runtime_effect, "read")
+  expect_identical(writer$runtime_effect, "replace")
+  expect_true(all(vapply(list(reader, writer), function(rule) {
+    rule$argument %in% names(formals(getExportedValue(rule$package, rule$name)))
+  }, logical(1))))
+})

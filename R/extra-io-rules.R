@@ -41,11 +41,18 @@ extra_io_rules <- function() {
     entry <- table[[key]]
     plot <- identical(key, "ggplot2::ggsave")
     search <- key %in% c("base::list.files", "base::dir", "base::Sys.glob")
+    effect <- switch(key,
+      "jsonlite::read_json" = "read",
+      "jsonlite::write_json" = "replace",
+      NULL
+    )
     list(
       package = parts[[1L]], name = parts[[2L]], operation = entry[[1L]],
       argument = entry[[2L]], formals = entry[[3L]],
       resource = if (plot) "plot" else if (search) "search" else "data", template = plot,
-      literal_input = FALSE, runtime_target = NULL, runtime_effect = NULL
+      literal_input = FALSE,
+      runtime_target = if (!is.null(effect)) key,
+      runtime_effect = effect
     )
   }), names(table))
 }

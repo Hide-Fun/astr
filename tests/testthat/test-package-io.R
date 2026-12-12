@@ -241,3 +241,19 @@ test_that("ggsave paths are observed through ragg and cairo devices", {
       0
   ))
 })
+
+test_that("JSON API observation records writes, reads and failed reads", {
+  runtime_macos()
+  root <- project(list("main.R" = c(
+    'hits <- 0L',
+    'jsonlite::write_json(list(value = 1), { hits <- hits + 1L; "result.json" })',
+    'jsonlite::read_json({ hits <- hits + 1L; "result.json" })',
+    'stopifnot(hits == 2L)',
+    'try(jsonlite::read_json("missing.json"), silent = TRUE)'
+  )))
+  audit <- execute_fixture(root)
+  expect_identical(audit$runtime$runs[[1L]]$status, "succeeded")
+  operations <- Filter(function(op) startsWith(op$rule, "jsonlite::"), audit$runtime$operations)
+  expect_identical(vapply(operations, `[[`, "", "effect"), c("replace", "read", "read"))
+  expect_identical(vapply(operations, `[[`, "", "status"), c("returned", "returned", "failed"))
+})
