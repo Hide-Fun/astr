@@ -12,7 +12,10 @@ check_audit(
   cache_limit = 10000L,
   jobs = 1L,
   min_block_tokens = 8L,
-  equivalence_levels = character()
+  equivalence_levels = character(),
+  include = character(),
+  exclude = character(),
+  max_expansions = 100L
 )
 }
 \arguments{
@@ -28,6 +31,8 @@ check_audit(
 \code{audit_project()}.}
 
 \item{min_block_tokens}{Structural block length passed to \code{audit_project()}.}
+
+\item{include, exclude, max_expansions}{Scan scope and expansion limit passed to \code{audit_project()}.}
 
 \item{equivalence_levels}{Requested structural comparison levels. Policy-forbidden levels are always included.}
 }

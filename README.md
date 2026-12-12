@@ -708,6 +708,8 @@ astr diff base.json head.json --output diff.json
 
 ### baseline と変更後の確認
 
+`baseline` と `check` は `scan` と同じ `--include`、`--exclude`、`--max-expansions` を受け付けます。比較する両方のコマンドに同じ設定を渡します。
+
 既存の指摘を確認したうえで baseline を保存し、変更後に `check` を実行します。
 
 ```sh

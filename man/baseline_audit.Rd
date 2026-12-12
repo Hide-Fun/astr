@@ -4,7 +4,11 @@
 \alias{baseline_audit}
 \title{Record the current findings as an audit baseline}
 \usage{
-baseline_audit(root, file = NULL, min_block_tokens = 8L, equivalence_levels = character())
+baseline_audit(root, file = NULL, min_block_tokens = 8L, equivalence_levels = character(),
+  include = character(),
+  exclude = character(),
+  max_expansions = 100L
+)
 }
 \arguments{
 \item{root}{Project directory to scan.}
@@ -12,6 +16,8 @@ baseline_audit(root, file = NULL, min_block_tokens = 8L, equivalence_levels = ch
 \item{file}{Optional output path for the baseline JSON.}
 
 \item{min_block_tokens}{Structural block length passed to \code{audit_project()}.}
+
+\item{include, exclude, max_expansions}{Scan scope and expansion limit passed to \code{audit_project()}.}
 
 \item{equivalence_levels}{Requested structural comparison levels. Policy-forbidden levels are always included.}
 }

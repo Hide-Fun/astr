@@ -59,3 +59,13 @@ test_that("saved equivalence settings match the same check settings", {
   expect_identical(check_audit(root, baseline, cache = NULL, equivalence_levels = "L0")$exit_code, 0L)
   expect_identical(check_audit(root, baseline, cache = NULL, equivalence_levels = "L1")$exit_code, 2L)
 })
+test_that("baseline and check share static scan scope and expansion limits", {
+  root <- project(list("make.R" = 'saveRDS(1, "out.rds")'))
+  baseline <- file.path(root, ".astr", "baseline.json")
+  output <- file.path(root, ".astr", "check.json")
+  scope <- c("--exclude", "vendor", "--exclude", "scratch", "--max-expansions", "20")
+  expect_identical(astr_cli(c("baseline", root, scope, "--output", baseline)), 0L)
+  args <- c("check", root, "--baseline", baseline, "--no-cache", "--output", output)
+  expect_identical(astr_cli(c(args, scope)), 0L)
+  expect_identical(astr_cli(args), 2L)
+})
