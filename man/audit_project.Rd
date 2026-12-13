@@ -13,7 +13,8 @@ audit_project(
   cache_limit = 10000L,
   jobs = 1L,
   min_block_tokens = 8L,
-  equivalence_levels = character()
+  equivalence_levels = character(),
+  launch = NULL
 )
 }
 \arguments{
@@ -35,7 +36,11 @@ under an excluded directory.}
 \item{min_block_tokens}{Minimum number of tokens for a top-level expression
 to participate in structural equivalence.}
 
-\item{equivalence_levels}{Requested structural comparison levels. Policy-forbidden levels are always included.}
+\item{equivalence_levels}{Requested structural comparison levels: L0, L1 or L2.
+Policy-forbidden levels are always included.}
+
+\item{launch}{Optional local JSON path or named list of static launch
+declarations. Only scripts named in its settings receive these assumptions.}
 }
 \value{
 A list with schema version, configuration, file inventory, script statuses, stable identities, function definitions, a symbol index, derived I/O rules, input fingerprints,

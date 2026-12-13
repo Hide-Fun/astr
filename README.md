@@ -816,6 +816,41 @@ unified diff の追加行には変更後の監査、削除行には変更前の�
 
 このファイルで追加した規則は静的監査で使います。形式は [rules.schema.json](inst/schema/rules.schema.json) で定義しています。導出規則と一致したI/Oは1件にまとめ、両方の根拠を `rule_evidence` に記録します。食い違う場合は `rule_conflict` を `undetermined` とし、どちらの規則も確定した依存の根拠に使いません。規則の変更後は、既存のbaselineを更新する前に差分を確認してください。
 
+### 起動条件とプロジェクト固有のパス
+
+`scan`、`plan`、`baseline`、`check` に `--launch FILE` を指定すると、対象スクリプトを実行せずに、指定した起動条件と関数の規則を使えます。R API の `launch` には同じローカル JSON のパスか名前付きリストを渡します。指定を省くと従来どおりルートを起点に解析します。
+
+```json
+{
+  "settings": {
+    "scripts/plot.R": {
+      "working_directory": ".",
+      "args": ["seasonal"],
+      "bindings": {"script_file": "{script}", "figures": "{root}/figures"}
+    }
+  },
+  "path_helpers": {
+    "project_root": {"formals": [], "path": "{root}"},
+    "project_path": {"formals": ["base", "..."], "path": "{base}/{...}"}
+  },
+  "wrappers": {
+    "save_plot": {
+      "formals": ["plot", "stem", "folder"],
+      "operation": "write", "resource": "plot",
+      "paths": ["{folder}/{stem}.pdf", "{folder}/{stem}.png"]
+    }
+  }
+}
+```
+
+この例では `save_plot(p, commandArgs(TRUE)[[1]], figures)` に対して `figures/seasonal.pdf` と `figures/seasonal.png` の2候補を返します。[宣言の形式](inst/schema/launch.schema.json)と以下の制約に従います。
+
+- `settings` のキーはルートからのスクリプト相対パスです。列挙範囲は変わりません。宣言は該当スクリプトを単独起動した場合の仮定で、ソース中の関数定義へは自動適用しません。作業ディレクトリの既定はルートです。`plan` も同じディレクトリと引数を採用し、計画側の設定と矛盾すれば停止します。
+- `{root}`、`{script}`、`{cwd}` はそれぞれルート、起動ファイル、起動時の作業ディレクトリの絶対パスです。`bindings` で文字列またはその配列を宣言すると、値が分からなくなったときの仮定として使います。宣言と異なる代入や値の確定できない代入を検出した後は、その経路で当該の仮定を使いません。
+- `path_helpers` と `wrappers` の名前には組み込み規則と重複しない非修飾関数名を使います。テンプレートは上記3変数と仮引数を展開します。末尾の `...` は残りの引数を `/` で結びます。テンプレートをRコードとして実行しません。引数の対応、添字、値が不明な経路には未解決理由が残ります。
+- `commandArgs(TRUE)` の値と、`grep("^--file=", commandArgs(FALSE), value = TRUE)` から起動ファイルを得る定型式を扱います。実際の監査プロセスの引数は参照しません。未対応のパイプは診断に残し、ネイティブパイプの左辺で独立に確定できる絶対パスを候補に含めます。
+- 比較条件の `inputs.parameters.launch_hash` と候補の `when` に宣言の利用を記録します。宣言を変えた場合は内容を確認してから比較元を更新してください。計画には引数が、監査には解決結果が保存されるため、秘密を含む値は指定しないでください。
+
 ### プロジェクトのポリシー
 
 `.astr/policy.json` に、書き込みを許可するスクリプト、読み取り専用のパス、層の間で許可するデータの流れ、最終成果物を宣言できます。[JSON Schema](inst/schema/policy.schema.json) に形式を定義しています。

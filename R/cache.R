@@ -1,5 +1,5 @@
 # Increment when changes invalidate existing file summaries.
-.astr_summary_version <- 21L
+.astr_summary_version <- 22L
 
 new_summary_cache <- function(directory, limit, rules_hash, parameters) {
   context <- key_components(
@@ -81,15 +81,22 @@ prune_summary_cache <- function(cache) {
   invisible(NULL)
 }
 
-make_summary_worker <- function(root, rule_index, limit, cache, levels = character()) {
+make_summary_worker <- function(root, rule_index, limit, cache, levels = character(), spec = NULL) {
   force(root)
   force(rule_index)
   force(limit)
   force(cache)
   force(levels)
+  force(spec)
+  launch_index <- rule_index
+  if (length(spec$wrappers)) {
+    launch_index <- index_io_rules(c(rule_index$rules, spec$wrappers))
+  }
   function(relative) {
     input <- read_script_input(relative, root)
-    cached_script_summary(input, rule_index, limit, cache, levels)
+    input$launch <- spec$profiles[[relative]]
+    index <- if (is.null(input$launch)) rule_index else launch_index
+    cached_script_summary(input, index, limit, cache, levels)
   }
 }
 

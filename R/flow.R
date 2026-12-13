@@ -49,6 +49,15 @@ analyze_flow <- function(tree, shadows, rule_index, limit) {
     )
   }
   eval_in <- function(expr, state) {
+    if (isTRUE(state$launch)) {
+      budget <- new.env(parent = emptyenv())
+      budget$remaining <- limit
+      budget$launch <- tree$launch
+      if (length(state$blocked_bindings)) {
+        budget$launch$bindings[state$blocked_bindings] <- NULL
+      }
+      return(evaluate_value(expr, state$env, shadows, limit, budget = budget))
+    }
     if (!missing(expr) && is.symbol(expr) && !identical(expr, quote(expr = ))) {
       return(state$env[[as.character(expr)]] %or% unknown_value("unbound_symbol"))
     }
@@ -70,7 +79,8 @@ analyze_flow <- function(tree, shadows, rule_index, limit) {
         "cwd",
         "value",
         "reachability",
-        "uncertainty"
+        "uncertainty",
+        "blocked_bindings"
       )]
       if (length(signature$env)) {
         signature$env <- signature$env[sort(
@@ -133,7 +143,11 @@ analyze_flow <- function(tree, shadows, rule_index, limit) {
     if (piped) {
       arg <- list(expr = NULL, reason = "pipe_unsupported")
     }
-    value <- if (is.null(arg$reason)) {
+    value <- if (!is.null(rule$paths) && is.null(arg$reason)) {
+      if (isTRUE(state$launch)) {
+        launch_paths(arg$expr, rule, tree$launch, function(x) eval_in(x, state), limit)
+      } else unknown_value("function_not_called")
+    } else if (is.null(arg$reason)) {
       eval_in(arg$expr, state)
     } else {
       unknown_value(arg$reason)
@@ -177,7 +191,8 @@ analyze_flow <- function(tree, shadows, rule_index, limit) {
       )
     }
     record <- records[[key]]
-    multi_path <- rule$resource == "search" || rule$operation %in% c("delete", "copy", "move")
+    multi_path <- !is.null(rule$paths) || rule$resource == "search" ||
+      rule$operation %in% c("delete", "copy", "move")
     add_values <- function(path, value) {
       if (multi_path && value$kind == "constant" && is.character(value$value)) {
         for (item in value$value) {
@@ -222,7 +237,7 @@ analyze_flow <- function(tree, shadows, rule_index, limit) {
         key <- as.character(ids[[1L]])
         signature <- list(ids, names(state$env), context, reason, piped,
                           reachability %or% state$reachability, state$uncertainty,
-                          iterations = iterations)
+                          iterations = iterations, blocked = state$blocked_bindings)
         if (identical(diagnostic_visits[[key]], signature)) next
         before <- emitted
         state <- invalidate_state(state, reason)
@@ -243,6 +258,9 @@ analyze_flow <- function(tree, shadows, rule_index, limit) {
     }
     identity <- call_identity(expr[[1L]])
     name <- identity$name
+    if (isTRUE(state$launch) && identical(name, "commandArgs") && is.null(identity$package) &&
+        !name %in% c(names(state$env), shadows) &&
+        (length(expr) == 1L || (length(expr) == 2L && is.logical(expr[[2L]])))) return(FALSE)
     if (isTRUE(name %in% c("function", "quote", "expression"))) {
       return(FALSE)
     }
@@ -333,7 +351,15 @@ analyze_flow <- function(tree, shadows, rule_index, limit) {
         id,
         "This pipe or custom infix call could not be interpreted."
       )
-      scan_isolated(exprs, states, context, "pipe_unsupported", piped = TRUE)
+      if (!is.null(tree$launch) && "PIPE" %in% tokens && length(exprs) == 2L) {
+        # The left expression has its own source site. An unknown consumer
+        # may change the working directory before forcing it. Keep that
+        # boundary, while allowing an independent absolute input.
+        scan_isolated(exprs[[1L]], states, context, "pipe_unsupported")
+        scan_isolated(exprs[[2L]], states, context, "pipe_unsupported", piped = TRUE)
+      } else {
+        scan_isolated(exprs, states, context, "pipe_unsupported", piped = TRUE)
+      }
       return(lapply(states, invalidate_state, reason = "pipe_unsupported"))
     }
     if (any(is_function_token(tokens))) {
@@ -377,7 +403,16 @@ analyze_flow <- function(tree, shadows, rule_index, limit) {
         ))
       }
       return(lapply(result, function(state) {
-        state$env[[as.character(lhs)]] <- state$value
+        name <- as.character(lhs)
+        declaration <- if (isTRUE(state$launch)) tree$launch$bindings[[name]]
+        if (!is.null(declaration) && !identical(state$value$value, declaration$value)) {
+          # A stale declaration must not restore a previous output after
+          # the script reassigns its name and an unknown call intervenes.
+          state$blocked_bindings <- union(state$blocked_bindings, name)
+          add_diagnostic("launch_binding_conflict", id,
+                         "An assignment does not establish the declared binding.")
+        }
+        state$env[[name]] <- state$value
         state
       }))
     }
@@ -581,7 +616,7 @@ analyze_flow <- function(tree, shadows, rule_index, limit) {
             state
           }
           selected_arg <- arg
-          if (effects && is.null(arg$reason)) {
+          if (effects && is.null(arg$reason) && is.null(rule$paths)) {
             original <- eval_in(arg$expr, state)
             if (original$kind == "unknown") {
               selected_arg$reason <- original$reason
@@ -638,6 +673,7 @@ analyze_flow <- function(tree, shadows, rule_index, limit) {
       for (state in states) {
         value <- eval_in(expression, state)
         supported <- is_path_function(call, state$env, shadows) ||
+          (isTRUE(state$launch) && value$kind == "constant") ||
           (!is.null(call$name) &&
             !is.null(state$env[[call$name]]) &&
             state$env[[call$name]]$kind == "function" &&
@@ -716,8 +752,9 @@ analyze_flow <- function(tree, shadows, rule_index, limit) {
   }
   initial <- list(
     env = list(),
-    cwd = "",
-    when = list(),
+    cwd = tree$launch$constants$cwd %or% "",
+    launch = !is.null(tree$launch),
+    when = if (is.null(tree$launch)) list() else list(paste0("launch: ", tree$script)),
     uncertainty = character(),
     reachability = "potential",
     value = known_value(NULL)

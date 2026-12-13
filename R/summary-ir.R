@@ -166,6 +166,14 @@ compile_script_program <- function(tree, io, io_nodes, rule_index, definition_ke
       rule <- lookup_io_rule(rule_index, call)
       io_id <- unname(io_ids[as.character(id)])
       selected <- if (!is.null(rule)) path_argument(value, rule)
+      if (!is.null(tree$launch) && !is.na(io_id) && identical(rule$resource, "code")) {
+        # A declared working directory takes precedence over the project root.
+        path <- finish_path_result(io[[match(io_id, io_ids)]]$path)
+        selected <- if (!is.null(path$anchored_path) && !length(path$unresolved)) {
+          list(expr = path$anchored_path)
+        }
+      }
+      if (!is.null(rule$paths)) selected <- NULL
       return(list(
         op = if (!is.na(io_id) && !is.null(rule) && rule$resource == "code") "source" else "call",
         node = id, location = tree$location(id), operand = operand,

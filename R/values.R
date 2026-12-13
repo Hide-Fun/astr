@@ -96,6 +96,9 @@ evaluate_value <- function(
   }
   if (is.symbol(expr)) {
     value <- env[[as.character(expr)]]
+    if (!is.null(budget$launch) && (is.null(value) || value$kind == "unknown")) {
+      value <- budget$launch$bindings[[as.character(expr)]] %or% value
+    }
     return(if (is.null(value)) unknown_value("unbound_symbol") else value)
   }
   if (!is.call(expr)) {
@@ -105,6 +108,10 @@ evaluate_value <- function(
   name <- identity$name
   recur <- function(x, frame = env) {
     evaluate_value(x, frame, shadows, limit, depth + 1L, globals, budget)
+  }
+  if (!is.null(budget$launch)) {
+    declared <- launch_value(expr, identity, budget$launch, recur, limit, env, shadows)
+    if (!is.null(declared)) return(declared)
   }
   if (identical(name, "%>%") &&
       is_magrittr_value_pipe(expr, c(names(env), shadows))) {

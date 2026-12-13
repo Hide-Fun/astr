@@ -151,6 +151,8 @@ dependency_order <- function(audit, scripts, settings) {
 #' @param cache,cache_limit,jobs Summary cache and worker settings.
 #' @param entrypoints_only Plan standalone runs only for scripts declared in policy entrypoints.
 #' @param equivalence_levels Structural comparison levels, as for \code{audit_project()}.
+#' @param launch Optional static launch declarations. Declared arguments and
+#'   working directories also apply to the corresponding planned scripts.
 #'
 #' @param order Optional explicit order containing every planned script exactly once.
 #'
@@ -206,7 +208,7 @@ plan_audit <- function(
   library_paths = .libPaths(),
   min_block_tokens = 8L,
   equivalence_levels = character(),
-  entrypoints_only = FALSE, cache = NULL, cache_limit = 10000L, jobs = 1L
+  entrypoints_only = FALSE, cache = NULL, cache_limit = 10000L, jobs = 1L, launch = NULL
 ) {
   if (
     !is.numeric(timeout) ||
@@ -234,9 +236,11 @@ plan_audit <- function(
     winslash = "/",
     mustWork = TRUE
   ))
+  if (!is.null(launch)) launch <- declaration_input(launch, "launch")
   audit <- audit_project(root, include, exclude, max_expansions,
                          cache = cache, cache_limit = cache_limit, jobs = jobs,
-                         min_block_tokens = min_block_tokens, equivalence_levels = equivalence_levels)
+                         min_block_tokens = min_block_tokens, equivalence_levels = equivalence_levels,
+                         launch = launch)
   paths <- vapply(audit$scripts, `[[`, "", "path")
   order <- plan_characters(order, "order")
   skip <- plan_characters(skip, "skip")
@@ -261,6 +265,10 @@ plan_audit <- function(
   }
   if (!is.logical(entrypoints_only) || length(entrypoints_only) != 1L || is.na(entrypoints_only)) {
     stop("entrypoints_only must be TRUE or FALSE.", call. = FALSE)
+  }
+  if (!is.null(launch)) {
+    spec <- launch_declaration(launch, audit$root, max_expansions, project_io_rules(audit$root)$rules)
+    settings <- launch_plan_settings(spec, settings)
   }
   entrypoints <- paths
   if (entrypoints_only) {

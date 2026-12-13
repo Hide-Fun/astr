@@ -26,7 +26,7 @@
 #' The \code{context TARGET} command accepts \code{--audit FILE}
 #' and \code{--format json|brief}.
 #' Scan, plan, baseline, and check accept \code{--cache DIR}, \code{--no-cache},
-#' \code{--cache-limit N}, and \code{--jobs N}. Tool errors go to standard error.
+#' \code{--cache-limit N}, \code{--jobs N}, and \code{--launch FILE}. Tool errors go to standard error.
 #' Use \code{--option=VALUE} for values beginning with \code{--}. Only include and exclude may repeat.
 #'
 #' @param args Character vector of command line arguments.
@@ -56,6 +56,7 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
           "       astr context TARGET [--audit FILE] [--format json|brief]\n",
           "Scan/plan/baseline/check options: --cache DIR | --no-cache, --cache-limit N, --jobs N.\n",
           "Scan/plan/baseline/check options: --min-block-tokens N, --equivalence L0,L1,L2.\n",
+          "Use --launch FILE to declare launch arguments, directories and path rules.\n",
           "Paths for --include and --exclude are relative to ROOT; both options may repeat. Use --option=VALUE for values starting with --.\n",
           "scan, plan, and visualize do not execute target code. run uses a fresh protected copy on macOS or Linux.\n",
           "Without --output, scan/plan JSON is written to stdout.\n",
@@ -254,6 +255,7 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
               include = include,
               exclude = exclude,
               max_expansions = max_expansions,
+              launch = options[["--launch"]],
               cache = summary_cache_option(options),
               cache_limit = suppressWarnings(as.numeric(options[["--cache-limit"]] %or% 10000L)),
               jobs = suppressWarnings(as.numeric(options[["--jobs"]] %or% 1L)),
@@ -268,6 +270,7 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
       } else {
         result <- audit_project(
           root, include, exclude, max_expansions,
+          launch = options[["--launch"]],
           cache = summary_cache_option(options),
           cache_limit = suppressWarnings(as.numeric(options[["--cache-limit"]] %or% 10000L)),
           jobs = suppressWarnings(as.numeric(options[["--jobs"]] %or% 1L)),
@@ -296,7 +299,7 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
 parse_audit_cli_options <- function(args, valued, flags = character()) {
   repeatable <- c("--include", "--exclude")
   valued <- c(valued, repeatable, "--cache", "--cache-limit", "--jobs",
-              "--max-expansions", "--min-block-tokens", "--equivalence")
+              "--max-expansions", "--min-block-tokens", "--equivalence", "--launch")
   flags <- c(flags, "--no-cache")
   options <- list()
   i <- 1L

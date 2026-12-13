@@ -354,6 +354,7 @@ summarize_script <- function(input, rule_index, limit, levels = character()) {
   }
   tree <- list(
     script = relative,
+    launch = input$launch,
     shadows = shadows,
     data = data,
     row_by_id = row_by_id,
@@ -382,9 +383,10 @@ summarize_script <- function(input, rule_index, limit, levels = character()) {
     definition
   })
   identities <- hash_static_identities(identities$definitions, identities$io)
+  program <- compile_script_program(tree, analyzed$io, analyzed$io_nodes, rule_index, definition_keys)
   list(
     script = script, io = identities$io, definitions = identities$definitions,
-    program = compile_script_program(tree, analyzed$io, analyzed$io_nodes, rule_index, definition_keys),
+    program = program, working_directory = input$launch$constants$cwd,
     shadows = shadows,
     symbols = symbols,
     equivalence = equivalence,

@@ -1,13 +1,3 @@
-without_audit_meta <- function(audit) {
-  audit$meta$nondeterministic <- NULL
-  key_components(audit)
-}
-
-cache_status <- function(audit) {
-  items <- audit$meta$nondeterministic$cache$scripts
-  stats::setNames(vapply(items, `[[`, "", "status"), vapply(items, `[[`, "", "path"))
-}
-
 test_that("cached summaries are independent of cache and project filesystem state", {
   root <- project(list(
     "main.R" = c('source("helper.R")', 'readRDS("input.rds")'),

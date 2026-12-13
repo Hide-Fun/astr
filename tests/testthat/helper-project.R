@@ -10,6 +10,16 @@ project <- function(files = list()) {
 }
 
 codes <- function(result) vapply(result$diagnostics, `[[`, "", "code")
+without_audit_meta <- function(audit) {
+  audit$meta$nondeterministic <- NULL
+  key_components(audit)
+}
+
+cache_status <- function(audit) {
+  items <- audit$meta$nondeterministic$cache$scripts
+  stats::setNames(vapply(items, `[[`, "", "status"), vapply(items, `[[`, "", "path"))
+}
+
 paths <- function(result) {
   vapply(
     result$io,

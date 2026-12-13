@@ -15,16 +15,18 @@ baseline_identity <- function(entities) {
 #' @param min_block_tokens Structural block length passed to \code{audit_project()}.
 #' @param include,exclude,max_expansions Scan scope and expansion limit passed to \code{audit_project()}.
 #' @param equivalence_levels Structural comparison levels passed to \code{audit_project()}.
+#' @param launch Static launch declarations passed to \code{audit_project()}.
 #' @returns A baseline list with comparison inputs, findings and IO identities.
 #' @export
 baseline_audit <- function(
   root, file = NULL, min_block_tokens = 8L, equivalence_levels = character(),
   include = character(), exclude = character(), max_expansions = 100L,
-  cache = NULL, cache_limit = 10000L, jobs = 1L
+  cache = NULL, cache_limit = 10000L, jobs = 1L, launch = NULL
 ) {
   audit <- audit_project(root, include = include, exclude = exclude, max_expansions = max_expansions,
                          cache = cache, cache_limit = cache_limit, jobs = jobs,
-                         min_block_tokens = min_block_tokens, equivalence_levels = equivalence_levels)
+                         min_block_tokens = min_block_tokens, equivalence_levels = equivalence_levels,
+                         launch = launch)
   findings <- lapply(audit$findings, function(finding) {
     finding[c("key", "determination")]
   })
@@ -74,13 +76,14 @@ is_baseline <- function(baseline) {
 #' @param min_block_tokens Structural block length passed to \code{audit_project()}.
 #' @param include,exclude,max_expansions Scan scope and expansion limit passed to \code{audit_project()}.
 #' @param equivalence_levels Structural comparison levels passed to \code{audit_project()}.
+#' @param launch Static launch declarations passed to \code{audit_project()}.
 #' @returns A list with status, exit code, reasons and warning counts.
 #' @export
 check_audit <- function(
   root, baseline = NULL, fail_on = c("new", "any", "none"),
   cache = file.path(root, ".astr", "cache"), cache_limit = 10000L, jobs = 1L,
   min_block_tokens = 8L, equivalence_levels = character(),
-  include = character(), exclude = character(), max_expansions = 100L
+  include = character(), exclude = character(), max_expansions = 100L, launch = NULL
 ) {
   fail_on <- match.arg(fail_on)
   result <- list(
@@ -93,7 +96,8 @@ check_audit <- function(
     baseline <- read_saved_audit(baseline)
   }
   audit <- audit_project(root, include = include, exclude = exclude, max_expansions = max_expansions, cache = cache, cache_limit = cache_limit, jobs = jobs,
-                         min_block_tokens = min_block_tokens, equivalence_levels = equivalence_levels)
+                         min_block_tokens = min_block_tokens, equivalence_levels = equivalence_levels,
+                         launch = launch)
   result$meta <- audit$meta
   if (has_baseline) {
     result$reasons <- if (is_baseline(baseline)) {
@@ -167,7 +171,7 @@ audit_guard_cli <- function(command, root, args) {
     }
     baseline_audit(root, output, min_block_tokens = minimum, equivalence_levels = levels,
                    include = include, exclude = exclude, max_expansions = expansions,
-                   cache = cache, cache_limit = cache_limit, jobs = jobs)
+                   cache = cache, cache_limit = cache_limit, jobs = jobs, launch = options[["--launch"]])
     return(0L)
   }
   result <- check_audit(
@@ -175,7 +179,7 @@ audit_guard_cli <- function(command, root, args) {
     cache = cache,
     cache_limit = cache_limit, jobs = jobs,
     min_block_tokens = minimum, equivalence_levels = levels,
-    include = include, exclude = exclude, max_expansions = expansions
+    include = include, exclude = exclude, max_expansions = expansions, launch = options[["--launch"]]
   )
   write_json_document(result, output %or% "")
   result$exit_code

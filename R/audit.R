@@ -26,6 +26,8 @@
 #'   to participate in structural equivalence.
 #' @param equivalence_levels Requested structural comparison levels: L0, L1 or L2.
 #'   Policy-forbidden levels are always included.
+#' @param launch Optional local JSON path or named list of static launch
+#'   declarations. Only scripts named in its settings receive these assumptions.
 #' @param max_expansions Integer from 1 to 10000. Bounds alternative states, candidate counts, vector sizes, evaluation steps per expression, and the total unrolled loop states per source file. Expression depth is bounded by the smaller of this value and 50. String computations also use a conservative 1 MiB bound.
 #'
 #' @details
@@ -88,7 +90,7 @@ audit_project <- function(
   cache_limit = 10000L,
   jobs = 1L,
   min_block_tokens = 8L,
-  equivalence_levels = character()
+  equivalence_levels = character(), launch = NULL
 ) {
   if (
     !is.character(root) ||
@@ -137,6 +139,8 @@ audit_project <- function(
   ))
   parameters$equivalence_levels <- as.list(levels)
   rules <- project_rules$rules
+  spec <- launch_declaration(launch, root, max_expansions, rules)
+  if (!is.null(spec)) parameters$launch_hash <- spec$hash
   rule_index <- index_io_rules(rules)
   rule_inputs <- if (length(project_rules$explicit)) {
     list(rules = rules, explicit = as.list(project_rules$explicit))
@@ -170,7 +174,8 @@ audit_project <- function(
       }
     }
     cache_config <- new_summary_cache(cache, cache_limit, rules_hash, list(
-      max_expansions = max_expansions, equivalence_levels = as.list(levels)
+      max_expansions = max_expansions, equivalence_levels = as.list(levels),
+      launch = if (!is.null(spec)) list(root = root, hash = spec$hash)
     ))
   }
   cache_records <- list()
@@ -180,7 +185,7 @@ audit_project <- function(
   diagnostics <- inventory$diagnostics
   seen <- character()
   prepared <- new.env(parent = emptyenv())
-  worker <- make_summary_worker(root, rule_index, max_expansions, cache_config, levels)
+  worker <- make_summary_worker(root, rule_index, max_expansions, cache_config, levels, spec)
   cluster <- NULL
   if (jobs > 1L && length(pending) > 1L) {
     if (.Platform$OS.type == "windows") {
@@ -273,6 +278,9 @@ audit_project <- function(
       }
     }
   }
+  if (length(setdiff(names(spec$profiles), seen))) {
+    stop("A launch script was not discovered in the audit scope.", call. = FALSE)
+  }
   if (length(scripts)) {
     scripts <- scripts[order(
       vapply(scripts, `[[`, "", "path"),
@@ -287,7 +295,8 @@ audit_project <- function(
   derived <- derive_io_rules(summaries, definitions, io, symbols$index, max_expansions)
   joined <- join_source_values(
     summaries, symbols$index$source_links, io, c(diagnostics, derived$diagnostics),
-    rules, root, max_expansions, derived$sites, project_rules$explicit
+    c(rules, spec$wrappers), root, max_expansions, derived$sites,
+    c(project_rules$explicit, names(spec$wrappers))
   )
   io <- joined$io
   diagnostics <- joined$diagnostics

@@ -34,8 +34,7 @@
               "type": "object", "additionalProperties": false,
               "required": ["path", "value"],
               "properties": {
-                "destination": {"$ref": "#/properties/io/items/properties/path"},
-          "path": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+                "path": {"type": "array", "minItems": 1, "items": {"type": "string"}},
                 "value": {}
               }
             }}
@@ -115,6 +114,7 @@
           "binding": {"enum": ["namespace_qualified", "assumed_standard", "derived"]},
           "derived_rule": {"type": "string"},
           "rule_evidence": {"$ref": "#/$defs/rule_evidence"},
+          "destination": {"$ref": "#/properties/io/items/properties/path"},
           "path": {
             "type": "object", "additionalProperties": false,
             "required": ["expression", "literal", "resolution", "anchored_path", "base_directory", "reason", "candidates", "unresolved"],

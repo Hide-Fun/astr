@@ -95,6 +95,7 @@ extra_io_rules <- function() {
 }
 
 io_path_fields <- function(rule) {
+  if (!is.null(rule$paths)) return(if ("..." %in% rule$fields) rule$formals else rule$fields)
   if (is.null(rule$package) || is.null(rule$name)) return(rule$argument)
   key <- paste(rule$package, rule$name, sep = "::")
   c(rule$argument, switch(key,

@@ -15,7 +15,8 @@ check_audit(
   equivalence_levels = character(),
   include = character(),
   exclude = character(),
-  max_expansions = 100L
+  max_expansions = 100L,
+  launch = NULL
 )
 }
 \arguments{
@@ -32,9 +33,11 @@ check_audit(
 
 \item{min_block_tokens}{Structural block length passed to \code{audit_project()}.}
 
+\item{equivalence_levels}{Structural comparison levels passed to \code{audit_project()}.}
+
 \item{include, exclude, max_expansions}{Scan scope and expansion limit passed to \code{audit_project()}.}
 
-\item{equivalence_levels}{Requested structural comparison levels. Policy-forbidden levels are always included.}
+\item{launch}{Static launch declarations passed to \code{audit_project()}.}
 }
 \value{
 A list with status, exit code, reasons and warning counts.
