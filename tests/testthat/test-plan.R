@@ -147,3 +147,14 @@ test_that("entrypoint planning keeps sourced helpers out of standalone runs", {
   expect_true(all(vapply(plan_audit(root)$runs, function(run) run$status == "planned", logical(1))))
   expect_silent(validate_execution_plan(plan))
 })
+
+test_that("execution protection fails closed on an incompatible platform", {
+  expect_error(
+    astr:::runtime_protection_backend("macos_write_restricted", platform = "Linux"),
+    "requires the protection backend"
+  )
+  expect_error(
+    astr:::runtime_protection_backend("unknown", platform = "Darwin"),
+    "requires the protection backend"
+  )
+})

@@ -124,27 +124,6 @@ write_runtime_snapshot <- function(result, output_dir, json_cache = NULL) {
   invisible(result)
 }
 
-runtime_sandbox_profile <- function(workspace, temporary, files) {
-  quote_path <- function(path) {
-    encodeString(
-      normalizePath(path, winslash = "/", mustWork = FALSE),
-      quote = '"'
-    )
-  }
-  allowed <- c(
-    paste0("(subpath ", vapply(c(workspace, temporary), quote_path, ""), ")"),
-    paste0("(literal ", vapply(c(files, "/dev/null"), quote_path, ""), ")")
-  )
-  paste(
-    "(version 1)",
-    "(allow default)",
-    "(deny network*)",
-    "(deny file-write*)",
-    paste0("(allow file-write* ", paste(allowed, collapse = " "), ")"),
-    sep = "\n"
-  )
-}
-
 runtime_process_groups <- function() {
   result <- processx::run(
     "/bin/ps",
@@ -259,15 +238,7 @@ run_audit <- function(plan, output_dir, hash_outputs = FALSE) {
     plan <- jsonlite::fromJSON(plan, simplifyVector = FALSE)
   }
   validate_execution_plan(plan)
-  if (
-    !identical(unname(Sys.info()[["sysname"]]), "Darwin") ||
-      !file.exists("/usr/bin/sandbox-exec")
-  ) {
-    stop(
-      "Runtime observation currently requires macOS sandbox-exec; static scanning and planning remain available.",
-      call. = FALSE
-    )
-  }
+  backend <- runtime_protection_backend(plan$execution$protection)
   root <- plan$audit$root
   if (
     !is.character(root) ||
@@ -444,7 +415,6 @@ run_audit <- function(plan, output_dir, hash_outputs = FALSE) {
     outcome <- file.path(control, paste0(run$id, ".outcome.json"))
     start_file <- file.path(control, paste0(run$id, ".start"))
     manifest <- file.path(control, paste0(run$id, ".rds"))
-    profile <- file.path(control, paste0(run$id, ".sb"))
     run_events <- file.path(control, paste0(run$id, ".events.jsonl"))
     job <- list(
       run = run,
@@ -459,13 +429,10 @@ run_audit <- function(plan, output_dir, hash_outputs = FALSE) {
       hash_outputs = hash_outputs
     )
     saveRDS(job, manifest)
-    writeLines(
-      runtime_sandbox_profile(
-        workspace,
-        run_temporary,
-        c(run_events, outcome, run$stdout_file, run$stderr_file)
-      ),
-      profile
+    launcher <- backend$prepare(
+      workspace, run_temporary, control, run$id,
+      c(run_events, outcome, run$stdout_file, run$stderr_file),
+      c(rscript, "--vanilla", runner, plan_characters(run$args, "script args"))
     )
     marker <- ps::ps_mark_tree()
     Sys.unsetenv(marker)
@@ -479,15 +446,8 @@ run_audit <- function(plan, output_dir, hash_outputs = FALSE) {
     started <- proc.time()[["elapsed"]]
     process <- tryCatch(
       processx::process$new(
-        "/usr/bin/sandbox-exec",
-        c(
-          "-f",
-          profile,
-          rscript,
-          "--vanilla",
-          runner,
-          plan_characters(run$args, "script args")
-        ),
+        launcher$command,
+        launcher$args,
         wd = wd,
         env = child_env,
         stdin = NULL,
