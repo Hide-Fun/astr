@@ -49,6 +49,7 @@ extra_io_rules <- function() {
     search <- key %in% c("base::list.files", "base::dir", "base::Sys.glob")
     effect <- switch(key,
       "base::unlink" = "delete",
+      "data.table::fread" = "read",
       "data.table::fwrite" = "append_argument",
       "arrow::read_parquet" = "read",
       "arrow::read_feather" = "read",

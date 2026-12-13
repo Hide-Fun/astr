@@ -380,22 +380,29 @@ new_runtime_observer <- function(job) {
       }
       call[["isUnzipped"]] <- as.call(list(capture_unzipped, call[["isUnzipped"]]))
     }
+    fread <- key == "data.table::fread"
+    fread_sources <- intersect(c("input", "file", "text", "cmd"), names(call))
     path_arguments <- switch(key,
+      "data.table::fread" = if (length(fread_sources) == 1L) intersect(fread_sources, c("input", "file")),
       "openxlsx::loadWorkbook" = c(rule$argument, "xlsxFile"),
       "arrow::write_csv_arrow" = c(rule$argument, "file"),
       rule$argument
     )
     for (argument in intersect(path_arguments, names(call))) {
-      capture_path <- function(value, alias = FALSE) {
+      capture_path <- function(value, alias = FALSE, file_or_command = FALSE) {
         value <- value
         if (alias && is.null(value)) return(value)
+        ambiguous_input <- file_or_command && is.character(value) && !is.object(value) &&
+          length(value) == 1L && !is.na(value) &&
+          (!nzchar(value) || grepl("[ \r\n]", value))
         token$path <- runtime_path(
-          value,
+          if (ambiguous_input) NULL else value,
           getwd(),
           job$workspace,
           template = isTRUE(rule$template),
           literal_input = isTRUE(rule$literal_input)
         )
+        if (ambiguous_input) token$path$reason <- "file_or_command_unresolved"
         if (workbook && isTRUE(token$unzipped)) {
           token$path$reason <- "expanded_workbook_directory"
         }
@@ -435,7 +442,8 @@ new_runtime_observer <- function(job) {
       call[[argument]] <- as.call(list(
         capture_path,
         call[[argument]],
-        identical(argument, "xlsxFile") && workbook
+        identical(argument, "xlsxFile") && workbook,
+        fread && identical(argument, "input")
       ))
     }
     if (rule$runtime_effect == "append_argument" && "append" %in% names(call)) {
@@ -494,7 +502,9 @@ new_runtime_observer <- function(job) {
         message = message,
         effect = token$effect,
         path_reason = if (is.null(token$path)) {
-          "path_argument_not_forced_or_omitted"
+          if (fread && identical(fread_sources, "text")) "literal_data_not_file"
+          else if (fread && identical(fread_sources, "cmd")) "command_input_not_file"
+          else "path_argument_not_forced_or_omitted"
         } else {
           token$path$reason
         },

@@ -377,3 +377,27 @@ test_that("Arrow Dataset records scope without fabricating component file operat
   paths <- vapply(audit$runtime$files, `[[`, "", "logical_path")
   expect_false(any(grepl("/dataset(/|$)", paths)))
 })
+
+test_that("fread distinguishes file arguments from literal and ambiguous input", {
+  runtime_macos()
+  skip_if_not_installed("data.table")
+  root <- project(list(
+    "main.R" = c(
+      'stopifnot(data.table::fread("data.csv")$x == 7L)',
+      'hits <- 0L',
+      'stopifnot(data.table::fread(file = { hits <- hits + 1L; "with space.csv" })$x == 7L)',
+      'stopifnot(data.table::fread(text = "x\n7")$x == 7L)',
+      'stopifnot(data.table::fread("x\n7")$x == 7L, hits == 1L)',
+      'try(data.table::fread(cmd = stop("before command")), silent = TRUE)'
+    ),
+    "data.csv" = c("x", "7"),
+    "with space.csv" = c("x", "7")
+  ))
+  audit <- execute_fixture(root)
+  expect_identical(audit$runtime$runs[[1L]]$status, "succeeded")
+  reads <- Filter(function(op) op$rule == "data.table::fread", audit$runtime$operations)
+  expect_identical(lapply(reads, function(op) op$path$value),
+                   list("data.csv", "with space.csv", NULL, NULL, NULL))
+  expect_identical(lapply(reads, `[[`, "path_reason"),
+                   list(NULL, NULL, "literal_data_not_file", "file_or_command_unresolved", "command_input_not_file"))
+})
