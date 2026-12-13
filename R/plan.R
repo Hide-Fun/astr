@@ -175,7 +175,7 @@ dependency_order <- function(audit, scripts, settings) {
 #' is explicitly called. The launcher uses \code{--vanilla}, closed standard input,
 #' specified libraries, and parsed source expressions in the global environment.
 #' It is not identical to an uninstrumented Rscript invocation. Environment values
-#' are inherited but not recorded wholesale. Runtime currently requires macOS write
+#' are inherited but not recorded wholesale. Runtime requires platform-specific write and network
 #' restrictions; planning itself does not require a runtime sandbox.
 #'
 #' @returns
@@ -344,7 +344,7 @@ plan_audit <- function(
       launcher = "Rscript_source_expressions",
       environment = "inherited_values_not_recorded",
       stdin = "closed",
-      protection = "macos_write_restricted",
+      protection = runtime_plan_protection(),
       network = "denied",
       initial_state = "fresh_copy_with_existing_files",
       retry = "none"
@@ -384,7 +384,8 @@ validate_execution_plan <- function(plan) {
     )
   }
   if (
-    !identical(plan$execution$protection, "macos_write_restricted") ||
+    length(plan$execution$protection) != 1L ||
+      !plan$execution$protection %in% c("macos_write_restricted", "linux_bubblewrap") ||
       !identical(plan$execution$network, "denied") ||
       !identical(plan$execution$startup_flags, list("--vanilla")) ||
       !identical(plan$execution$launcher, "Rscript_source_expressions") ||

@@ -69,7 +69,7 @@ Each planned script runs once in a separate Rscript process when \code{run_audit
 is explicitly called. The launcher uses \code{--vanilla}, closed standard input,
 specified libraries, and parsed source expressions in the global environment.
 It is not identical to an uninstrumented Rscript invocation. Environment values
-are inherited but not recorded wholesale. Runtime currently requires macOS write
+are inherited but not recorded wholesale. Runtime requires platform-specific write and network
 restrictions; planning itself does not require a runtime sandbox.
 }
 \examples{

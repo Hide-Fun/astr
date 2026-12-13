@@ -6,7 +6,7 @@
   "properties": {
     "plan_file": {"type": "string"}, "events_file": {"type": "string"},
     "workspace": {"type": "string"}, "source_root": {"type": "string"},
-    "protection": {"const": "macos_write_restricted"},
+    "protection": {"enum": ["macos_write_restricted", "linux_bubblewrap"]},
     "initial_files": {"$ref": "audit.schema.json#/properties/files"},
     "runs": {"type": "array", "items": {"$ref": "#/$defs/run"}},
     "issues": {"type": "array", "items": {"type": "object", "additionalProperties": false,

@@ -158,3 +158,11 @@ test_that("execution protection fails closed on an incompatible platform", {
     "requires the protection backend"
   )
 })
+
+test_that("Linux plans name the bubblewrap protection backend", {
+  expect_identical(astr:::runtime_plan_protection("Linux"), "linux_bubblewrap")
+  expect_identical(astr:::runtime_plan_protection("Darwin"), "macos_write_restricted")
+  plan <- plan_audit(project())
+  plan$execution$protection <- "linux_bubblewrap"
+  expect_silent(astr:::validate_execution_plan(plan))
+})

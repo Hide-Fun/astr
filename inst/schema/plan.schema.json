@@ -13,7 +13,7 @@
         "rscript": {"type": "string"}, "library_paths": {"$ref": "#/$defs/strings"},
         "startup_flags": {"const": ["--vanilla"]}, "launcher": {"const": "Rscript_source_expressions"},
         "environment": {"const": "inherited_values_not_recorded"}, "stdin": {"const": "closed"},
-        "protection": {"const": "macos_write_restricted"}, "network": {"const": "denied"},
+        "protection": {"enum": ["macos_write_restricted", "linux_bubblewrap"]}, "network": {"const": "denied"},
         "initial_state": {"const": "fresh_copy_with_existing_files"}, "retry": {"const": "none"}
       }
     },

@@ -24,7 +24,7 @@ The \code{plan ROOT} command also accepts \code{--timeout SECONDS} and
 \code{--config FILE}; config fields are order, skip, settings, timeout, rscript,
 and library_paths. Neither scan nor plan executes target code.
 The \code{run PLAN --output-dir DIRECTORY} command explicitly executes the plan,
-optionally with \code{--strict}. Runtime currently requires macOS.
+optionally with \code{--strict}. Runtime requires macOS sandbox-exec or the Linux bubblewrap backend.
 The \code{visualize AUDIT --output FILE} command creates standalone HTML from
 saved runtime JSON, with optional \code{--baseline AUDIT} and \code{--title TEXT}.
 It does not execute target code or require the original project or logs.

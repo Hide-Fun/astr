@@ -8,7 +8,7 @@
 #' \code{--config FILE}; config fields are order, skip, settings, timeout, rscript,
 #' and library_paths. Neither scan nor plan executes target code.
 #' The \code{run PLAN --output-dir DIRECTORY} command explicitly executes the plan,
-#' optionally with \code{--strict}. Runtime currently requires macOS.
+#' optionally with \code{--strict}. Runtime requires macOS sandbox-exec or the Linux bubblewrap backend.
 #' The \code{visualize AUDIT --output FILE} command creates standalone HTML from
 #' saved runtime JSON, with optional \code{--baseline AUDIT} and \code{--title TEXT}.
 #' It does not execute target code or require the original project or logs.
@@ -56,7 +56,7 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
           "Scan/plan/baseline/check options: --cache DIR | --no-cache, --cache-limit N, --jobs N.\n",
           "Scan/plan/baseline/check options: --min-block-tokens N, --equivalence L0,L1,L2.\n",
           "Paths for --include and --exclude are relative to ROOT; both options may repeat.\n",
-          "scan, plan, and visualize do not execute target code. run uses a fresh protected copy on macOS.\n",
+          "scan, plan, and visualize do not execute target code. run uses a fresh protected copy on macOS or Linux.\n",
           "Without --output, scan/plan JSON is written to stdout.\n",
           "Exit: 0 completed, 1 target failure or strict findings, 2 tool/configuration/observation failure.\n",
           sep = ""
