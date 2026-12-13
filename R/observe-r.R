@@ -342,22 +342,20 @@ new_runtime_observer <- function(job) {
     } else {
       NULL
     }
-    record(
-      "operation_start",
-      list(
-        id = token$id,
-        invocation_id = parent_invocation,
-        target_invocation_id = child_invocation,
-        internal_to = internal,
-        rule = key,
-        operation = rule$operation,
-        resource = rule$resource,
-        counts_as_access = is.null(internal) &&
-          !rule$runtime_effect %in% c("control", "device_open", "stream_open", "dataset", "search"),
-        source = source,
-        call = source_call
-      )
+    operation_start <- list(
+      id = token$id,
+      invocation_id = parent_invocation,
+      target_invocation_id = child_invocation,
+      internal_to = internal,
+      rule = key,
+      operation = rule$operation,
+      resource = rule$resource,
+      counts_as_access = is.null(internal) &&
+        !rule$runtime_effect %in% c("control", "device_open", "stream_open", "dataset", "search"),
+      source = source,
+      call = source_call
     )
+    record("operation_start", operation_start)
     state$active[[length(state$active) + 1L]] <- token
     if (!is.null(child_invocation)) {
       state$current_invocation <- child_invocation
@@ -392,6 +390,19 @@ new_runtime_observer <- function(job) {
         !rule$argument %in% names(call)) {
       call[[rule$argument]] <- "."
     }
+    deletion_path <- function(path) {
+      if (is.null(path$reason)) {
+        ambiguous <- any(vapply(c("*", "?", "[", "\\"), grepl, logical(1),
+                                x = path$value, fixed = TRUE))
+        if (ambiguous || !identical(path$scope, "workspace") ||
+            !identical(path$state$type, "file") ||
+            !identical(path$resolved_path, path$match_path) ||
+            !identical(Sys.readlink(path$resolved_path), "")) {
+          path$reason <- "deletion_target_unconfirmed"
+        }
+      }
+      path
+    }
     for (argument in intersect(path_arguments, names(call))) {
       capture_path <- function(value, alias = FALSE, file_or_command = FALSE) {
         value <- value
@@ -410,15 +421,13 @@ new_runtime_observer <- function(job) {
         if (workbook && isTRUE(token$unzipped)) {
           token$path$reason <- "expanded_workbook_directory"
         }
-        if (rule$operation == "delete" && is.null(token$path$reason)) {
-          path <- token$path
-          ambiguous <- any(vapply(c("*", "?", "[", "\\"), grepl, logical(1),
-                                  x = path$value, fixed = TRUE))
-          if (ambiguous || !identical(path$scope, "workspace") ||
-              !identical(path$state$type, "file") ||
-              !identical(path$resolved_path, path$match_path) ||
-              !identical(Sys.readlink(path$resolved_path), "")) {
-            token$path$reason <- "deletion_target_unconfirmed"
+        if (rule$operation == "delete") {
+          token$path <- deletion_path(token$path)
+          if (is.character(value) && !is.object(value) && length(value) > 1L) {
+            token$delete_paths <- lapply(unique(value), function(item) {
+              deletion_path(runtime_path(item, getwd(), job$workspace))
+            })
+            token$path$reason <- "multiple_deletion_targets"
           }
         }
         # sink(NULL) closes a diversion; connection sinks (including
@@ -486,6 +495,24 @@ new_runtime_observer <- function(job) {
           identical(destination$match_path, token$path$match_path) &&
           identical(destination$state$exists, FALSE)) {
         token$effect <- "delete"
+      }
+      if (identical(status, "returned") && is.integer(result) &&
+          length(result) == 1L && !is.na(result) && !is.null(token$delete_paths) &&
+          is.null(internal) && identical(state$cwd_epoch, token$path_epoch)) {
+        for (path in token$delete_paths) {
+          if (!is.null(path$reason)) next
+          after <- inspect_graph_path(path$resolved_path, job$workspace)
+          if (!is.null(after$reason) || !identical(after$match_path, path$match_path) ||
+              !identical(after$state$exists, FALSE)) next
+          state$operation <- state$operation + 1L
+          member <- operation_start
+          member$id <- paste0(job$run$id, ":operation:", state$operation)
+          member$internal_to <- token$id
+          record("operation_start", member)
+          record("operation_path", list(id = member$id, path = path))
+          record("operation_end", list(id = member$id, status = "returned", message = NULL,
+            effect = "delete", path_reason = NULL, after = after$state))
+        }
       }
       output_hash <- NULL
       if (isTRUE(job$hash_outputs) && identical(status, "returned") &&

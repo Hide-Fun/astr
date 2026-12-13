@@ -37,3 +37,21 @@ test_that("filesystem enumeration records search scope without reading results",
   paths <- vapply(audit$runtime$files, `[[`, "", "logical_path")
   expect_false(any(grepl("/data(/|$)", paths)))
 })
+
+test_that("unlink records confirmed members of a vector after partial failure", {
+  runtime_macos()
+  root <- project(list("main.R" = c(
+    'saveRDS(1, "first.rds")',
+    'saveRDS(2, "second.rds")',
+    'dir.create("keep")',
+    'status <- suppressWarnings(unlink(c("first.rds", "keep", "second.rds", "first.rds")))',
+    'stopifnot(status != 0L, dir.exists("keep"), !any(file.exists("first.rds", "second.rds")))'
+  )))
+  audit <- execute_fixture(root)
+  expect_identical(audit$runtime$runs[[1L]]$status, "succeeded")
+  deletions <- Filter(function(op) op$effect == "delete", audit$runtime$operations)
+  expect_identical(vapply(deletions, function(op) op$path$value, ""), c("first.rds", "second.rds"))
+  expect_length(unique(vapply(deletions, `[[`, "", "internal_to")), 1L)
+  versions <- Filter(function(version) version$kind == "delete", audit$runtime$versions)
+  expect_identical(vapply(versions, `[[`, "", "operation_id"), vapply(deletions, `[[`, "", "id"))
+})
