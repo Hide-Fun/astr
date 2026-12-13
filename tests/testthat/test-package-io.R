@@ -309,3 +309,34 @@ test_that("loadWorkbook records the selected file without forcing the unused arg
   expect_identical(vapply(reads, function(op) op$path$value, ""), c("input.xlsx", "input.xlsx", "expanded"))
   expect_identical(lapply(reads, `[[`, "path_reason"), list(NULL, NULL, "expanded_workbook_directory"))
 })
+
+test_that("Arrow file APIs trace reads and writes with one counted access per call", {
+  runtime_macos()
+  skip_if_not_installed("arrow")
+  root <- project(list(
+    "main.R" = c(
+      'x <- data.frame(x = 7L)',
+      'arrow::write_feather(x, "feather.arrow")',
+      'arrow::write_ipc_file(x, "file.arrow")',
+      'arrow::write_ipc_stream(x, "stream.arrow")',
+      'stopifnot(arrow::read_feather("feather.arrow")$x == 7L)',
+      'stopifnot(arrow::read_ipc_file("file.arrow")$x == 7L)',
+      'stopifnot(arrow::read_ipc_stream("stream.arrow")$x == 7L)',
+      'stopifnot(arrow::read_csv_arrow("data.csv")$x == 7L)',
+      'stopifnot(arrow::read_tsv_arrow("data.csv")$x == 7L)',
+      'stopifnot(arrow::read_delim_arrow("data.csv", delim = "|")$x == 7L)',
+      'stopifnot(arrow::read_json_arrow("data.jsonl")$x == 7L)'
+    ),
+    "data.csv" = c("x", "7"),
+    "data.jsonl" = '{"x":7}'
+  ))
+  audit <- execute_fixture(root)
+  expect_identical(audit$runtime$runs[[1L]]$status, "succeeded")
+  operations <- Filter(function(op) startsWith(op$rule, "arrow::") && op$counts_as_access,
+                       audit$runtime$operations)
+  expect_identical(vapply(operations, function(op) op$path$value, ""), c(
+    "feather.arrow", "file.arrow", "stream.arrow", "feather.arrow", "file.arrow",
+    "stream.arrow", rep("data.csv", 3L), "data.jsonl"
+  ))
+  expect_identical(vapply(operations, `[[`, "", "effect"), c(rep("replace", 3L), rep("read", 7L)))
+})

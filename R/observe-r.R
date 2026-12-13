@@ -318,8 +318,14 @@ new_runtime_observer <- function(job) {
       logical(1),
       caller_function
     )]
+    # Arrow forwarding APIs use eval.parent(), so the original API may
+    # appear to have the same caller. The forwarded promise still carries
+    # the enclosing observer's path capture.
+    path_expression <- call[[rule$argument]]
+    capture <- if (is.call(path_expression)) path_expression[[1L]]
     for (active in rev(state$active)) {
-      if (active$rule %in% callers) {
+      forwarded <- is.function(capture) && identical(capture, active$capture_path)
+      if (active$rule %in% callers || forwarded) {
         internal <- active$id
         break
       }
@@ -421,6 +427,7 @@ new_runtime_observer <- function(job) {
         }
         value
       }
+      token$capture_path <- capture_path
       call[[argument]] <- as.call(list(
         capture_path,
         call[[argument]],
