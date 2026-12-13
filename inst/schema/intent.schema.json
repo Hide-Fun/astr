@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "astr task intent 1.0.0",
+  "type": "object", "additionalProperties": false,
+  "anyOf": [{"required": ["scripts"]}, {"required": ["expected_outputs"]}],
+  "properties": {
+    "on_undetermined": {"enum": ["block", "report"]},
+    "scripts": {"$ref": "#/$defs/paths", "minItems": 1},
+    "expected_outputs": {"$ref": "#/$defs/paths"},
+    "expected_inputs": {"$ref": "#/$defs/paths"},
+    "allow_new_outputs": {"type": "boolean"},
+    "allow_new_inputs": {"type": "boolean"},
+    "allow_new_writers": {"type": "boolean"},
+    "allow_removed_outputs": {"type": "boolean"},
+    "allow_broken_dependencies": {"type": "boolean"},
+    "allow_new_deletes": {"type": "boolean"},
+    "allow_new_searches": {"type": "boolean"},
+    "allow_new_duplicates": {"type": "boolean"},
+    "allow_new_unresolved": {"type": "boolean"},
+    "allow_new_unknown_calls": {"type": "boolean"}
+  },
+  "$defs": {
+    "paths": {"type": "array", "uniqueItems": true, "items": {
+      "type": "string", "pattern": "^(?!/)(?!.*(?:^|/)[.]{1,2}(?:/|$))[^/\\\\:*?<>|\\u0001-\\u001f]+(?:/[^/\\\\:*?<>|\\u0001-\\u001f]+)*$"
+    }}
+  }
+}

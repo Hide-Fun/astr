@@ -10,6 +10,27 @@ index_path_labels <- function(paths) {
   if (length(paths)) paste0("path:", paths) else character()
 }
 
+index_terms <- function(kind, values) {
+  if (length(values)) paste0(kind, ":", values) else character()
+}
+
+# Directional lookups are separate from recomputation groups. A consumer
+# of a shared input is not itself a producer of that input.
+index_edges <- function(io, sources, definitions, references) {
+  paths <- function(operation) {
+    records <- Filter(function(x) x$operation == operation, io)
+    hits <- Filter(function(x) x$reachability == "potential", index_flatten(records, "targets"))
+    as.list(sort_keys(vapply(hits, function(x) x$path, "")))
+  }
+  calls <- Filter(function(x) x$kind == "call", references)
+  list(
+    reads = paths("read"), writes = paths("write"),
+    sources = as.list(sort_keys(sources)),
+    defines = as.list(vapply(definitions, function(x) x$key, "")),
+    calls = as.list(sort_keys(vapply(calls, function(x) x$definitions[[1L]], "")))
+  )
+}
+
 index_structures <- function(summary, levels, minimum) {
   structures <- list()
   for (def in summary$definitions) {
@@ -98,6 +119,11 @@ index_io <- function(io, probes, unresolved, symbols, owner) {
   record$targets <- touches
   record$unresolved <- unresolved
   if (unresolved) {
+    alternatives <- c(io$path$unresolved, io$destination$unresolved,
+                      io$path$candidates, io$destination$candidates)
+    record$potential <- !length(alternatives) || any(vapply(alternatives, function(x) {
+      x$reachability == "potential"
+    }, logical(1)))
     record$reasons <- as.list(sort_keys(c(
       io$path$reason, io$destination$reason,
       index_strings(lapply(c(io$path$unresolved, io$destination$unresolved), function(x) x$reason))
@@ -132,6 +158,15 @@ index_projection <- function(session, facts, links, warnings_only = TRUE) {
   io <- group_by_script(facts$io)
   diagnostics <- group_by_script(Filter(function(x) !is.null(x$script), facts$diagnostics))
   owners <- context_owner_index(facts)
+  graph <- relationships$graph
+  source_edges <- Filter(function(x) !is.null(x$source_script), graph$dependencies)
+  imported <- list()
+  if (length(source_edges)) {
+    readers <- vapply(source_edges, function(x) {
+      graph$accesses[[as.integer(substring(x$reader, 8L))]]$script
+    }, "")
+    imported <- split(vapply(source_edges, function(x) x$source_script, ""), readers)
+  }
   unresolved <- index_strings(relationships$graph$unresolved_io_ids)
   scripts <- vapply(facts$scripts, function(x) x$path, "")
   parts <- stats::setNames(lapply(facts$scripts, function(s) {
@@ -145,6 +180,10 @@ index_projection <- function(session, facts, links, warnings_only = TRUE) {
                                   "launch_binding_conflict", "expansion_limit", "parse_error",
                                   "file_unreadable", "source_not_followed", "source_excluded")]
     signatures <- vapply(unknown, function(x) key_components(x$code, x$expression), "")
+    records <- lapply(io[[path]], function(record) {
+      index_io(record, links$probes, record$id %in% unresolved,
+               summary$operands[[record$id]], owners[[record$id]])
+    })
     list(
       script = s, labels = as.list(links$labels[[path]]), watch = as.list(links$watch[[path]]),
       definitions = definitions[[path]] %or% list(),
@@ -153,10 +192,8 @@ index_projection <- function(session, facts, links, warnings_only = TRUE) {
         definition = x$definitions[[1L]], scope = x$scope, kind = x$kind, location = x$location
       )),
       sources = lapply(sources[[path]], function(x) x[c("target", "reason", "location")]),
-      io = lapply(io[[path]], function(record) {
-        index_io(record, links$probes, record$id %in% unresolved,
-                 summary$operands[[record$id]], owners[[record$id]])
-      }),
+      io = records,
+      edges = index_edges(records, imported[[path]], definitions[[path]], calls[[path]]),
       diagnostics = length(issues), unknown = as.list(astr_hash(signatures))
     )
   }), scripts)

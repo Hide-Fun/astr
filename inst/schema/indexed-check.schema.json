@@ -6,6 +6,8 @@
   "properties": {
     "schema_version": {"const": "1.0.0"}, "type": {"const": "indexed_check"},
     "snapshot": {"$ref": "audit.schema.json#/$defs/md5"},
+    "intent": {"$ref": "agent.schema.json#/$defs/intent"},
+    "coverage": {"$ref": "agent.schema.json#/$defs/coverage"},
     "changes": {"type": "object", "additionalProperties": false,
       "required": ["scripts", "paths"], "properties": {
         "scripts": {"$ref": "audit.schema.json#/$defs/strings"},

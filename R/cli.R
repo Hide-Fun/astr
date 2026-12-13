@@ -22,13 +22,15 @@
 #' \code{check ROOT --changed} for incremental checks or \code{--full}
 #' to force recomputation. Both commands accept \code{--index-dir DIR}.
 #' The \code{check ROOT} command accepts \code{--baseline FILE},
-#' \code{--fail-on new|any|none} and \code{--output FILE}.
+#' \code{--intent FILE}, \code{--fail-on new|any|none} and \code{--output FILE}.
 #' The \code{impact AUDIT file:start-end} command traces affected entities.
 #' Use \code{--diff} to read a patch from standard input, optionally with
 #' \code{--base-audit FILE} for base-side changes.
 #' The \code{context TARGET} command accepts \code{--audit FILE}
-#' and \code{--format json|brief}.
-#' Scan, plan, baseline, and check accept \code{--cache DIR}, \code{--no-cache},
+#' and \code{--format json|brief}. For a live project, use \code{--root ROOT}
+#' and \code{--format compact} for a bounded context. Indexed projects use
+#' compact mode by default. Compact checks and contexts accept \code{--limit N}.
+#' Scan, plan, baseline, index, and check accept \code{--cache DIR}, \code{--no-cache},
 #' \code{--cache-limit N}, \code{--jobs N}, and \code{--launch FILE}. Tool errors go to standard error.
 #' Use \code{--option=VALUE} for values beginning with \code{--}. Only include and exclude may repeat.
 #'
@@ -55,9 +57,11 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
           "       astr diff|impact --git ROOT BASE_REF HEAD_REF [--output FILE]\n",
           "       astr baseline ROOT --output FILE\n",
           "       astr index ROOT [--index-dir DIR] [--output FILE]\n",
-          "       astr check ROOT [--changed | --full] [--index-dir DIR] [--baseline FILE] [--fail-on new|any|none] [--output FILE]\n",
+          "       astr check ROOT [--changed | --full] [--index-dir DIR] [--intent FILE] [--baseline FILE] [--fail-on new|any|none] [--output FILE]\n",
           "       astr impact AUDIT (file:start-end ... | --diff) [--base-audit FILE] [--depth N] [--output FILE]\n",
           "       astr context TARGET [--audit FILE] [--format json|brief]\n",
+          "       astr context TARGET [--root ROOT] [--index-dir DIR] [--format compact] [--limit N]\n",
+          "Use --format compact [--limit N] for bounded checks or live contexts.\n",
           "Scan/plan/baseline/index/check options: --cache DIR | --no-cache, --cache-limit N, --jobs N.\n",
           "Scan/plan/baseline/index/check options: --min-block-tokens N, --equivalence L0,L1,L2.\n",
           "Use --launch FILE to declare launch arguments, directories and path rules.\n",

@@ -82,6 +82,10 @@ is_baseline <- function(baseline) {
 #' @param changed Compare to the explicit index, rejoining affected components.
 #' @param full Force a complete check. Use the same comparison point when an index exists.
 #' @param index_dir Index directory, as in \code{index_audit()}.
+#' @param intent Optional local task declaration JSON path or named list.
+#'   Compare effects with the explicit index, independently of warning suppression.
+#' @param compact Return a bounded summary of new or blocking warnings.
+#' @param limit Maximum number of entries per compact section.
 #' @returns A list with status, exit code, reasons and warning counts.
 #' @export
 check_audit <- function(
@@ -89,16 +93,22 @@ check_audit <- function(
   cache = file.path(root, ".astr", "cache"), cache_limit = 10000L, jobs = 1L,
   min_block_tokens = 8L, equivalence_levels = character(),
   include = character(), exclude = character(), max_expansions = 100L, launch = NULL,
-  changed = FALSE, full = FALSE, index_dir = file.path(root, ".astr", "index")
+  changed = FALSE, full = FALSE, index_dir = file.path(root, ".astr", "index"),
+  intent = NULL, compact = FALSE, limit = 20L
 ) {
   fail_on <- match.arg(fail_on)
+  limit <- agent_limit(limit)
+  if (!is.logical(compact) || length(compact) != 1L || is.na(compact)) {
+    stop("compact must be TRUE or FALSE.", call. = FALSE)
+  }
   if (!is.logical(changed) || length(changed) != 1L || is.na(changed) ||
       !is.logical(full) || length(full) != 1L || is.na(full) || (changed && full)) {
     stop("Select either --changed or --full.", call. = FALSE)
   }
   session <- static_session(root, include, exclude, max_expansions, cache, cache_limit, jobs,
                             min_block_tokens, equivalence_levels, launch)
-  if (changed || (full && file.exists(file.path(index_dir, "base.jsonl")))) {
+  if (!is.null(intent)) intent <- task_intent(intent)
+  if (changed || !is.null(intent) || (full && file.exists(file.path(index_dir, "base.jsonl")))) {
     state <- indexed_state(session, index_dir, full)
     if (is.null(baseline)) baseline <- baseline_from_audit(index_as_audit(session, state$base))
     result <- check_report(index_as_audit(session, state$head, state$meta), baseline, fail_on)
@@ -106,10 +116,25 @@ check_audit <- function(
     result$schema_version <- .astr_agent_schema
     result$snapshot <- state$snapshot
     result$changes <- state$changes
+    result$coverage <- focus_coverage(state$head)
+    if (!is.null(intent) && result$status == "completed") {
+      result$intent <- evaluate_intent(intent, state, session$root)
+      result$intent$blocked <- fail_on != "none" && (result$intent$violations > 0L ||
+        (intent$on_undetermined == "block" && result$intent$undetermined > 0L))
+      if (result$intent$blocked) result$exit_code <- 1L
+    }
+    if (compact) return(compact_check(result, state$head$warnings, limit))
     return(result)
   }
   audit <- assemble_audit(session, static_facts(session), traversal = FALSE)
-  check_report(audit, baseline, fail_on)
+  result <- check_report(audit, baseline, fail_on)
+  if (compact) {
+    result$coverage <- list(scope = "static_candidates", target_code_executed = FALSE,
+                            scripts = length(audit$scripts), unparsed_scripts = audit$summary$scripts_unparsed,
+                            unresolved_io = length(audit$graph$unresolved_io_ids))
+    return(compact_check(result, audit$findings, limit))
+  }
+  result
 }
 
 check_report <- function(audit, baseline, fail_on) {
@@ -200,7 +225,7 @@ static_cli_settings <- function(root, options, cache = NULL) {
 audit_guard_cli <- function(command, root, args) {
   options <- parse_audit_cli_options(
     args, valued = c("--output", if (command != "baseline") "--index-dir",
-                     if (command == "check") c("--baseline", "--fail-on")),
+                     if (command == "check") c("--baseline", "--fail-on", "--intent", "--format", "--limit")),
     flags = if (command == "check") c("--changed", "--full")
   )
   output <- options[["--output"]]
@@ -214,8 +239,14 @@ audit_guard_cli <- function(command, root, args) {
   if (command == "index") {
     result <- do.call(index_audit, settings)
   } else {
+    format <- options[["--format"]] %or% "json"
+    if (!format %in% c("json", "compact") || (format != "compact" && !is.null(options[["--limit"]]))) {
+      stop("Use --format json or --format compact [--limit N].", call. = FALSE)
+    }
     result <- do.call(check_audit, c(settings, list(
       baseline = options[["--baseline"]], fail_on = options[["--fail-on"]] %or% "new",
+      intent = options[["--intent"]],
+      compact = format == "compact", limit = suppressWarnings(as.numeric(options[["--limit"]] %or% 20L)),
       changed = isTRUE(options[["--changed"]]), full = isTRUE(options[["--full"]])
     )))
   }

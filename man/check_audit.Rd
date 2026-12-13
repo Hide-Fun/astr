@@ -19,7 +19,10 @@ check_audit(
   launch = NULL,
   changed = FALSE,
   full = FALSE,
-  index_dir = file.path(root, ".astr", "index")
+  index_dir = file.path(root, ".astr", "index"),
+  intent = NULL,
+  compact = FALSE,
+  limit = 20L
 )
 }
 \arguments{
@@ -47,6 +50,13 @@ check_audit(
 \item{full}{Force a complete check. Use the same comparison point when an index exists.}
 
 \item{index_dir}{Index directory, as in \code{index_audit()}.}
+
+\item{intent}{Optional local task declaration JSON path or named list.
+Compare effects with the explicit index, independently of warning suppression.}
+
+\item{compact}{Return a bounded summary of new or blocking warnings.}
+
+\item{limit}{Maximum number of entries per compact section.}
 }
 \value{
 A list with status, exit code, reasons and warning counts.

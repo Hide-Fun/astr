@@ -4,7 +4,7 @@ probe_graph_path <- function(path) {
   if (!file.exists(path)) {
     return(list(exists = FALSE, link = suppressWarnings(Sys.readlink(path))))
   }
-  info <- suppressWarnings(file.info(path))
+  info <- suppressWarnings(file.info(path, extra_cols = FALSE))
   physical <- if (!is.na(info$isdir)) {
     tryCatch(
       normalizePath(path, winslash = "/", mustWork = TRUE),

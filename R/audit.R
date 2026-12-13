@@ -1,7 +1,7 @@
-.astr_version <- "0.0.9"
+.astr_version <- "0.0.10"
 .astr_audit_schema <- "0.5.0"
 .astr_key_version <- 2L
-.astr_rule_version <- "6"
+.astr_rule_version <- "7"
 .astr_plan_schema <- "0.4.2"
 .astr_event_schema <- "0.4.2"
 

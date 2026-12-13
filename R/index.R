@@ -104,6 +104,8 @@ indexed_state <- function(session, directory, full = FALSE) {
   metadata$nondeterministic$index <- list(
     mode = refresh$mode, recomputed = as.list(refresh$selected)
   )
-  list(base = base, head = current, snapshot = saved$checksum, meta = metadata,
-       changes = index_changes(base, current, session$root))
+  changes <- if (refresh$mode == "reused" && !length(selected)) {
+    list(scripts = list(), paths = list())
+  } else index_changes(base, current, session$root)
+  list(base = base, head = current, snapshot = saved$checksum, meta = metadata, changes = changes)
 }

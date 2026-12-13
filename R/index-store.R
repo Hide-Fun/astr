@@ -1,6 +1,6 @@
 # The base is an explicit comparison point. The head stores only changed
 # components, can be discarded, and never advances the comparison point.
-.astr_index_version <- 1L
+.astr_index_version <- 3L
 .astr_agent_schema <- "1.0.0"
 
 index_directory <- function(root, directory) {
@@ -38,12 +38,13 @@ write_index <- function(directory, name, data) {
     stop("Could not create the index directory.", call. = FALSE)
   }
   file <- index_file(directory, name)
-  payload <- json_document_text(data, pretty = FALSE)
+  payload <- paste0(json_document_text(data, pretty = FALSE), "\n")
   checksum <- astr_hash(payload)[[1L]]
   header <- list(version = .astr_index_version, md5 = checksum)
   temporary <- tempfile(".astr-index-", tmpdir = directory)
   on.exit(unlink(temporary), add = TRUE)
-  writeLines(c(json_document_text(header, pretty = FALSE), payload), temporary, useBytes = TRUE)
+  contents <- paste0(json_document_text(header, pretty = FALSE), "\n", payload)
+  writeBin(charToRaw(enc2utf8(contents)), temporary)
   if (!file.rename(temporary, file)) stop("Could not publish the index.", call. = FALSE)
   checksum
 }
@@ -55,13 +56,16 @@ read_index <- function(directory, name = "base") {
     stop("Missing comparison index. Run 'astr index ROOT' before editing.", call. = FALSE)
   }
   result <- tryCatch({
-    lines <- readLines(file, n = 3L, encoding = "UTF-8", warn = FALSE)
-    stopifnot(length(lines) == 2L)
-    header <- yyjsonr::read_json_str(lines[[1L]])
+    connection <- base::file(file, "rb")
+    on.exit(close(connection), add = TRUE)
+    header <- jsonlite::parse_json(readLines(connection, n = 1L, warn = FALSE))
+    bytes <- readBin(connection, "raw", n = file.size(file))
     stopifnot(identical(header$version, .astr_index_version),
-              identical(header$md5, astr_hash(lines[[2L]])[[1L]]))
+              identical(header$md5, astr_hash(list(bytes))[[1L]]))
+    payload <- rawToChar(bytes)
+    Encoding(payload) <- "UTF-8"
     data <- yyjsonr::read_json_str(
-      lines[[2L]], obj_of_arrs_to_df = FALSE, arr_of_objs_to_df = FALSE,
+      payload, obj_of_arrs_to_df = FALSE, arr_of_objs_to_df = FALSE,
       arr_of_arrs_to_matrix = FALSE
     )
     stopifnot(is.list(data), is.list(data$parts), is.list(data$warnings))
@@ -105,6 +109,25 @@ index_script_hashes <- function(root, paths) {
 # No contents of input datasets are read.
 index_probes <- function(paths, root) {
   if (!length(paths)) return(list())
+  # Most prospective outputs are ordinary missing leaves under a handful
+  # of existing directories. Check the *leaf* for a broken link first,
+  # then resolve each parent once. All unusual cases use the graph code.
+  missing <- which(!file.exists(paths) & !grepl("/$|(^|/)[.]{1,2}$", paths))
+  fast <- rep(NA_character_, length(paths))
+  if (length(missing)) {
+    links <- suppressWarnings(Sys.readlink(paths[missing]))
+    missing <- missing[is.na(links) | !nzchar(links)]
+    parents <- dirname(paths[missing])
+    distinct <- unique(parents)
+    existing <- dir.exists(distinct) & file.access(distinct, 1L) == 0L
+    resolved <- vapply(distinct[existing], function(parent) {
+      info <- inspect_graph_path(parent, root)
+      if (identical(info$state$type, "directory")) info$match_path else NA_character_
+    }, "", USE.NAMES = FALSE)
+    directories <- resolved[match(parents, distinct[existing])]
+    use <- which(!is.na(directories))
+    fast[missing[use]] <- file.path(directories[use], basename(paths[missing[use]]))
+  }
   cache <- new.env(parent = emptyenv())
   probe <- function(path) {
     if (nchar(path, type = "bytes") > 10000L) return(probe_graph_path(path))
@@ -115,19 +138,29 @@ index_probes <- function(paths, root) {
     }
     value
   }
-  stats::setNames(lapply(paths, function(path) {
-    file <- inspect_graph_path(path, root, probe)
+  stats::setNames(lapply(seq_along(paths), function(i) {
+    if (!is.na(fast[[i]])) return(list(key = fast[[i]], signature = paste0("missing:", fast[[i]])))
+    file <- inspect_graph_path(paths[[i]], root, probe)
+    if (file$identity == "prospective_path") {
+      return(list(key = file$match_path, signature = paste0("missing:", file$match_path)))
+    }
     list(key = file_key(file$match_path, file$identity == "unresolved"),
          signature = key_components(file$identity, file$match_path, file$reason, file$state))
   }), paths)
 }
 
 index_reverse <- function(parts) {
-  labels <- lapply(parts, function(x) index_strings(x$labels))
+  labels <- lapply(parts, function(x) {
+    c(index_strings(x$labels),
+      index_strings(lapply(names(x$edges), function(kind) {
+        index_terms(kind, index_strings(x$edges[[kind]]))
+      })))
+  })
   keys <- index_strings(labels)
   if (!length(keys)) return(list())
-  groups <- split(rep(names(parts), lengths(labels)), keys)
-  groups[order(enc2utf8(names(groups)), method = "radix")]
+  distinct <- sort_keys(keys)
+  groups <- split(rep(names(parts), lengths(labels)), match(keys, distinct))
+  stats::setNames(groups, distinct)
 }
 
 index_neighbours <- function(reverse, labels) {
@@ -172,9 +205,8 @@ index_delta <- function(base, head) {
     !identical(old, new)
   }, logical(1))]
   paths <- sort_keys(union(names(base$probes), names(head$probes)))
-  files <- paths[vapply(paths, function(path) {
-    !identical(base$probes[[path]]$signature, head$probes[[path]]$signature)
-  }, logical(1))]
+  signatures <- function(snapshot) vapply(snapshot$probes[paths], function(x) x$signature %or% "", "")
+  files <- paths[signatures(base) != signatures(head)]
   list(scripts = changed, paths = files)
 }
 
@@ -187,8 +219,8 @@ index_dirty <- function(session, snapshot) {
     is.na(hashes[[path]]) || !identical(hashes[[path]], snapshot$parts[[path]]$script$md5)
   }, logical(1))]
   probes <- index_probes(names(snapshot$probes), session$root)
-  files <- names(probes)[vapply(names(probes), function(path) {
-    !identical(probes[[path]]$signature, snapshot$probes[[path]]$signature)
+  files <- names(probes)[vapply(seq_along(probes), function(j) {
+    !identical(probes[[j]]$signature, snapshot$probes[[j]]$signature)
   }, logical(1))]
   readers <- if (length(files)) index_neighbours(snapshot$reverse, paste0("path:", files))
   sort_keys(c(modified, setdiff(listed, old), setdiff(old, listed), readers))

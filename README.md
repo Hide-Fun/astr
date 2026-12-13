@@ -1,8 +1,10 @@
 # astr
 
-**astrは、既存のリポジトリや解析フォルダにあるRスクリプトと、ファイルの入出力関係を監査するためのツールです。**
-どの処理がCSV、PDF、RDSなどを読み書きするかを調べ、同じ出力先への書き込みや、生成元が分からない入力を示します。
-ユーザーはこの結果を使い、プロジェクトの配線が意図どおりかを確認できます。
+**astrは、コーディングエージェントがRスクリプトを編集するときに、ファイルの入出力がどう変わるかを検査します。**
+作業前にプロジェクト全体の索引を作ると、編集中は変更に関係する範囲を再計算できます。
+例えば図の保存先を変更した場合、新しいパスに書き込む別のスクリプトと、従来のパスを読み続けているスクリプトを調べられます。
+判定の正本はJSONです。
+人が経路を調べるためのHTMLも生成できます。
 
 解析の基本は、コードを実行しない**静的解析**です。
 Rの抽象構文木（AST）をたどり、入出力とファイルパスを調べます。
@@ -65,6 +67,89 @@ Rscript --vanilla exec/astr check . --full
 - ルート、ツール、R、OS、規則、policy、起動宣言、解析条件は両方でそろえます。比較元が欠けた場合や互換性がない場合、`--changed` は終了コード2で停止します。編集中の差分が壊れた場合は固定した比較元から再計算します。
 
 R API は `index_audit(root)` と `check_audit(root, changed = TRUE)`、`check_audit(root, full = TRUE)` です。出力形式は[索引の作成結果](inst/schema/index.schema.json)と[差分チェック](inst/schema/indexed-check.schema.json)に定義しています。詳細な根拠とHTMLには従来の `scan` と `visualize` を使います。
+
+### 作業対象と出力先からの照会
+
+索引を作成したプロジェクトでは、`context` が照会のたびにソースと参照先を確認します。
+対象に隣接するスクリプトから、上流の生成元と下流の利用先を別々にたどります。
+
+```sh
+astr context script:scripts/plot.R --root .
+astr context path:figures/seasonal.pdf --root . --format compact --limit 10
+astr context save_plot --root . --format compact
+```
+
+`script:` はスクリプト、`path:` は生成予定のファイルを含むパスを指定します。
+関数名などが曖昧な場合は `candidates` の `type` と `key` を `type:key` の形で再指定します。
+スクリプト単位の `upstream` と `downstream` に加えて、`writers` には同じ出力先を使う書き込み候補、`effects` には対象の入出力や削除などの候補を返します。
+コピーと移動については元と先を区別し、生成元を確定する根拠には使いません。
+
+パスの照会では次の2つの結果を区別してください。
+
+| 項目 | 読み方 |
+| --- | --- |
+| `status: "resolved"` | 問い合わせの対象が一意に決まった。ファイル一覧だけで見つかる場合もある |
+| `writer.determination` | 静的な書き込み候補があれば `holds`。候補がなく、未解決の書き込みや未知の呼び出しなどが残る場合は `undetermined`。それらがなければ解析範囲内で `not_holds` |
+
+R API は `focus_audit("script:scripts/plot.R", root)` です。
+索引のないプロジェクトでも `--format compact` を明示すると一時的に全体を解析します。
+詳しい根拠は `context TARGET --format json`、保存時点の結果は `context TARGET --audit FILE` で取得できます。
+保存済みのJSONに対する照会では現在のファイルを調べません。
+
+### 作業ごとの制約
+
+例えば図の体裁だけを直す作業では、変更するスクリプトと維持する出力先を `.astr/task.json` に宣言します。
+プロジェクト全体の規則は従来の `.astr/policy.json` で管理します。
+
+```json
+{
+  "scripts": ["scripts/plot.R"],
+  "expected_outputs": ["figures/seasonal.pdf"],
+  "allow_new_outputs": false,
+  "allow_new_inputs": false,
+  "allow_new_writers": false,
+  "allow_broken_dependencies": false,
+  "allow_new_deletes": false,
+  "allow_new_duplicates": false
+}
+```
+
+```sh
+astr check . --intent .astr/task.json --format compact
+astr check . --full --intent .astr/task.json
+```
+
+`--intent` は `index` で記録した状態との差を調べます。
+`--baseline` を併用しても、レビュー済み警告の抑止が今回の作業範囲を広げることはありません。
+`scripts` または `expected_outputs` の少なくとも一方を指定します。
+パスはルートからの相対パスで、ワイルドカードは使えません。
+
+| 宣言 | 判定する内容 |
+| --- | --- |
+| `scripts` | 指定したスクリプト以外にソースの変更があるか |
+| `expected_outputs` | 指定したスクリプトに各出力の書き込み候補があるか。スクリプトを省略すると全体が対象 |
+| `allow_new_outputs`、`allow_new_inputs` | `false` なら、スクリプトごとに新たな入出力を検出する。`expected_outputs`、`expected_inputs` のパスを除く |
+| `allow_new_writers` | `false` なら、既存の出力に新たな書き込み箇所が加わったか |
+| `allow_removed_outputs`、`allow_broken_dependencies` | `false` なら、最後の生成元候補が消えた出力と、そのパスの読み手を検出する。成果物が残っていても調べる |
+| `allow_new_deletes`、`allow_new_searches` | `false` なら、新しい削除候補やファイル探索を検出する。移動の元は削除候補にも含める |
+| `allow_new_duplicates` | `false` なら、関数の正規化した内容の一致を検出する。`--equivalence` の指定時には選択した段階の関数とトップレベルの式も調べる |
+| `allow_new_unresolved`、`allow_new_unknown_calls` | `false` なら、未解決の入出力や解釈できない呼び出しなどの増加自体を違反とする |
+
+省略した `allow_*` の項目も `intent.changes` に差分を記録しますが、それだけでは停止しません。
+`intent.evaluations` は各制約の**違反**を判定します。
+`holds` なら違反が成立し、`not_holds` なら解析した候補に違反はなく、`undetermined` なら判定に必要な情報が足りません。
+既定の `on_undetermined` は `report` です。
+判定不能だけの場合は終了コード0で続行し、`blocking` に理由、`resolves_with` に追加で必要な情報を示します。
+違反が成立した場合は終了コード1です。
+判定不能でも停止させる作業では `"on_undetermined": "block"` を明示してください。
+`--fail-on none` は結果だけを返し、設定の不整合は引き続き終了コード2になります。
+
+`check` と現在のプロジェクトへの `context` は、`--format compact` で各項目を既定で20件までに絞ります。
+`--limit N` で変更できます。
+`totals` は省略前の件数、`truncated` は一部を省略したかどうかを示します。
+簡潔なチェックでは継続中の非停止警告を一覧から外します。
+R API では `check_audit(root, intent = ".astr/task.json", compact = TRUE)` と指定します。
+[作業の宣言](inst/schema/intent.schema.json)、[部分照会](inst/schema/focus.schema.json)、[簡潔なチェック](inst/schema/compact-check.schema.json)に各JSONの形式を定義しています。
 
 ### 実行計画と実行
 
