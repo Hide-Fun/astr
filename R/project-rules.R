@@ -32,7 +32,7 @@ validate_io_rules <- function(rules, json = FALSE) {
         !flag(value$template) || !flag(value$literal_input) ||
         (!is.null(value$runtime_target) && !scalar(value$runtime_target)) ||
         (!is.null(value$runtime_effect) && !(scalar(value$runtime_effect) &&
-          value$runtime_effect %in% c("read", "replace", "append_argument", "delete", "dataset", "device_open", "stream_open")))) {
+          value$runtime_effect %in% c("read", "replace", "append_argument", "delete", "dataset", "search", "device_open", "stream_open")))) {
       stop("Invalid signature or operation for I/O rule ", key, ".", call. = FALSE)
     }
     rules[[key]] <- value[io_rule_fields]

@@ -16,3 +16,24 @@ test_that("confirmed unlink advances the file history to an absent version", {
   expect_false(versions[[1L]]$state$exists)
   expect_identical(result$runtime$dependencies[[1L]]$candidate_version_ids, list(versions[[1L]]$id))
 })
+
+test_that("filesystem enumeration records search scope without reading results", {
+  runtime_macos()
+  root <- project(list(
+    "main.R" = c(
+      'hits <- 0L',
+      'stopifnot(identical(list.files({ hits <- hits + 1L; "data" }), "item.txt"))',
+      'stopifnot("data" %in% base::dir())',
+      'stopifnot(identical(Sys.glob("data/*.txt"), "data/item.txt"), hits == 1L)'
+    ),
+    "data/item.txt" = "contents"
+  ))
+  audit <- execute_fixture(root)
+  expect_identical(audit$runtime$runs[[1L]]$status, "succeeded")
+  searches <- Filter(function(op) op$effect == "search" && op$path$scope == "workspace",
+                     audit$runtime$operations)
+  expect_identical(vapply(searches, function(op) op$path$value, ""), c("data", ".", "data/*.txt"))
+  expect_false(any(vapply(searches, `[[`, FALSE, "counts_as_access")))
+  paths <- vapply(audit$runtime$files, `[[`, "", "logical_path")
+  expect_false(any(grepl("/data(/|$)", paths)))
+})

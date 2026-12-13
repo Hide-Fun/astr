@@ -4,9 +4,9 @@
 extra_io_rules <- function() {
   table <- list(
     "base::list.files" = list("read", "path", c("path", "pattern", "all.files",
-      "full.names", "recursive", "ignore.case", "include.dirs", "no..")),
+      "full.names", "recursive", "ignore.case", "include.dirs", "no..", "fixed")),
     "base::dir" = list("read", "path", c("path", "pattern", "all.files",
-      "full.names", "recursive", "ignore.case", "include.dirs", "no..")),
+      "full.names", "recursive", "ignore.case", "include.dirs", "no..", "fixed")),
     "base::Sys.glob" = list("read", "paths", c("paths", "dirmark")),
     "base::unlink" = list("delete", "x", c("x", "recursive", "force", "expand")),
     "base::file.copy" = list("copy", "from", c("from", "to", "overwrite", "recursive",
@@ -49,6 +49,9 @@ extra_io_rules <- function() {
     search <- key %in% c("base::list.files", "base::dir", "base::Sys.glob")
     effect <- switch(key,
       "base::unlink" = "delete",
+      "base::list.files" = "search",
+      "base::dir" = "search",
+      "base::Sys.glob" = "search",
       "data.table::fread" = "read",
       "data.table::fwrite" = "append_argument",
       "arrow::read_parquet" = "read",

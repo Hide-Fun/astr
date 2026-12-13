@@ -353,7 +353,7 @@ new_runtime_observer <- function(job) {
         operation = rule$operation,
         resource = rule$resource,
         counts_as_access = is.null(internal) &&
-          !rule$runtime_effect %in% c("control", "device_open", "stream_open", "dataset"),
+          !rule$runtime_effect %in% c("control", "device_open", "stream_open", "dataset", "search"),
         source = source,
         call = source_call
       )
@@ -388,6 +388,10 @@ new_runtime_observer <- function(job) {
       "arrow::write_csv_arrow" = c(rule$argument, "file"),
       rule$argument
     )
+    if (key %in% c("base::list.files", "base::dir") &&
+        !rule$argument %in% names(call)) {
+      call[[rule$argument]] <- "."
+    }
     for (argument in intersect(path_arguments, names(call))) {
       capture_path <- function(value, alias = FALSE, file_or_command = FALSE) {
         value <- value
