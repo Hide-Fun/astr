@@ -98,7 +98,7 @@ derive_io_rules <- function(summaries, definitions, io, symbols, limit) {
           if (!is.null(callee) && !is.null(wrappers[[callee]])) {
             dependents[[callee]] <<- unique(c(dependents[[callee]], key))
           }
-          items <- if (!is.null(base) && !is.null(node$path)) {
+          items <- if (!is.null(base) && !is.null(node$path) && is.null(base$destination)) {
             list(list(rule = base$rule, operation = base$operation, resource = base$resource,
               origin = base$key, path = node$path, trail = character(), reachability = "potential",
               file_or_command = isTRUE(node$file_or_command)))

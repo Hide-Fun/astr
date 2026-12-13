@@ -122,3 +122,14 @@ test_that("copy and rename preserve source and destination candidates", {
     access$operation %in% c("copy", "move") && access$contributes
   }, FALSE)))
 })
+
+test_that("transfer wrappers do not emit incomplete derived operations", {
+  root <- project(list("main.R" = c(
+    'archive <- function(p, dest) file.copy(p, dest)',
+    'archive("a.csv", "archive")'
+  )))
+  audit <- audit_project(root)
+  expect_length(audit$io, 1L)
+  expect_identical(audit$io[[1L]]$operation, "copy")
+  expect_type(audit$io[[1L]]$destination, "list")
+})
