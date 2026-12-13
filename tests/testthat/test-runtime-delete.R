@@ -10,9 +10,9 @@ test_that("confirmed unlink advances the file history to an absent version", {
   result <- run_audit(plan_audit(root), tempfile())
   expect_identical(result$runtime$runs[[1L]]$status, "succeeded")
   deletions <- Filter(function(x) x$operation == "delete", result$runtime$operations)
-  expect_identical(vapply(deletions, `[[`, "", "effect"), c("delete", "unknown"))
+  expect_identical(vapply(deletions, `[[`, "", "effect"), c("delete", "unknown", "delete"))
   versions <- Filter(function(x) x$kind == "delete", result$runtime$versions)
-  expect_length(versions, 1L)
+  expect_length(versions, 2L)
   expect_false(versions[[1L]]$state$exists)
   expect_identical(result$runtime$dependencies[[1L]]$candidate_version_ids, list(versions[[1L]]$id))
 })
@@ -94,4 +94,22 @@ test_that("recursive unlink observes removed files without following directory s
   deletions <- Filter(function(op) op$effect == "delete", audit$runtime$operations)
   expect_setequal(vapply(deletions, function(op) basename(op$path$value), ""),
                   c(".hidden", "item.txt"))
+})
+
+test_that("unlink observes glob matches and literal patterns independently", {
+  runtime_macos()
+  root <- project(list(
+    "main.R" = c(
+      'stopifnot(unlink("*.tmp", expand = FALSE) == 0L)',
+      'stopifnot(file.exists("a.tmp"), !file.exists("*.tmp"))',
+      'stopifnot(unlink("*.tmp") == 0L, !file.exists("a.tmp"), file.exists("keep.txt"))'
+    ),
+    "*.tmp" = "literal",
+    "a.tmp" = "glob match",
+    "keep.txt" = "retained"
+  ))
+  audit <- execute_fixture(root)
+  expect_identical(audit$runtime$runs[[1L]]$status, "succeeded")
+  deletions <- Filter(function(op) op$effect == "delete", audit$runtime$operations)
+  expect_identical(vapply(deletions, function(op) basename(op$path$value), ""), c("*.tmp", "a.tmp"))
 })

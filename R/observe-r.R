@@ -394,11 +394,12 @@ new_runtime_observer <- function(job) {
         !rule$argument %in% names(call)) {
       call[[rule$argument]] <- "."
     }
-    deletion_path <- function(path, types = "file") {
+    glob_pattern <- function(value) {
+      any(vapply(c("*", "?", "[", "\\", "{"), grepl, logical(1), x = value, fixed = TRUE))
+    }
+    deletion_path <- function(path, types = "file", literal = FALSE) {
       if (is.null(path$reason)) {
-        ambiguous <- any(vapply(c("*", "?", "[", "\\"), grepl, logical(1),
-                                x = path$value, fixed = TRUE))
-        if (ambiguous || !identical(path$scope, "workspace") ||
+        if ((!literal && glob_pattern(path$value)) || !identical(path$scope, "workspace") ||
             !path$state$type %in% types ||
             !identical(path$resolved_path, path$match_path) ||
             !identical(Sys.readlink(path$resolved_path), "")) {
@@ -407,39 +408,60 @@ new_runtime_observer <- function(job) {
       }
       path
     }
-    if (rule$operation == "delete" && "recursive" %in% names(call)) {
+    if (rule$operation == "delete") {
       capture_recursive <- function(value) {
-        value <- value
-        if (identical(value, TRUE) && is.null(internal) &&
-            identical(token$path_epoch, state$cwd_epoch)) {
-          pending <- Filter(function(path) is.null(path$reason) &&
-            identical(path$state$type, "directory"), token$delete_roots)
-          seen <- new.env(parent = emptyenv())
-          files <- list()
-          while (length(pending)) {
-            parent <- pending[[length(pending)]]
-            pending[length(pending)] <- NULL
-            if (exists(parent$match_path, envir = seen, inherits = FALSE)) next
-            seen[[parent$match_path]] <- TRUE
-            children <- originals[["base::list.files"]](
-              parent$resolved_path, all.files = TRUE, full.names = TRUE, no.. = TRUE
-            )
-            for (child in children) {
-              path <- deletion_path(runtime_path(child, parent$cwd, job$workspace),
-                                    c("file", "directory"))
-              if (!is.null(path$reason)) next
-              if (identical(path$state$type, "directory")) {
-                pending[[length(pending) + 1L]] <- path
-              } else {
-                files[[length(files) + 1L]] <- path
-              }
-            }
-          }
-          token$delete_paths <- c(token$delete_paths, files)
-        }
+        token$recursive <- identical(value, TRUE)
         value
       }
-      call[["recursive"]] <- as.call(list(capture_recursive, call[["recursive"]]))
+      if ("recursive" %in% names(call)) {
+        call[["recursive"]] <- as.call(list(capture_recursive, call[["recursive"]]))
+      }
+      capture_expand <- function(value) {
+        value <- value
+        if (!is.null(internal) || !identical(token$path_epoch, state$cwd_epoch) ||
+            !length(token$delete_arguments)) return(value)
+        paths <- token$delete_arguments
+        if (identical(value, TRUE)) {
+          patterns <- vapply(paths, glob_pattern, FALSE)
+          paths <- c(paths[!patterns], originals[["base::Sys.glob"]](paths[patterns]))
+        } else if (!identical(value, FALSE)) {
+          return(value)
+        }
+        candidates <- lapply(unique(paths), function(path) {
+          deletion_path(runtime_path(path, getwd(), job$workspace),
+                        c("file", "directory"), literal = TRUE)
+        })
+        candidates <- Filter(function(path) is.null(path$reason), candidates)
+        files <- Filter(function(path) identical(path$state$type, "file") &&
+          !identical(path$match_path, token$single_deletion_path), candidates)
+        pending <- if (isTRUE(token$recursive)) {
+          Filter(function(path) identical(path$state$type, "directory"), candidates)
+        } else list()
+        seen <- new.env(parent = emptyenv())
+        while (length(pending)) {
+          parent <- pending[[length(pending)]]
+          pending[length(pending)] <- NULL
+          if (exists(parent$match_path, envir = seen, inherits = FALSE)) next
+          seen[[parent$match_path]] <- TRUE
+          children <- originals[["base::list.files"]](
+            parent$resolved_path, all.files = TRUE, full.names = TRUE, no.. = TRUE
+          )
+          for (child in children) {
+            path <- deletion_path(runtime_path(child, parent$cwd, job$workspace),
+                                  c("file", "directory"), literal = TRUE)
+            if (!is.null(path$reason)) next
+            if (identical(path$state$type, "directory")) {
+              pending[[length(pending) + 1L]] <- path
+            } else {
+              files[[length(files) + 1L]] <- path
+            }
+          }
+        }
+        token$delete_paths <- files
+        value
+      }
+      expand <- if ("expand" %in% names(call)) call[["expand"]] else TRUE
+      call[["expand"]] <- as.call(list(capture_expand, expand))
     }
     transfer <- rule$runtime_effect == "transfer"
     if (transfer && "to" %in% names(call)) {
@@ -496,18 +518,12 @@ new_runtime_observer <- function(job) {
           })
         }
         if (rule$operation == "delete") {
-          if (is.character(value) && !is.object(value) && "recursive" %in% names(call)) {
-            token$delete_roots <- lapply(unique(value), function(item) {
-              deletion_path(runtime_path(item, getwd(), job$workspace), "directory")
-            })
+          if (is.character(value) && !is.object(value)) {
+            token$delete_arguments <- value[!is.na(value) & nzchar(value)]
           }
           token$path <- deletion_path(token$path)
-          if (is.character(value) && !is.object(value) && length(value) > 1L) {
-            token$delete_paths <- lapply(unique(value), function(item) {
-              deletion_path(runtime_path(item, getwd(), job$workspace))
-            })
-            token$path$reason <- "multiple_deletion_targets"
-          }
+          if (is.null(token$path$reason)) token$single_deletion_path <- token$path$match_path
+          if (length(value) > 1L) token$path$reason <- "multiple_deletion_targets"
         }
         # sink(NULL) closes a diversion; connection sinks (including
         # capture.output's textConnection) do not supply a file path.
