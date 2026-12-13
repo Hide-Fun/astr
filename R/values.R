@@ -8,44 +8,21 @@ function_value <- function(expr) {
   list(kind = "function", value = expr, reason = NULL)
 }
 
-path_functions <- function() {
-  c(
-    "c",
-    "file.path",
-    "basename",
-    "dirname",
-    "file.exists",
-    "dir.exists",
-    "paste",
-    "paste0",
-    "as.character",
-    "is.null",
-    "sprintf",
-    ":",
-    "seq_len",
-    "+",
-    "-",
-    "==",
-    "!=",
-    "<",
-    ">",
-    "<=",
-    ">=",
-    "!",
-    "&",
-    "|",
-    "&&",
-    "||"
-  )
-}
+.astr_path_functions <- c(
+  "c", "file.path", "basename", "dirname", "file.exists", "dir.exists", "paste", "paste0",
+  "as.character", "is.null", "sprintf", ":", "seq_len", "+", "-", "==", "!=", "<", ">",
+  "<=", ">=", "!", "&", "|", "&&", "||"
+)
+
+path_functions <- function() .astr_path_functions
 
 path_function_name <- function(identity, env, shadows) {
   name <- identity$name
   if (is.null(name)) return(NULL)
   if (is.null(identity$package)) {
-    if (name %in% path_functions() && !name %in% c(names(env), shadows)) return(name)
+    if (name %in% .astr_path_functions && !name %in% shadows && !name %in% names(env)) return(name)
   } else if (identity$package == "base") {
-    if (name %in% path_functions()) return(name)
+    if (name %in% .astr_path_functions) return(name)
   } else {
     qualified <- paste(identity$package, name, sep = "::")
     if (qualified %in% c("fs::path", "here::here", "glue::glue", "tools::file_path_sans_ext")) {
@@ -156,9 +133,10 @@ evaluate_value <- function(
       budget
     ))
   }
-  if (!is_path_function(identity, env, shadows)) {
+  path_function <- path_function_name(identity, env, shadows)
+  if (is.null(path_function)) {
     return(unknown_value(
-      if (!is.null(name) && name %in% c(names(env), shadows)) {
+      if (!is.null(name) && (name %in% shadows || name %in% names(env))) {
         "shadowed_path_function"
       } else {
         "unsupported_path_expression"
@@ -167,7 +145,7 @@ evaluate_value <- function(
   }
   args <- as.list(expr)[-1L]
   values <- lapply(args, recur)
-  apply_path_values(path_function_name(identity, env, shadows), values, limit, env)
+  apply_path_values(path_function, values, limit, env)
 }
 
 apply_path_values <- function(name, values, limit, env = list()) {
