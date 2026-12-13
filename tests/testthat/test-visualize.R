@@ -641,3 +641,21 @@ test_that("saved static audits render candidates, uncertainty and changes", {
     expect_match(html, value, fixed = TRUE)
   }
 })
+
+test_that("static visualization distinguishes cycles, policy verdicts and ambiguous differences", {
+  root <- project(list(
+    "a.R" = c('readRDS("b.rds")', rep('saveRDS(1, "a.rds")', 2L)),
+    "b.R" = c('readRDS("a.rds")', 'saveRDS(1, "b.rds")'),
+    ".astr/policy.json" = '{"readonly":["a.rds"]}'
+  ))
+  base <- audit_project(root)
+  writeLines(c('readRDS("b.rds")', rep('saveRDS(1, "a.rds")', 3L)), file.path(root, "a.R"))
+  output <- tempfile(fileext = ".html")
+  on.exit(unlink(output))
+  write_visualization(audit_project(root), output, baseline = base)
+  html <- paste(readLines(output, encoding = "UTF-8"), collapse = "\n")
+  for (value in c("循環候補", "cycle:1", "判定の詳細", "readonly_write", "not_holds",
+                  "class=\"unmatched\"", "対応先を特定できない")) {
+    expect_match(html, value, fixed = TRUE)
+  }
+})
