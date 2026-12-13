@@ -116,6 +116,28 @@ test_that("the reference cannot be replaced by reading a damaged or incompatible
   expect_identical(check_audit(root, changed = TRUE, fail_on = "any")$exit_code, 1L)
 })
 
+test_that("a report never replaces its task input or either index file", {
+  root <- project(list("main.R" = 'saveRDS(1,"out")', ".astr/task.json" = '{"scripts":["main.R"]}'))
+  directory <- file.path(root, ".astr", "custom")
+  args <- c(root, "--index-dir", directory)
+  base <- file.path(directory, "base.jsonl")
+  expect_identical(astr_cli(c("index", args, "--output", base)), 2L)
+  expect_false(file.exists(base))
+  receipt <- index_audit(root, index_dir = directory)
+  task <- file.path(root, ".astr", "task.json")
+  original <- readLines(task)
+  for (output in c(base, file.path(directory, "head.jsonl"), task)) {
+    expect_identical(astr_cli(c("check", args, "--intent", task, "--output", output)), 2L)
+  }
+  if (.Platform$OS.type == "unix") {
+    alias <- file.path(root, ".astr", "report.json")
+    file.symlink(task, alias)
+    expect_identical(astr_cli(c("check", args, "--intent", task, "--output", alias)), 2L)
+  }
+  expect_identical(readLines(task), original)
+  expect_identical(read_index(directory)$checksum, receipt$snapshot)
+})
+
 test_that("an indexed warning retains the independent full scan's classification and ordering", {
   root <- project(list(
     "make.R" = c('readRDS("raw/x")', 'saveRDS(x, "out/y")'),

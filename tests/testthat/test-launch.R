@@ -118,3 +118,18 @@ test_that("an indirect mutation does not restore a stale declared output", {
   expect_identical(audit_project(root, launch = launch)$io[[1L]]$path$anchored_path,
                    file.path(root, "figures"))
 })
+
+test_that("JSON task and launch declarations preserve object and array boundaries", {
+  root <- project(list("main.R" = 'saveRDS(1,"out")'))
+  index_audit(root)
+  file <- file.path(root, ".astr", "declaration.json")
+  writeLines('{"scripts":"main.R"}', file)
+  expect_error(check_audit(root, intent = file), "array")
+  writeLines('{"settings":{"main.R":[]}}', file)
+  expect_error(audit_project(root, launch = file), "object")
+  writeLines('{"settings":{"main.R":{"args":"one"}}}', file)
+  expect_error(plan_audit(root, launch = file), "array")
+  writeLines('{"settings":{"main.R":{}}}', file)
+  expect_identical(audit_project(root, launch = file)$status, "completed")
+  expect_identical(check_audit(root, intent = list(scripts = "main.R"))$exit_code, 0L)
+})

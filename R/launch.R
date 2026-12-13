@@ -5,11 +5,35 @@ declaration_input <- function(value, label) {
       file.exists(value) && !dir.exists(value)) {
     bytes <- readBin(value, "raw", n = file.size(value))
     value <- jsonlite::parse_json(rawToChar(bytes), simplifyVector = FALSE)
+    declaration_json_shape(value, label)
   }
   if (!is.list(value) || is.null(names(value))) {
     stop(label, " must be an object or a local JSON file.", call. = FALSE)
   }
   value
+}
+
+# R callers may supply character vectors directly. A JSON file must still
+# distinguish a scalar, an array of one item, and an empty object.
+declaration_json_shape <- function(value, label) {
+  object <- function(x, arrays = character()) {
+    if (!is.list(x) || is.null(names(x))) stop("Expected a JSON object in ", label, ".", call. = FALSE)
+    for (key in intersect(arrays, names(x))) {
+      if (!is.list(x[[key]]) || !is.null(names(x[[key]]))) {
+        stop(key, " must be a JSON array.", call. = FALSE)
+      }
+    }
+  }
+  if (label == "intent") return(object(value, c("scripts", "expected_inputs", "expected_outputs")))
+  object(value)
+  for (group in intersect(names(value), c("settings", "path_helpers", "wrappers"))) {
+    object(value[[group]])
+    for (item in value[[group]]) {
+      object(item, c("args", "formals", "paths"))
+      if ("bindings" %in% names(item)) object(item$bindings)
+    }
+  }
+  invisible(NULL)
 }
 
 declaration_fields <- function(x, allowed, required = character(), label = "Declaration") {

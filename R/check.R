@@ -229,6 +229,7 @@ audit_guard_cli <- function(command, root, args) {
     flags = if (command == "check") c("--changed", "--full")
   )
   output <- options[["--output"]]
+  protect_audit_inputs(root, options)
   settings <- static_cli_settings(root, options, if (command != "baseline") file.path(root, ".astr", "cache"))
   if (command == "baseline") {
     if (is.null(output) || !nzchar(output)) stop("baseline requires --output FILE.", call. = FALSE)

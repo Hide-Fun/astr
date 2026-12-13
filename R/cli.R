@@ -198,6 +198,7 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
         flags = "--strict"
       )
       settings <- static_cli_settings(root, options)
+      protect_audit_inputs(root, options)
       exclude <- settings$exclude
       output <- options[["--output"]] %or% ""
       strict <- isTRUE(options[["--strict"]])
@@ -278,6 +279,26 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
   )
 }
 
+
+# The comparison point and the working changes are written by the index
+# store. A JSON report must not replace them or its own input declarations.
+protect_audit_inputs <- function(root, options) {
+  output <- options[["--output"]]
+  if (is.null(output) || !nzchar(output)) return(invisible(NULL))
+  physical_path <- function(path) {
+    if (!grepl("^/|^[A-Za-z]:", path)) path <- file.path(getwd(), path)
+    inspect_graph_path(path, root)$match_path
+  }
+  directories <- unique(c(file.path(root, ".astr", "index"), options[["--index-dir"]]))
+  inputs <- c(options[["--intent"]], options[["--launch"]], options[["--baseline"]], options[["--config"]],
+              file.path(directories, "base.jsonl"), file.path(directories, "head.jsonl"))
+  link <- Sys.readlink(output)
+  if ((!is.na(link) && nzchar(link) && !file.exists(output)) ||
+      physical_path(output) %in% vapply(inputs, physical_path, "", USE.NAMES = FALSE)) {
+    stop("Choose an --output path separate from audit inputs and index files.", call. = FALSE)
+  }
+  invisible(NULL)
+}
 
 parse_audit_cli_options <- function(args, valued, flags = character()) {
   repeatable <- c("--include", "--exclude")
