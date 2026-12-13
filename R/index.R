@@ -93,22 +93,27 @@ indexed_state <- function(session, directory, full = FALSE) {
     overlay <- read_index(directory, "head")$data
     if (identical(overlay$base, saved$checksum)) {
       selected <- index_strings(overlay$selected)
-      previous <- index_merge(base, overlay, selected)
+      if (length(selected)) previous <- index_merge(base, overlay, selected)
     }
   }
   dirty <- if (!full) index_dirty(session, previous)
   refresh <- index_refresh(session, previous, dirty, full)
   current <- refresh$snapshot
+  diff <- if (refresh$mode == "reused" && !length(selected)) {
+    list(scripts = character(), paths = character())
+  } else index_delta(base, current)
   if (cache && length(dirty)) {
-    replaced <- sort_keys(c(selected, refresh$selected))
-    write_index(directory, "head", index_overlay(current, replaced, saved$checksum))
+    # A file may have pointed to many different outputs during editing.
+    # Do not keep rewriting components that have returned to the base.
+    replaced <- index_affected(base, current, diff$scripts, diff$paths)
+    if (length(selected) || length(replaced)) {
+      write_index(directory, "head", index_overlay(current, replaced, saved$checksum))
+    }
   }
   metadata <- audit_meta(session, refresh$facts %or% list(cache_records = list()))
   metadata$nondeterministic$index <- list(
     mode = refresh$mode, recomputed = as.list(refresh$selected)
   )
-  changes <- if (refresh$mode == "reused" && !length(selected)) {
-    list(scripts = list(), paths = list())
-  } else index_changes(base, current, session$root)
-  list(base = base, head = current, snapshot = saved$checksum, meta = metadata, changes = changes)
+  list(base = base, head = current, snapshot = saved$checksum, meta = metadata,
+       changes = index_changes(diff, session$root))
 }

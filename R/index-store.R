@@ -182,6 +182,14 @@ index_closure <- function(snapshot, seeds, other = NULL) {
   sort_keys(seen)
 }
 
+# A removed edge can expose another edge that only exists in the new
+# graph. Follow both snapshots at every step, including path-only changes.
+index_affected <- function(base, head, scripts, paths) {
+  labels <- index_path_labels(paths)
+  seeds <- c(scripts, index_neighbours(base$reverse, labels), index_neighbours(head$reverse, labels))
+  index_closure(base, seeds, head)
+}
+
 # An overlay replaces whole components. A disappeared script has no row
 # in the replacement, so detached readers and writers cannot leak through.
 index_merge <- function(base, update, selected) {

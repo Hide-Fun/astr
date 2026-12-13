@@ -31,6 +31,7 @@ test_that("incremental checks account for both sides of a detached handoff and c
   writeLines('saveRDS(1, "old.rds")', file.path(root, "make.R"))
   reverted <- assert_index_matches(root, expected = 0L)
   expect_length(reverted$changes$scripts, 0L)
+  expect_length(read_index(file.path(root, ".astr", "index"), "head")$data$selected, 0L)
 })
 
 test_that("additions, deletions, aliases and external file changes invalidate the index", {
@@ -74,6 +75,31 @@ test_that("source joins and function duplicates survive partial updates", {
   expect_true("forbidden_equivalence" %in% vapply(second$warnings, function(x) x$code, ""))
   writeLines('saveRDS(1, "new")', file.path(root, "main.R"))
   assert_index_matches(root)
+})
+
+test_that("working changes drop obsolete neighbours and retain independent edits", {
+  root <- project(list(
+    "main.R" = 'saveRDS(1,"original")', "a.R" = 'saveRDS(1,"a")', "b.R" = 'saveRDS(1,"b")',
+    "separate.R" = 'x <- 1', "input.R" = 'readRDS("input")', "input" = "exists"
+  ))
+  index_audit(root)
+  modified <- function() {
+    head <- read_index(file.path(root, ".astr", "index"), "head")$data
+    index_strings(head$selected)
+  }
+  writeLines("x <- 2", file.path(root, "separate.R"))
+  unlink(file.path(root, "input"))
+  for (path in c("a", "b", "original")) {
+    writeLines(sprintf('saveRDS(1,"%s")', path), file.path(root, "main.R"))
+    first <- assert_index_matches(root, expected = 1L)
+    again <- assert_index_matches(root, expected = 1L)
+    expect_identical(first$warnings, again$warnings)
+    expect_setequal(modified(), c("separate.R", "input.R",
+                                 if (path != "original") c("main.R", paste0(path, ".R"))))
+  }
+  writeLines("x <- 1", file.path(root, "separate.R"))
+  assert_index_matches(root, expected = 1L)
+  expect_identical(modified(), "input.R")
 })
 
 test_that("the reference cannot be replaced by reading a damaged or incompatible snapshot", {

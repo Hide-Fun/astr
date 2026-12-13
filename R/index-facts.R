@@ -213,8 +213,7 @@ index_as_audit <- function(session, snapshot, metadata = list()) {
 
 index_relative <- function(path, root) policy_project_path(path, root) %or% path
 
-index_changes <- function(base, head, root) {
-  diff <- index_delta(base, head)
+index_changes <- function(diff, root) {
   list(scripts = as.list(diff$scripts),
        paths = as.list(sort_keys(vapply(diff$paths, index_relative, "", root = root, USE.NAMES = FALSE))))
 }

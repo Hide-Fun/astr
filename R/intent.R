@@ -204,10 +204,7 @@ evaluate_intent <- function(intent, state, root) {
   watched_paths <- vapply(c(changed_paths, intent$expected_outputs), function(path) {
     if (grepl("^/|^[A-Za-z]:[/\\\\]", path)) path else file.path(root, path)
   }, "", USE.NAMES = FALSE)
-  labels <- index_path_labels(watched_paths)
-  watched <- c(changes, declared, index_neighbours(state$head$reverse, labels),
-               index_neighbours(state$base$reverse, labels))
-  affected <- index_closure(state$base, watched, state$head)
+  affected <- index_affected(state$base, state$head, c(changes, declared), watched_paths)
   before <- state$base$parts[intersect(names(state$base$parts), affected)]
   after <- state$head$parts[intersect(scripts, affected)]
   selected <- if (length(declared)) intersect(scripts, declared) else scripts
