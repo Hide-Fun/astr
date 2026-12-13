@@ -71,6 +71,9 @@ test_that("an unresolved task is reported without stopping the agent by default"
   expect_identical(report$intent$on_undetermined, "report")
   expect_gt(report$intent$undetermined, 0L)
   expect_length(report$intent$changes$new_unresolved, 1L)
+  loose <- check_audit(root, intent = list(scripts = list("plot.R")))
+  expect_identical(intent_result(loose, "output_unresolved"), "undetermined")
+  expect_identical(loose$exit_code, 0L)
   intent_file <- file.path(root, ".astr", "task.json")
   write_json_document(intent, intent_file)
   out <- capture.output(status <- astr_cli(c("check", root, "--intent", intent_file, "--format", "compact")))
@@ -87,4 +90,54 @@ test_that("an unresolved task is reported without stopping the agent by default"
   expect_identical(mixed$exit_code, 1L)
   expect_true(mixed$intent$blocked)
   expect_identical(intent_result(mixed, "new_output"), "holds")
+})
+
+test_that("unresolved replacements cannot prove that an existing handoff disappeared", {
+  root <- project(list("make.R" = 'saveRDS(1, "out")', "consume.R" = 'readRDS("out")',
+                       "out" = "previous artifact"))
+  index_audit(root)
+  intent <- list(scripts = list("make.R"), expected_outputs = list("out"),
+                 allow_removed_outputs = FALSE, allow_broken_dependencies = FALSE,
+                 allow_new_deletes = FALSE)
+  for (replacement in c('saveRDS(1, destination)', 'unknown_writer()', 'file.copy("x", "out")')) {
+    writeLines(replacement, file.path(root, "make.R"))
+    result <- check_audit(root, intent = intent)
+    expect_identical(result$intent, check_audit(root, intent = intent, full = TRUE)$intent)
+    expect_length(result$intent$changes$removed_output, 1L)
+    expect_length(result$intent$changes$broken_dependency, 1L)
+    expect_identical(intent_result(result, "removed_output"), "undetermined")
+    expect_identical(intent_result(result, "broken_dependency"), "undetermined")
+    expect_identical(result$exit_code, 0L)
+  }
+  writeLines(c('unlink("out")', 'saveRDS(1, destination)'), file.path(root, "make.R"))
+  result <- check_audit(root, intent = intent)
+  expect_identical(intent_result(result, "new_delete"), "holds")
+  expect_identical(intent_result(result, "removed_output"), "undetermined")
+  expect_identical(result$exit_code, 1L)
+})
+
+test_that("an unavailable declared script stays visible even in a compact check", {
+  root <- project(list("make.R" = "x <- 1"))
+  index_audit(root)
+  for (name in c("absent.R", "make.R")) {
+    if (name == "make.R") writeLines("x <-", file.path(root, name))
+    result <- check_audit(root, intent = list(scripts = list(name)), compact = TRUE)
+    expect_identical(result$intent[[1L]]$code, "script_unavailable")
+    expect_identical(result$intent[[1L]]$determination, "undetermined")
+    expect_identical(result$exit_code, 0L)
+  }
+})
+
+test_that("searches and ordinary reads are distinct even when unresolved", {
+  root <- project(list("main.R" = "x <- 1"))
+  index_audit(root)
+  intent <- list(scripts = list("main.R"), allow_new_inputs = FALSE, allow_new_searches = FALSE)
+  writeLines("list.files(folder)", file.path(root, "main.R"))
+  result <- check_audit(root, intent = intent)
+  expect_identical(intent_result(result, "new_input"), "not_holds")
+  expect_identical(intent_result(result, "new_search"), "undetermined")
+  writeLines("readRDS(file)", file.path(root, "main.R"))
+  result <- check_audit(root, intent = intent)
+  expect_identical(intent_result(result, "new_input"), "undetermined")
+  expect_identical(intent_result(result, "new_search"), "not_holds")
 })

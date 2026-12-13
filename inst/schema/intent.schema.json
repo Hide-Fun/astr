@@ -2,7 +2,8 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "astr task intent 1.0.0",
   "type": "object", "additionalProperties": false,
-  "anyOf": [{"required": ["scripts"]}, {"required": ["expected_outputs"]}],
+  "anyOf": [{"required": ["scripts"]}, {"required": ["expected_outputs"],
+    "properties": {"expected_outputs": {"minItems": 1}}}],
   "properties": {
     "on_undetermined": {"enum": ["block", "report"]},
     "scripts": {"$ref": "#/$defs/paths", "minItems": 1},

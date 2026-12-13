@@ -1,6 +1,6 @@
 # The base is an explicit comparison point. The head stores only changed
 # components, can be discarded, and never advances the comparison point.
-.astr_index_version <- 3L
+.astr_index_version <- 4L
 .astr_agent_schema <- "1.0.0"
 
 index_directory <- function(root, directory) {
@@ -168,11 +168,15 @@ index_neighbours <- function(reverse, labels) {
   index_strings(reverse[unique(labels)])
 }
 
-index_closure <- function(snapshot, seeds) {
+index_closure <- function(snapshot, seeds, other = NULL) {
   seen <- frontier <- sort_keys(seeds)
+  neighbours <- function(graph) {
+    labels <- index_strings(lapply(graph$parts[frontier], function(x) x$labels))
+    index_neighbours(graph$reverse, labels)
+  }
   while (length(frontier)) {
-    labels <- index_strings(lapply(snapshot$parts[frontier], function(x) x$labels))
-    frontier <- setdiff(index_neighbours(snapshot$reverse, labels), seen)
+    next_nodes <- c(neighbours(snapshot), if (!is.null(other)) neighbours(other))
+    frontier <- setdiff(next_nodes, seen)
     seen <- c(seen, frontier)
   }
   sort_keys(seen)

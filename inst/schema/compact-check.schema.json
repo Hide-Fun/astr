@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "astr compact check 1.0.0",
   "type": "object", "additionalProperties": false,
-  "required": ["schema_version", "type", "status", "snapshot", "fail_on", "exit_code", "limit", "truncated", "totals", "reasons", "scripts", "paths", "warnings", "intent", "intent_hash", "intent_blocked", "coverage"],
+  "required": ["schema_version", "type", "status", "snapshot", "fail_on", "exit_code", "limit", "truncated", "totals", "reasons", "scripts", "paths", "warnings", "intent", "intent_hash", "intent_blocked", "unresolved", "coverage"],
   "properties": {
     "schema_version": {"const": "1.0.0"}, "type": {"const": "compact_check"},
     "status": {"$ref": "check.schema.json#/properties/status"},
@@ -14,6 +14,7 @@
     "reasons": {"$ref": "check.schema.json#/properties/reasons"},
     "scripts": {"$ref": "audit.schema.json#/$defs/strings"},
     "paths": {"$ref": "audit.schema.json#/$defs/strings"},
+    "unresolved": {"type": "array", "items": {"$ref": "agent.schema.json#/$defs/unresolved"}},
     "warnings": {"type": "array", "items": {
       "type": "object", "required": ["code", "transition", "determination", "blocking", "key_hash", "scripts"],
       "properties": {

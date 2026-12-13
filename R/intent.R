@@ -60,7 +60,7 @@ index_pending <- function(parts) {
       if (!isTRUE(record$unresolved)) next
       pending[[length(pending) + 1L]] <- list(
         script = record$script, line = record$location$line, column = record$location$column,
-        operation = record$operation, rule = record$rule, key = record$key,
+        operation = record$operation, resource = record$resource, rule = record$rule, key = record$key,
         reasons = as.list(index_strings(record$reasons)), symbols = as.list(index_strings(record$symbols)),
         potential = isTRUE(record$potential)
       )
@@ -144,7 +144,7 @@ intent_changes <- function(before, after, root) {
   input <- role(new, "read")
   unresolved <- index_pending(after)
   previous_io <- index_pending(before)
-  pending_keys <- function(items) vapply(items, function(x) key_components(x$key, x$reasons), "")
+  pending_keys <- function(items) vapply(items, function(x) key_components(x$key, x$reasons, x$potential), "")
   list(
     new_output = change("write"), new_input = change("read"),
     new_writer = Filter(function(x) x$role == "write" && x$path %in% previous, added),
@@ -157,11 +157,29 @@ intent_changes <- function(before, after, root) {
   )
 }
 
-intent_evaluation <- function(code, hits, uncertain = FALSE, reason = "unresolved_io", pointer = "/io") {
+# Losing the last resolved site is a change in evidence. Its replacement
+# might still write to the old address. Only count confirmed losses as
+# violations, while keeping the complete difference in intent.changes.
+uncertain_losses <- function(delta, after, root) {
+  if (!length(delta$removed_output)) return(character())
+  could_write <- function(x) x$potential && x$operation %in% c("write", "copy", "move")
+  if (any(vapply(delta$new_unresolved, could_write, logical(1)))) {
+    return(unique(effect_paths(delta$removed_output)))
+  }
+  unresolved <- Filter(could_write, index_pending(after))
+  affected <- c(vapply(unresolved, function(x) x$script, ""),
+                names(Filter(function(x) x$script$status != "parsed" || length(x$unknown), after)))
+  possible <- Filter(function(x) x$script %in% affected, delta$removed_output)
+  transfers <- Filter(function(x) x$role == "write" && x$operation != "write", index_effects(after, root))
+  unique(effect_paths(c(possible, transfers)))
+}
+
+intent_evaluation <- function(code, hits, uncertain = FALSE, reason = "unresolved_io", pointer = "/io",
+                              kind = "unresolved_path") {
   result <- if (length(hits)) {
     audit_determination("holds")
   } else if (uncertain) {
-    audit_determination("undetermined", "unresolved_path", reason, pointer)
+    audit_determination("undetermined", kind, reason, pointer)
   } else audit_determination("not_holds")
   c(list(code = code, evidence = hits), result)
 }
@@ -189,7 +207,7 @@ evaluate_intent <- function(intent, state, root) {
   labels <- index_path_labels(watched_paths)
   watched <- c(changes, declared, index_neighbours(state$head$reverse, labels),
                index_neighbours(state$base$reverse, labels))
-  affected <- sort_keys(c(index_closure(state$base, watched), index_closure(state$head, watched)))
+  affected <- index_closure(state$base, watched, state$head)
   before <- state$base$parts[intersect(names(state$base$parts), affected)]
   after <- state$head$parts[intersect(scripts, affected)]
   selected <- if (length(declared)) intersect(scripts, declared) else scripts
@@ -198,14 +216,21 @@ evaluate_intent <- function(intent, state, root) {
   unknown <- sum(vapply(focus, function(x) length(x$unknown), 1L))
   invalid <- length(setdiff(declared, scripts)) > 0L ||
     any(vapply(focus, function(x) x$script$status != "parsed", logical(1)))
-  uncertain <- function(operations) {
-    invalid || any(vapply(pending, function(x) x$operation %in% operations, logical(1)))
+  uncertain <- function(operations, search = FALSE) {
+    invalid || any(vapply(pending, function(x) {
+      x$operation %in% operations && (x$resource == "search") == search
+    }, logical(1)))
   }
   delta <- intent_changes(before, after, root)
+  losses <- uncertain_losses(delta, after, root)
   results <- list()
   add <- function(row) results[[length(results) + 1L]] <<- row
   if (length(declared)) {
     add(intent_evaluation("unexpected_script", as.list(setdiff(changes, declared))))
+    if (invalid) {
+      add(intent_evaluation("script_unavailable", list(), TRUE, "script_not_parsed", "/scripts",
+                            "unsupported_syntax"))
+    }
   }
   if (length(outputs)) {
     current <- index_effects(focus, root)
@@ -234,12 +259,23 @@ evaluate_intent <- function(intent, state, root) {
       new_writer = uncertain(c("write", "copy", "move")),
       new_input = uncertain(c("read", "copy", "move")) || anyNA(inputs),
       new_delete = uncertain(c("delete", "move")),
-      new_search = uncertain("read"),
+      new_search = uncertain("read", search = TRUE),
       removed_output = uncertain("write"),
       broken_dependency = uncertain(c("read", "write")),
       invalid
     )
+    if (code %in% c("removed_output", "broken_dependency")) {
+      possible <- effect_paths(hits) %in% losses
+      incomplete <- incomplete || any(possible)
+      hits <- hits[!possible]
+    }
     add(intent_evaluation(code, hits, incomplete))
+  }
+  if (!invalid && uncertain(c("write", "copy", "move")) && !any(vapply(results, function(x) {
+    x$determination == "undetermined" &&
+      x$code %in% c("missing_expected_output", "new_output", "new_writer", "removed_output")
+  }, logical(1)))) {
+    add(intent_evaluation("output_unresolved", list(), TRUE, "writer_path_unresolved"))
   }
   determination <- vapply(results, function(x) x$determination, "")
   list(

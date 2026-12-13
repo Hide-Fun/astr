@@ -6,10 +6,22 @@ agent_limit <- function(limit) {
   as.integer(limit)
 }
 
-bounded_sections <- function(sections, limit) {
+# Track nested lists as well as top-level sections. Truncation is a
+# presentation operation and must never change a verdict or a total.
+agent_bounds <- function(limit) {
+  truncated <- FALSE
+  take <- function(x) {
+    if (length(x) <= limit) return(x)
+    truncated <<- TRUE
+    utils::head(x, limit)
+  }
+  list(limit = limit, take = take, truncated = function() truncated)
+}
+
+bounded_sections <- function(sections, bounds) {
   totals <- lengths(sections)
-  c(list(limit = limit, truncated = any(totals > limit), totals = as.list(totals)),
-    lapply(sections, function(x) unname(utils::head(x, limit))))
+  rows <- lapply(sections, function(x) unname(bounds$take(x)))
+  c(list(limit = bounds$limit, truncated = bounds$truncated(), totals = as.list(totals)), rows)
 }
 
 focus_targets <- function(target, session, snapshot) {
@@ -24,12 +36,12 @@ focus_targets <- function(target, session, snapshot) {
     result[[length(result) + 1L]] <<- list(type = type, key = key, label = label, script = script)
   }
   if (is.null(requested) || requested == "script") {
-    match <- snapshot$parts[[relative]]$script
-    if (is.null(match)) {
+    script <- snapshot$parts[[relative]]$script
+    if (is.null(script)) {
       keys <- vapply(snapshot$parts, function(x) x$script$key, "")
-      if (relative %in% keys) match <- snapshot$parts[[match(relative, keys)]]$script
+      if (relative %in% keys) script <- snapshot$parts[[match(relative, keys)]]$script
     }
-    if (!is.null(match)) add("script", match$key, match$path, match$path)
+    if (!is.null(script)) add("script", script$key, script$path, script$path)
   }
   if (is.null(requested) || requested == "function") {
     for (part in snapshot$parts) {
@@ -114,6 +126,12 @@ focus_related <- function(snapshot, selected, root) {
   peers <- index_effects(snapshot$parts[writers], root)
   addresses <- vapply(actual, index_relative, "", root = root, USE.NAMES = FALSE)
   peers <- Filter(function(x) x$operation == "write" && x$path %in% addresses, peers)
+  # The requested script's own writes already appear in effects. Only
+  # repeat them to show all sites competing for the same output.
+  if (selected$type != "path") {
+    paths <- effect_paths(peers)
+    peers <- peers[duplicated(paths) | duplicated(paths, fromLast = TRUE)]
+  }
   related <- sort_keys(c(direct, upstream, downstream, writers))
   list(upstream = upstream, downstream = downstream, effects = effects,
        writers = peers, related = related, direct = direct, parts = parts)
@@ -145,9 +163,14 @@ focus_writer <- function(selected, links, coverage) {
 }
 
 brief_effect <- function(x) x[c("script", "line", "column", "role", "operation", "path")]
-brief_unresolved <- function(x) x[c("script", "line", "column", "operation", "rule", "reasons", "symbols")]
+brief_unresolved <- function(x, bounds) {
+  row <- x[c("script", "line", "column", "operation", "rule")]
+  row$reasons <- bounds$take(x$reasons)
+  row$symbols <- bounds$take(x$symbols)
+  row
+}
 
-focus_duplicates <- function(snapshot, selected, limit) {
+focus_duplicates <- function(snapshot, selected, bounds) {
   if (selected$type == "path") return(list())
   structures <- snapshot$parts[[selected$script]]$structures
   if (selected$type == "function") {
@@ -158,7 +181,7 @@ focus_duplicates <- function(snapshot, selected, limit) {
   classes <- index_duplicates(snapshot$parts[candidates])
   unname(lapply(classes[intersect(names(classes), groups)], function(items) {
     list(kind = items[[1L]]$kind, level = items[[1L]]$level, count = length(items),
-         members = lapply(utils::head(items, limit), function(x) x[c("script", "line", "column")]))
+         members = lapply(bounds$take(items), function(x) x[c("script", "line", "column")]))
   }))
 }
 
@@ -183,7 +206,7 @@ focus_audit <- function(
   if (!is.character(target) || length(target) != 1L || is.na(target) || !nzchar(target)) {
     stop("target must be a nonempty string.", call. = FALSE)
   }
-  limit <- agent_limit(limit)
+  bounds <- agent_bounds(agent_limit(limit))
   session <- static_session(root, include, exclude, max_expansions, cache, cache_limit, jobs,
                             min_block_tokens, equivalence_levels, launch)
   directory <- index_directory(session$root, index_dir)
@@ -201,7 +224,7 @@ focus_audit <- function(
                  snapshot = state$snapshot, coverage = focus_coverage(current))
   if (length(matches) != 1L) {
     return(c(header, list(status = if (length(matches)) "ambiguous" else "not_found"),
-             bounded_sections(list(candidates = matches), limit)))
+             bounded_sections(list(candidates = matches), bounds)))
   }
   selected <- matches[[1L]]
   links <- focus_related(current, selected, session$root)
@@ -212,14 +235,14 @@ focus_audit <- function(
   sections <- list(
     upstream = as.list(links$upstream), downstream = as.list(links$downstream),
     writers = lapply(links$writers, brief_effect), effects = lapply(links$effects, brief_effect),
-    unresolved = lapply(unknown, brief_unresolved),
+    unresolved = lapply(unknown, brief_unresolved, bounds = bounds),
     warnings = lapply(warnings, function(x) list(
-      code = x$code, determination = x$determination, scripts = as.list(index_strings(x$scripts)),
+      code = x$code, determination = x$determination, scripts = as.list(bounds$take(index_strings(x$scripts))),
       key_hash = astr_hash(x$key)[[1L]]
     )),
-    duplicates = focus_duplicates(current, selected, limit)
+    duplicates = focus_duplicates(current, selected, bounds)
   )
   c(header, list(status = "resolved", target = selected,
                  writer = focus_writer(selected, links, header$coverage)),
-    bounded_sections(sections, limit))
+    bounded_sections(sections, bounds))
 }

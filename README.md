@@ -81,7 +81,8 @@ astr context save_plot --root . --format compact
 
 `script:` はスクリプト、`path:` は生成予定のファイルを含むパスを指定します。
 関数名などが曖昧な場合は `candidates` の `type` と `key` を `type:key` の形で再指定します。
-スクリプト単位の `upstream` と `downstream` に加えて、`writers` には同じ出力先を使う書き込み候補、`effects` には対象の入出力や削除などの候補を返します。
+スクリプト単位の `upstream` と `downstream` に加えて、`effects` に対象の入出力や削除などの候補を返します。
+パスの照会では `writers` にそのパスの書き込み候補をすべて列挙します。スクリプトや関数の照会では、同じ出力先に複数の書き込み箇所がある場合に限って `writers` にまとめます。
 コピーと移動については元と先を区別し、生成元を確定する根拠には使いません。
 
 パスの照会では次の2つの結果を区別してください。
@@ -140,14 +141,19 @@ astr check . --full --intent .astr/task.json
 `holds` なら違反が成立し、`not_holds` なら解析した候補に違反はなく、`undetermined` なら判定に必要な情報が足りません。
 既定の `on_undetermined` は `report` です。
 判定不能だけの場合は終了コード0で続行し、`blocking` に理由、`resolves_with` に追加で必要な情報を示します。
+従来の保存先が変数に置き換わった場合、以前の生成元候補が消えたことは `intent.changes` に残し、出力の消失や読み手との接続の断絶は判定不能とします。
+宣言したスクリプトを解析できない場合や、出力パスが決まらない場合も明示します。
 違反が成立した場合は終了コード1です。
+通常の警告の終了条件は独立して適用します。例えば、入力ファイルが存在せず、静的な生成元候補も見つからない場合の新しい `missing_input` は引き続き停止対象です。
 判定不能でも停止させる作業では `"on_undetermined": "block"` を明示してください。
 `--fail-on none` は結果だけを返し、設定の不整合は引き続き終了コード2になります。
 
-`check` と現在のプロジェクトへの `context` は、`--format compact` で各項目を既定で20件までに絞ります。
+`check` と現在のプロジェクトへの `context` は、`--format compact` で各項目を既定で20件までに絞り、1行のJSONを返します。
 `--limit N` で変更できます。
 `totals` は省略前の件数、`truncated` は一部を省略したかどうかを示します。
 簡潔なチェックでは継続中の非停止警告を一覧から外します。
+件数を絞った場合も、停止対象の警告と成立した違反を各一覧の先頭に出します。
+`--intent` で指定した範囲の未解決の入出力は、`unresolved` にスクリプト名、行と列、規則、理由、式に含まれる名前を示します。
 R API では `check_audit(root, intent = ".astr/task.json", compact = TRUE)` と指定します。
 [作業の宣言](inst/schema/intent.schema.json)、[部分照会](inst/schema/focus.schema.json)、[簡潔なチェック](inst/schema/compact-check.schema.json)に各JSONの形式を定義しています。
 

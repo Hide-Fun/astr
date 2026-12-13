@@ -519,8 +519,8 @@ json_document_text <- function(value, pretty = TRUE) {
   )
 }
 
-write_json_document <- function(value, file) {
-  text <- json_document_text(value)
+write_json_document <- function(value, file, pretty = TRUE) {
+  text <- json_document_text(value, pretty)
   if (identical(file, "")) {
     cat(text, "\n", sep = "")
   } else {

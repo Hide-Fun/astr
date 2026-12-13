@@ -19,7 +19,8 @@ index_terms <- function(kind, values) {
 index_edges <- function(io, sources, definitions, references) {
   paths <- function(operation) {
     records <- Filter(function(x) x$operation == operation, io)
-    hits <- Filter(function(x) x$reachability == "potential", index_flatten(records, "targets"))
+    hits <- Filter(function(x) x$role == operation && x$reachability == "potential",
+                   index_flatten(records, "targets"))
     as.list(sort_keys(vapply(hits, function(x) x$path, "")))
   }
   calls <- Filter(function(x) x$kind == "call", references)
@@ -103,7 +104,10 @@ index_io <- function(io, probes, unresolved, symbols, owner) {
     hits <- lapply(path$candidates, function(candidate) {
       if (is.null(candidate$anchored_path) || !is.null(candidate$reason)) return(NULL)
       physical <- probes[[candidate$anchored_path]]
-      if (is.null(physical) || startsWith(physical$key, "unresolved:")) return(NULL)
+      if (is.null(physical) || startsWith(physical$key, "unresolved:")) {
+        unresolved <<- TRUE
+        return(NULL)
+      }
       list(path = physical$key, raw = candidate$anchored_path, role = role,
            reachability = candidate$reachability)
     })
@@ -178,7 +182,8 @@ index_projection <- function(session, facts, links, warnings_only = TRUE) {
     # one unknown call by another must not appear to leave risk unchanged.
     unknown <- issues[codes %in% c("unsupported_call", "shadowed_function", "pipe_unsupported",
                                   "launch_binding_conflict", "expansion_limit", "parse_error",
-                                  "file_unreadable", "source_not_followed", "source_excluded")]
+                                  "file_unreadable", "source_not_followed", "source_not_available",
+                                  "source_excluded")]
     signatures <- vapply(unknown, function(x) key_components(x$code, x$expression), "")
     records <- lapply(io[[path]], function(record) {
       index_io(record, links$probes, record$id %in% unresolved,
