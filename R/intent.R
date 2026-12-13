@@ -62,7 +62,7 @@ index_pending <- function(parts) {
         script = record$script, line = record$location$line, column = record$location$column,
         operation = record$operation, resource = record$resource, rule = record$rule, key = record$key,
         reasons = as.list(index_strings(record$reasons)), symbols = as.list(index_strings(record$symbols)),
-        potential = isTRUE(record$potential)
+        classification = record$classification, potential = isTRUE(record$potential)
       )
     }
   }

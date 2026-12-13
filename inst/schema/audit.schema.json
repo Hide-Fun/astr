@@ -110,6 +110,7 @@
           "operation": {"enum": ["read", "write", "delete", "copy", "move"]}, "resource": {"enum": ["data", "code", "plot", "search"]},
           "location": {"$ref": "#/$defs/location"}, "context": {"$ref": "#/$defs/strings"},
           "evidence": {"const": "static"}, "execution": {"enum": ["not_observed", "observed_call"]},
+          "classification": {"$ref": "#/$defs/classification"},
           "runtime_operation_ids": {"$ref": "#/$defs/strings"},
           "binding": {"enum": ["namespace_qualified", "assumed_standard", "derived"]},
           "derived_rule": {"type": "string"},
@@ -196,6 +197,13 @@
     }}}
   ],
   "$defs": {
+    "classification": {
+      "type": "object", "additionalProperties": false, "required": ["category", "basis"],
+      "properties": {
+        "category": {"enum": ["persistent_candidate", "temporary", "runtime_dependent", "mixed", "unknown"]},
+        "basis": {"type": "string"}
+      }
+    },
     "rule_evidence": {
       "type": "object", "additionalProperties": false, "required": ["explicit", "derived"],
       "properties": {

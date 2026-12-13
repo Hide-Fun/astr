@@ -123,6 +123,7 @@ index_io <- function(io, probes, unresolved, symbols, owner) {
   record$targets <- touches
   record$unresolved <- unresolved
   if (unresolved) {
+    record$classification <- io$classification %or% list(category = "unknown", basis = "identity_unresolved")
     alternatives <- c(io$path$unresolved, io$destination$unresolved,
                       io$path$candidates, io$destination$candidates)
     record$potential <- !length(alternatives) || any(vapply(alternatives, function(x) {

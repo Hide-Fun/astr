@@ -10,6 +10,7 @@
       "properties": {
         "scope": {"const": "static_candidates"}, "target_code_executed": {"const": false},
         "scripts": {"$ref": "#/$defs/count"}, "unparsed_scripts": {"$ref": "#/$defs/count"},
+        "categories": {"type": "object", "additionalProperties": {"$ref": "#/$defs/count"}},
         "unresolved_io": {"$ref": "#/$defs/count"}, "unresolved_writers": {"$ref": "#/$defs/count"},
         "unknown_calls": {"$ref": "#/$defs/count"}
       }
@@ -38,6 +39,7 @@
       "$ref": "#/$defs/site", "required": ["operation", "rule", "reasons", "symbols"],
       "properties": {
         "operation": {"type": "string"}, "rule": {"type": "string"},
+        "classification": {"$ref": "audit.schema.json#/$defs/classification"},
         "reasons": {"$ref": "audit.schema.json#/$defs/strings"},
         "symbols": {"$ref": "audit.schema.json#/$defs/strings"}
       }

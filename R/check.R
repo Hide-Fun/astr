@@ -129,7 +129,9 @@ check_audit <- function(
   audit <- assemble_audit(session, static_facts(session), traversal = FALSE)
   result <- check_report(audit, baseline, fail_on)
   if (compact) {
+    unresolved <- Filter(function(x) x$id %in% audit$graph$unresolved_io_ids, audit$io)
     result$coverage <- list(scope = "static_candidates", target_code_executed = FALSE,
+                            categories = category_counts(unresolved),
                             scripts = length(audit$scripts), unparsed_scripts = audit$summary$scripts_unparsed,
                             unresolved_io = length(audit$graph$unresolved_io_ids))
     return(compact_check(result, audit$findings, limit))

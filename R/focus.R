@@ -145,7 +145,7 @@ focus_coverage <- function(snapshot) {
   list(
     scope = "static_candidates", target_code_executed = FALSE, scripts = length(parts),
     unparsed_scripts = sum(vapply(parts, function(x) x$script$status != "parsed", logical(1))),
-    unresolved_io = length(unknown), unresolved_writers = length(pending),
+    categories = category_counts(unknown), unresolved_io = length(unknown), unresolved_writers = length(pending),
     unknown_calls = sum(vapply(parts, function(x) length(x$unknown), 1L))
   )
 }
@@ -165,6 +165,7 @@ focus_writer <- function(selected, links, coverage) {
 brief_effect <- function(x) x[c("script", "line", "column", "role", "operation", "path")]
 brief_unresolved <- function(x, bounds) {
   row <- x[c("script", "line", "column", "operation", "rule")]
+  row$classification <- x$classification
   row$reasons <- bounds$take(x$reasons)
   row$symbols <- bounds$take(x$symbols)
   row

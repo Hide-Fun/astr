@@ -70,11 +70,12 @@ inference_cli <- function(command, root, args) {
         if (!length(gaps)) next
         calls <- Filter(function(y) identical(y$origin, x$id), facts$inference$specializations)
         out$items[[length(out$items) + 1L]] <- c(
-          x[c("script", "location", "key", "operation", "rule", "call")],
+          x[c("script", "location", "key", "operation", "rule", "call", "classification")],
           list(expression = x$path$expression, alternatives = gaps, specialized = calls,
                needs = if ("function" %in% unlist(x$context)) "caller_arguments_or_runtime_state"
                        else "launch_or_path_value"))
       }
+      out$categories <- category_counts(out$items)
     }
   }
   write_json_document(out, options[["--output"]] %or% "")

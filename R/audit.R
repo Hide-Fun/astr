@@ -359,7 +359,7 @@ static_facts <- function(session, selected = NULL, prepared = NULL) {
   )
   inferred <- cached_inference(summaries, symbols$index$source_links, joined$io, session)
   if (!is.null(cache_config) && !expanding) prune_summary_cache(cache_config)
-  io <- inferred$io
+  io <- classify_unresolved(inferred$io, summaries, inferred$report)
   diagnostics <- joined$diagnostics
   symbol_results <- build_symbol_findings(symbols, definitions)
   equivalence <- join_equivalence(summaries, session$parameters$min_block_tokens,

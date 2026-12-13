@@ -62,6 +62,7 @@ flow_node <- function(tree, id, key, rule_index) {
 analyze_flow <- function(tree, shadows, rule_index, limit) {
   nodes <- new.env(parent = emptyenv())
   records <- list()
+  path_expressions <- list()
   pipe_calls <- list()
   diagnostics <- list()
   iterations <- 0L
@@ -214,6 +215,10 @@ analyze_flow <- function(tree, shadows, rule_index, limit) {
     key <- as.character(id)
     if (is.null(records[[key]])) {
       location <- tree$location(id)
+      path_expressions[[key]] <<- list(
+        path = if ("display" %in% names(arg)) arg$display else arg$expr,
+        destination = arg$destination_display %or% arg$destination
+      )
       records[[key]] <<- list(
         id = paste(tree$script, location$line, location$column, id, sep = ":"),
         script = tree$script,
@@ -231,7 +236,7 @@ analyze_flow <- function(tree, shadows, rule_index, limit) {
         } else {
           "namespace_qualified"
         },
-        path = new_path_result(if ("display" %in% names(arg)) arg$display else arg$expr)
+        path = new_path_result(path_expressions[[key]]$path)
       )
     }
     record <- records[[key]]
@@ -847,5 +852,5 @@ analyze_flow <- function(tree, shadows, rule_index, limit) {
     }
   }
   list(io = io, io_nodes = as.integer(order), diagnostics = unname(diagnostics),
-       pipe_calls = pipe_calls)
+       path_expressions = unname(path_expressions[order]), pipe_calls = pipe_calls)
 }

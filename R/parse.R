@@ -392,6 +392,7 @@ summarize_script <- function(input, rule_index, limit, levels = character()) {
   }), vapply(analyzed$io, `[[`, "", "id"))
   list(
     script = script, io = identities$io, definitions = identities$definitions,
+    hints = path_hints(tree, analyzed, symbols, limit),
     entry = automatic, inference_text = if (!is.null(automatic) || length(identities$definitions)) text,
     program = program, working_directory = input$launch$constants$cwd, operands = operands,
     shadows = shadows,
