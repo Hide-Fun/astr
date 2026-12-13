@@ -232,6 +232,12 @@ test_that("ggsave paths are observed through ragg and cairo devices", {
     c("plots/figure.png", "plots/figure.pdf")
   )
   expect_false(any(vapply(devices, `[[`, TRUE, "counts_as_access")))
+  saves <- Filter(function(op) op$rule == "ggplot2::ggsave", result$runtime$operations)
+  expect_identical(vapply(saves, function(op) op$path$value, ""), c("plots/figure.png", "plots/figure.pdf"))
+  expect_identical(vapply(saves, `[[`, "", "effect"), rep("replace", 2L))
+  expect_identical(vapply(Filter(function(v) v$kind == "replace", result$runtime$versions),
+                          `[[`, "", "operation_id"), vapply(saves, `[[`, "", "id"))
+
   expect_true(all(
     file.info(file.path(
       result$runtime$workspace,

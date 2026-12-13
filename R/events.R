@@ -493,7 +493,7 @@ runtime_dependencies <- function(
       next
     }
     path <- operation$path$match_path
-    if (operation$rule %in% c("openxlsx::saveWorkbook", "openxlsx::write.xlsx") &&
+    if (operation$rule %in% c("openxlsx::saveWorkbook", "openxlsx::write.xlsx", "ggplot2::ggsave") &&
         !identical(operation$effect, "replace")) next
     if (operation$operation == "delete" &&
         (!identical(operation$effect, "delete") ||

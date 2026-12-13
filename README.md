@@ -175,7 +175,7 @@ Arrow では Parquet・Feather・IPC の読み書きと、CSV の読み書きと
 `data.table::fread()` は明示的な `file` と、単独で指定された明確なファイル名の `input` を観測します。空白を含む `input` はファイル名かコマンドかを確定せず、空白を含むファイル名を確実に観測するには `file` を指定します。
 `jsonlite::read_json()` と `jsonlite::write_json()` も実行時に観測し、書き込みは置換操作として記録します。
 パスが明示された `data.table::fwrite()`、Arrow の Parquet 読み書き、qs の読み書き、`writexl::write_xlsx()` も観測対象です。`fwrite()` は `append` の値に応じて追記と置換を区別します。
-静的解析では `ggsave()` の `path` と `filename` を結合します。実行観測では、内部の対応デバイスを通じて実際の出力先を記録します。[ggplot2の引数仕様](https://ggplot2.tidyverse.org/reference/ggsave.html)
+静的解析では `ggsave()` の `path` と `filename` を結合します。実行観測では、対応デバイスに渡った実際の出力先を記録します。`ggsave()` が同じパスを返し、通常ファイルの状態が変わった場合は、保存を版履歴に加えます。[ggplot2の引数仕様](https://ggplot2.tidyverse.org/reference/ggsave.html)
 
 `fread()` のコマンド入力や表データの文字列はファイル参照として扱いません。空白を含む `input` の解釈が確定しないときは未解決を記録します。
 
@@ -332,7 +332,7 @@ JSON保存でも、変更のない項目の変換結果を再利用します。�
 `astr run PLAN --output-dir DIRECTORY --hash-outputs` を使うと、保護された作業コピー内で書き込み API が戻った時点の通常ファイルを MD5 で比較します。異なる書き込み箇所が同じハッシュの版を生成した場合は `duplicate_artifact` が記録されます。フラグの値は監査の `inputs.parameters.hash_outputs` に残ります。
 
 この段階の観測範囲は、エントリープロセスの評価中に呼ばれる対応APIです。
-図のAPIは`device_open`、文字列パスを渡した`sink()`は`stream_open`として記録し、完成したファイルの書き込みには数えません。
+描画デバイスを開く API は `device_open`、文字列パスを渡した`sink()`は`stream_open`として記録し、完成したファイルの書き込みには数えません。
 `sink()`の解除と接続オブジェクトへの出力はファイルの線にしません。出力終了や接続先のファイル名の観測には未対応です。
 [readrの文字列データ・遅延読み込み](https://readr.tidyverse.org/reference/read_delim.html)は、通常のファイル読込みと区別します。`I()`・raw・改行を含む入力内容はパスとして保存せず、APIが戻った後の遅延読込みの完了も保証しません。
 複数ファイルをまとめて渡す引数は未解決として残します。[readxl](https://readxl.tidyverse.org/reference/read_excel.html)では、シート・セル範囲が異なっても同じブックのノードにまとめます。

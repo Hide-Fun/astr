@@ -309,7 +309,7 @@ new_runtime_observer <- function(job) {
     } else {
       rule$runtime_effect
     }
-    if (rule$operation == "delete" || rule$runtime_effect == "workbook_write") {
+    if (rule$operation == "delete" || rule$runtime_effect %in% c("workbook_write", "plot_save")) {
       token$effect <- "unknown"
     }
     token$rule <- key
@@ -384,6 +384,7 @@ new_runtime_observer <- function(job) {
     fread <- key == "data.table::fread"
     fread_sources <- intersect(c("input", "file", "text", "cmd"), names(call))
     path_arguments <- switch(key,
+      "ggplot2::ggsave" = character(),
       "data.table::fread" = if (length(fread_sources) == 1L) intersect(fread_sources, c("input", "file")),
       "openxlsx::loadWorkbook" = c(rule$argument, "xlsxFile"),
       "arrow::write_csv_arrow" = c(rule$argument, "file"),
@@ -482,6 +483,16 @@ new_runtime_observer <- function(job) {
         }
         token$path_epoch <- state$cwd_epoch
         record("operation_path", list(id = token$id, path = token$path))
+        if (rule$runtime_effect == "device_open" && is.null(token$path$reason)) {
+          for (active in rev(state$active)) {
+            if (identical(active$rule, "ggplot2::ggsave") && is.null(active$path)) {
+              active$path <- token$path
+              active$path_epoch <- token$path_epoch
+              record("operation_path", list(id = active$id, path = active$path))
+              break
+            }
+          }
+        }
         if (!is.null(child_invocation)) {
           record(
             "invocation_path",
@@ -598,6 +609,14 @@ new_runtime_observer <- function(job) {
           identical(destination$state$type, "file") &&
           (isTRUE(token$verified_workbook_path) || identical(result, TRUE) ||
            !identical(token$path$state, destination$state))) {
+        token$effect <- "replace"
+      }
+      if (rule$runtime_effect == "plot_save" && identical(status, "returned") &&
+          !is.null(token$path) && identical(result, token$path$value) &&
+          is.null(token$path$reason) && is.null(destination$reason) &&
+          identical(destination$match_path, token$path$match_path) &&
+          identical(destination$state$type, "file") &&
+          !identical(token$path$state, destination$state)) {
         token$effect <- "replace"
       }
       output_hash <- NULL

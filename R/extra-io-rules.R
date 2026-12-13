@@ -80,6 +80,7 @@ extra_io_rules <- function() {
       "openxlsx::write.xlsx" = "workbook_write",
       "jsonlite::read_json" = "read",
       "jsonlite::write_json" = "replace",
+      "ggplot2::ggsave" = "plot_save",
       NULL
     )
     list(
