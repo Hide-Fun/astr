@@ -7,7 +7,9 @@
 write_audit(audit, file = "")
 }
 \arguments{
-\item{audit}{A result returned by \code{audit_project()} or \code{run_audit()}.}
+\item{audit}{A result returned by \code{audit_project()}, \code{run_audit()},
+\code{index_audit()}, \code{focus_audit()}, or \code{check_audit()}.
+A focused context or compact check is written as one line of JSON.}
 
 \item{file}{Output path, or \code{""} to write JSON to standard output. Existing output files are replaced.}
 }

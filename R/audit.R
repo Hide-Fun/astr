@@ -189,7 +189,7 @@ static_session <- function(
         )
       }
     }
-    cache_config <- new_summary_cache(cache, cache_limit, rules_hash, list(
+    cache_config <- new_summary_cache(cache, as.integer(cache_limit), rules_hash, list(
       max_expansions = max_expansions, equivalence_levels = as.list(levels),
       launch = if (!is.null(spec)) list(root = root, hash = spec$hash)
     ))
@@ -488,7 +488,9 @@ assemble_audit <- function(session, facts, traversal = TRUE) {
 #' Runtime reports retain run-specific paths, PID and timing data under
 #' \code{meta.nondeterministic.runtime}.
 #'
-#' @param audit A result returned by \code{audit_project()} or \code{run_audit()}.
+#' @param audit A result returned by \code{audit_project()}, \code{run_audit()},
+#'   \code{index_audit()}, \code{focus_audit()}, or \code{check_audit()}.
+#'   A focused context or compact check is written as one line of JSON.
 #'
 #' @param file Output path, or \code{""} to write JSON to standard output. Existing output files are replaced.
 #'
@@ -497,14 +499,17 @@ assemble_audit <- function(session, facts, traversal = TRUE) {
 #'
 #' @export
 write_audit <- function(audit, file = "") {
+  agent <- is.list(audit) && identical(audit$schema_version, .astr_agent_schema) &&
+    isTRUE(audit$type %in% c("audit_index", "audit_focus", "indexed_check", "compact_check"))
   if (!is.list(audit) || length(audit$schema_version) != 1L ||
-      !audit$schema_version %in% c("0.4.2", .astr_audit_schema)) {
+      (!agent && !audit$schema_version %in% c("0.4.2", .astr_audit_schema))) {
     stop(
       "audit must be an astr audit result with a supported schema version.",
       call. = FALSE
     )
   }
-  write_json_document(canonical_runtime_audit(audit), file)
+  compact <- agent && audit$type %in% c("audit_focus", "compact_check")
+  write_json_document(canonical_runtime_audit(audit), file, pretty = !compact)
   invisible(audit)
 }
 

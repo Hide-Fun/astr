@@ -251,6 +251,6 @@ audit_guard_cli <- function(command, root, args) {
       changed = isTRUE(options[["--changed"]]), full = isTRUE(options[["--full"]])
     )))
   }
-  write_json_document(result, output %or% "", pretty = result$type != "compact_check")
+  write_audit(result, output %or% "")
   result$exit_code %or% 0L
 }

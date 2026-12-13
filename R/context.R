@@ -308,8 +308,6 @@ context_cli <- function(args) {
     settings <- static_cli_settings(root, options, if (indexed) file.path(root, ".astr", "cache"))
     result <- context_audit(args[[1L]], do.call(audit_project, settings))
   }
-  if (format == "brief") cat(context_brief(result)) else {
-    write_json_document(result, "", pretty = format != "compact")
-  }
+  if (format == "brief") cat(context_brief(result)) else write_audit(result)
   if (result$status == "resolved") 0L else 2L
 }
