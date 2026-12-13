@@ -118,14 +118,14 @@ infer_marker <- function(body, env, root, watch, limit) {
   NULL
 }
 
-infer_project <- function(summaries, links, io, session) {
+infer_project <- function(summaries, links, io, session, entries = NULL,
+                          trees = new.env(parent = emptyenv())) {
   root <- session$root
   limit <- session$parameters$max_expansions
-  entries <- names(Filter(function(x) !is.null(x$entry), summaries))
+  if (is.null(entries)) entries <- names(Filter(function(x) !is.null(x$entry), summaries))
   result <- list(entries = as.list(entries), watch = list(), routes = list(),
                  bindings = list(), specializations = list(), failures = list())
   if (!length(entries)) return(list(io = io, report = result))
-  trees <- new.env(parent = emptyenv())
   tree <- function(path) {
     if (is.null(trees[[path]])) trees[[path]] <- infer_ast(summaries[[path]])
     trees[[path]]

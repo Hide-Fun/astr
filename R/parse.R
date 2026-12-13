@@ -81,8 +81,9 @@ is_function_token <- function(tokens) {
 # Separators, named-argument tags and omitted arguments have no expr row.
 index_parse_ast <- function(ast, data, child_rows) {
   indexed <- new.env(parent = emptyenv())
+  expression <- data$token %in% c("expr", "expr_or_assign_or_help")
   expression_rows <- function(rows) {
-    rows[data$token[rows] %in% c("expr", "expr_or_assign_or_help")]
+    rows[expression[rows]]
   }
   present_arguments <- function(values) {
     Filter(function(value) !missing(value) && !identical(value, quote(expr = )), values)
@@ -261,25 +262,19 @@ summarize_script <- function(input, rule_index, limit, levels = character()) {
   if (is.null(data) || !nrow(data)) {
     return(empty_summary())
   }
-  children <- split(seq_len(nrow(data)), data$parent)
-  children <- lapply(children, function(rows) {
-    rows[data$token[rows] != "COMMENT"]
-  })
-  child_index <- list2env(children, parent = emptyenv())
+  # Parse IDs are dense integers. Build a direct lookup once, retaining
+  # parent 0 for the top-level expressions and source order within a node.
+  rows <- which(data$token != "COMMENT")
+  groups <- split(rows, data$parent[rows])
+  children <- vector("list", max(data$id) + 1L)
+  children[as.integer(names(groups)) + 1L] <- groups
   row_by_id <- integer(max(data$id))
   row_by_id[data$id] <- seq_len(nrow(data))
   row_for <- function(id) row_by_id[[id]]
   token_text <- data$text
   long_strings <- which(data$token == "STR_CONST" & startsWith(token_text, "["))
   token_text[long_strings] <- utils::getParseText(data, data$id[long_strings])
-  child_rows <- function(id) {
-    get0(
-      as.character(id),
-      child_index,
-      inherits = FALSE,
-      ifnotfound = integer()
-    )
-  }
+  child_rows <- function(id) children[[id + 1L]] %or% integer()
   text_cache <- new.env(parent = emptyenv())
   # getParseText indexes a data frame by row name for every expression.
   # Use the existing numeric row index; delegate tab expansion to R.
@@ -319,7 +314,9 @@ summarize_script <- function(input, rule_index, limit, levels = character()) {
     if (is.null(value)) as.name("..astr_unparsed..") else value[[1L]]
   }
   calls <- list()
-  for (row in which(data$token == "expr")) {
+  # Only a parent containing an opening parenthesis can be a call.
+  possible <- unique(data$parent[data$token == "'('"])
+  for (row in which(data$token == "expr" & data$id %in% possible)) {
     ch <- child_rows(data$id[[row]])
     if (
       length(ch) >= 3L &&
@@ -369,7 +366,7 @@ summarize_script <- function(input, rule_index, limit, levels = character()) {
     text = text_at,
     ast = ast_at,
     has_ast = function(id) exists(as.character(id), cache, inherits = FALSE),
-    calls = calls,
+    calls = list2env(calls, parent = emptyenv()), call_ids = names(calls),
     pipe_binding = pipe_binding,
     has_control = has_control,
     location = function(id) locations(row_for(id))

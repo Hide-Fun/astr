@@ -118,17 +118,50 @@ summary_cache_option <- function(options, default = NULL) {
   cache %or% default
 }
 
-# The second pass joins multiple scripts. Its key includes the ordered
-# selection (including extensionless sources), inventory and launch context.
-# Only the existence of marker files is consulted outside those inputs.
+# A change to a caller should not invalidate other callers that happen to
+# import the same library. Key each entry by its actual inference inputs,
+# including joined I/O (which can reflect transitive dependencies).
 cached_inference <- function(summaries, links, io, session) {
   cache <- session$cache_config
-  compute <- function() infer_project(summaries, links, io, session)
-  if (is.null(cache) || !any(vapply(summaries, function(x) !is.null(x$entry), logical(1))) ||
-      any(vapply(summaries, function(x) x$script$status != "parsed", logical(1)))) return(compute())
-  key <- astr_hash(key_components("inference", cache$context, session$inventory$scripts,
-    lapply(summaries, function(x) x$script[c("path", "md5")]), links,
-    vapply(io, function(x) x$id, "")))[[1L]]
+  entries <- names(Filter(function(x) !is.null(x$entry), summaries))
+  if (is.null(cache) || !length(entries) ||
+      any(vapply(summaries, function(x) x$script$status != "parsed", logical(1)))) {
+    return(infer_project(summaries, links, io, session))
+  }
+  scripts <- vapply(io, function(x) x$script, "")
+  imports <- group_by_script(links)
+  reports <- list()
+  updated <- io
+  trees <- new.env(parent = emptyenv())
+  for (entry in entries) {
+    sources <- unname(imports[[entry]] %or% list())
+    used <- unique(c(entry, index_strings(lapply(sources, function(x) x$target))))
+    rows <- which(scripts %in% used)
+    local <- io[rows]
+    key <- astr_hash(key_components("entry", cache$context, session$inventory$scripts,
+      lapply(summaries[used], function(x) x$script[c("path", "md5")]), sources, local))[[1L]]
+    result <- cache_entry(cache, key, function() {
+      analysis <- infer_project(summaries, sources, local, session, entry, trees)
+      # Imported records remain owned by the original script. Keep only
+      # this entry's revised paths and the new call-site records.
+      analysis$io <- Filter(function(x) x$script == entry, analysis$io)
+      analysis
+    })
+    original <- which(scripts == entry)
+    updated[original] <- result$io[seq_along(original)]
+    if (length(result$io) > length(original)) {
+      updated <- c(updated, utils::tail(result$io, length(result$io) - length(original)))
+    }
+    reports[[length(reports) + 1L]] <- result$report
+  }
+  report <- list()
+  for (name in names(reports[[1L]])) {
+    report[[name]] <- do.call(c, lapply(reports, function(r) r[[name]])) %or% list()
+  }
+  list(io = updated, report = report)
+}
+
+cache_entry <- function(cache, key, compute) {
   directory <- file.path(cache$directory, cache$context)
   file <- file.path(directory, paste0(key, ".rds"))
   if (file.exists(file)) {

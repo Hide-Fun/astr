@@ -105,7 +105,7 @@ compile_script_symbols <- function(tree, definitions, shadows) {
     get = c("x", "pos", "envir", "mode", "inherits"),
     match.fun = c("FUN", "descend")
   )
-  for (id in names(tree$calls)) {
+  for (id in tree$call_ids) {
     call <- tree$calls[[id]]
     name <- call$name
     row <- call$row
