@@ -22,11 +22,11 @@ repeatable \code{--include PATH} and \code{--exclude PATH},
 \code{--max-expansions N}, and \code{--strict}.
 The \code{plan ROOT} command also accepts \code{--timeout SECONDS} and
 \code{--config FILE}; config fields are order, skip, settings, timeout, rscript,
-and library_paths. Neither scan nor plan executes target code.
+library_paths, and entrypoints_only. Neither scan nor plan executes target code.
 The \code{run PLAN --output-dir DIRECTORY} command explicitly executes the plan,
 optionally with \code{--strict}. Runtime requires macOS sandbox-exec or the Linux bubblewrap backend.
 The \code{visualize AUDIT --output FILE} command creates standalone HTML from
-saved runtime JSON, with optional \code{--baseline AUDIT} and \code{--title TEXT}.
+saved static or runtime JSON, with optional \code{--baseline AUDIT} and \code{--title TEXT}.
 It does not execute target code or require the original project or logs.
 Use \code{--help} for usage. Without an output path scan and plan write JSON to
 standard output. Run prints the saved audit path; target output goes to its logs.
