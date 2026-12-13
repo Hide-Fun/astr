@@ -27,6 +27,7 @@
 #' and \code{--format json|brief}.
 #' Scan, plan, baseline, and check accept \code{--cache DIR}, \code{--no-cache},
 #' \code{--cache-limit N}, and \code{--jobs N}. Tool errors go to standard error.
+#' Use \code{--option=VALUE} for values beginning with \code{--}. Only include and exclude may repeat.
 #'
 #' @param args Character vector of command line arguments.
 #'
@@ -55,7 +56,7 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
           "       astr context TARGET [--audit FILE] [--format json|brief]\n",
           "Scan/plan/baseline/check options: --cache DIR | --no-cache, --cache-limit N, --jobs N.\n",
           "Scan/plan/baseline/check options: --min-block-tokens N, --equivalence L0,L1,L2.\n",
-          "Paths for --include and --exclude are relative to ROOT; both options may repeat.\n",
+          "Paths for --include and --exclude are relative to ROOT; both options may repeat. Use --option=VALUE for values starting with --.\n",
           "scan, plan, and visualize do not execute target code. run uses a fresh protected copy on macOS or Linux.\n",
           "Without --output, scan/plan JSON is written to stdout.\n",
           "Exit: 0 completed, 1 target failure or strict findings, 2 tool/configuration/observation failure.\n",
@@ -182,64 +183,19 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
         )
       }
       root <- args[[2L]]
-      include <- exclude <- character()
-      output <- ""
-      strict <- FALSE
-      max_expansions <- 100L
-      config_file <- NULL
-      timeout <- NULL
-      summary_options <- list()
-      i <- 3L
-      while (i <= length(args)) {
-        option <- args[[i]]
-        if (option == "--strict") {
-          strict <- TRUE
-          i <- i + 1L
-          next
-        }
-        if (option == "--no-cache") {
-          if (isTRUE(summary_options[[option]])) stop("Repeated --no-cache.", call. = FALSE)
-          summary_options[[option]] <- TRUE
-          i <- i + 1L
-          next
-        }
-        allowed <- c(
-          "--include",
-          "--exclude",
-          "--output",
-          "--max-expansions",
-          "--min-block-tokens",
-          "--equivalence",
-          if (command == "plan") c("--timeout", "--config"),
-          "--cache", "--cache-limit", "--jobs"
-        )
-        if (!option %in% allowed || i == length(args)) {
-          stop("Unknown option or missing value: ", option, call. = FALSE)
-        }
-        value <- args[[i + 1L]]
-        if (option %in% c("--cache", "--cache-limit", "--jobs", "--min-block-tokens", "--equivalence")) {
-          if (!is.null(summary_options[[option]])) stop("Repeated option: ", option, call. = FALSE)
-          summary_options[[option]] <- value
-        }
-        if (option == "--include") {
-          include <- c(include, value)
-        }
-        if (option == "--exclude") {
-          exclude <- c(exclude, value)
-        }
-        if (option == "--output") {
-          output <- value
-        }
-        if (option == "--max-expansions") {
-          max_expansions <- suppressWarnings(as.numeric(value))
-        }
-        if (option == "--timeout") {
-          timeout <- suppressWarnings(as.numeric(value))
-        }
-        if (option == "--config") {
-          config_file <- value
-        }
-        i <- i + 2L
+      options <- parse_audit_cli_options(
+        args[-c(1L, 2L)],
+        valued = c("--output", if (command == "plan") c("--timeout", "--config")),
+        flags = "--strict"
+      )
+      include <- options[["--include"]] %or% character()
+      exclude <- options[["--exclude"]] %or% character()
+      output <- options[["--output"]] %or% ""
+      strict <- isTRUE(options[["--strict"]])
+      max_expansions <- suppressWarnings(as.numeric(options[["--max-expansions"]] %or% 100L))
+      config_file <- options[["--config"]]
+      timeout <- if (!is.null(options[["--timeout"]])) {
+        suppressWarnings(as.numeric(options[["--timeout"]]))
       }
       if (nzchar(output)) {
         root_abs <- normalizePath(root, winslash = "/", mustWork = TRUE)
@@ -298,11 +254,11 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
               include = include,
               exclude = exclude,
               max_expansions = max_expansions,
-              cache = summary_cache_option(summary_options),
-              cache_limit = suppressWarnings(as.numeric(summary_options[["--cache-limit"]] %or% 10000L)),
-              jobs = suppressWarnings(as.numeric(summary_options[["--jobs"]] %or% 1L)),
-              min_block_tokens = suppressWarnings(as.numeric(summary_options[["--min-block-tokens"]] %or% 8L)),
-              equivalence_levels = equivalence_cli_levels(summary_options[["--equivalence"]])
+              cache = summary_cache_option(options),
+              cache_limit = suppressWarnings(as.numeric(options[["--cache-limit"]] %or% 10000L)),
+              jobs = suppressWarnings(as.numeric(options[["--jobs"]] %or% 1L)),
+              min_block_tokens = suppressWarnings(as.numeric(options[["--min-block-tokens"]] %or% 8L)),
+              equivalence_levels = equivalence_cli_levels(options[["--equivalence"]])
             ),
             config
           )
@@ -312,11 +268,11 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
       } else {
         result <- audit_project(
           root, include, exclude, max_expansions,
-          cache = summary_cache_option(summary_options),
-          cache_limit = suppressWarnings(as.numeric(summary_options[["--cache-limit"]] %or% 10000L)),
-          jobs = suppressWarnings(as.numeric(summary_options[["--jobs"]] %or% 1L)),
-          min_block_tokens = suppressWarnings(as.numeric(summary_options[["--min-block-tokens"]] %or% 8L)),
-          equivalence_levels = equivalence_cli_levels(summary_options[["--equivalence"]])
+          cache = summary_cache_option(options),
+          cache_limit = suppressWarnings(as.numeric(options[["--cache-limit"]] %or% 10000L)),
+          jobs = suppressWarnings(as.numeric(options[["--jobs"]] %or% 1L)),
+          min_block_tokens = suppressWarnings(as.numeric(options[["--min-block-tokens"]] %or% 8L)),
+          equivalence_levels = equivalence_cli_levels(options[["--equivalence"]])
         )
         write_audit(result, output)
       }
@@ -334,4 +290,40 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
       2L
     }
   )
+}
+
+
+parse_audit_cli_options <- function(args, valued, flags = character()) {
+  repeatable <- c("--include", "--exclude")
+  valued <- c(valued, repeatable, "--cache", "--cache-limit", "--jobs",
+              "--max-expansions", "--min-block-tokens", "--equivalence")
+  flags <- c(flags, "--no-cache")
+  options <- list()
+  i <- 1L
+  while (i <= length(args)) {
+    argument <- args[[i]]
+    name <- sub("=.*$", "", argument)
+    inline <- grepl("=", argument, fixed = TRUE)
+    if (!name %in% c(valued, flags)) stop("Unknown option: ", name, call. = FALSE)
+    if (name %in% names(options) && !name %in% repeatable) {
+      stop("Repeated option: ", name, call. = FALSE)
+    }
+    if (name %in% flags) {
+      if (inline) stop("Option takes no value: ", name, call. = FALSE)
+      options[[name]] <- TRUE
+    } else {
+      if (inline) {
+        value <- substring(argument, nchar(name) + 2L)
+      } else {
+        i <- i + 1L
+        if (i > length(args) || startsWith(args[[i]], "--")) {
+          stop("Expected a value for ", name, ".", call. = FALSE)
+        }
+        value <- args[[i]]
+      }
+      options[[name]] <- c(options[[name]], value)
+    }
+    i <- i + 1L
+  }
+  options
 }

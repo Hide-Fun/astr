@@ -757,6 +757,8 @@ R APIの `audit_project(root, cache = file.path(root, ".astr", "cache"))` は、
 
 `check` は既定でプロジェクトの `.astr/cache` を使います。`scan`、`plan`、`baseline` でキャッシュを使う場合は `--cache DIR` を指定します。いずれのコマンドも `--no-cache`、`--cache-limit N`、`--jobs N` を受け付けます。既定は1ワーカー、キャッシュ上限は10,000件です。キャッシュとワーカーの設定は比較条件に含めません。
 
+`scan`、`plan`、`baseline`、`check` では、`--include` と `--exclude` を繰り返し指定できます。その他のオプションは各1回までです。値が `--` で始まるときは `--include=--entry.R` のように `=` で渡します。
+
 1ファイル変更後のキャッシュ付き `check` は、次のコマンドで計測できます。変更しなかったファイルのキャッシュヒット数も記録します。
 
 ```sh

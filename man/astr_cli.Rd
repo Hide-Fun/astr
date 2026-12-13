@@ -43,4 +43,5 @@ The \code{context TARGET} command accepts \code{--audit FILE}
 and \code{--format json|brief}.
 Scan and check accept \code{--cache DIR}, \code{--no-cache},
 \code{--cache-limit N}, and \code{--jobs N}. Tool errors go to standard error.
+Use \code{--option=VALUE} for values beginning with \code{--}. Only include and exclude may repeat.
 }

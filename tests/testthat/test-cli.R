@@ -134,3 +134,25 @@ test_that("the installed command emits JSON, strict status, and separate errors"
     expect_true(file.exists(file.path(failed_output, "audit.json")))
   }
 })
+
+test_that("audit commands share repeatable filters and singleton validation", {
+  root <- project(list("--entry.R" = 'readRDS("input.rds")', "other.R" = 'readRDS("other.rds")'))
+  baseline <- tempfile(fileext = ".json")
+  run <- function(args) {
+    out <- capture.output(status <- astr_cli(args))
+    list(status = status, out = out)
+  }
+  filters <- c("--include=--entry.R", "--exclude", "other.R", "--exclude=unused.R", "--no-cache")
+  scan <- run(c("scan", root, filters))
+  expect_identical(scan$status, 0L)
+  scripts <- jsonlite::fromJSON(paste(scan$out, collapse = "\n"), simplifyVector = FALSE)$scripts
+  expect_identical(vapply(scripts, `[[`, "", "path"), "--entry.R")
+  expect_identical(run(c("plan", root, filters))$status, 0L)
+  expect_identical(run(c("baseline", root, filters, "--output", baseline))$status, 0L)
+  expect_identical(run(c("check", root, filters, "--baseline", baseline))$status, 0L)
+  for (command in c("scan", "plan", "baseline", "check")) {
+    expect_identical(run(c(command, root, "--max-expansions", "10", "--max-expansions=20"))$status, 2L)
+    expect_identical(run(c(command, root, "--cache", "cache", "--no-cache"))$status, 2L)
+    expect_identical(run(c(command, root, "--include", "--no-cache"))$status, 2L)
+  }
+})

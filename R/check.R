@@ -149,28 +149,9 @@ check_audit <- function(
 }
 
 audit_guard_cli <- function(command, root, args) {
-  allowed <- if (command == "baseline") "--output" else {
-    c("--output", "--baseline", "--fail-on")
-  }
-  repeatable <- c("--include", "--exclude")
-  allowed <- c(allowed, repeatable, "--cache", "--cache-limit", "--jobs", "--max-expansions", "--min-block-tokens", "--equivalence")
-  options <- list()
-  i <- 1L
-  while (i <= length(args)) {
-    if (identical(args[[i]], "--no-cache")) {
-      if (isTRUE(options[["--no-cache"]])) stop("Repeated --no-cache.", call. = FALSE)
-      options[["--no-cache"]] <- TRUE
-      i <- i + 1L
-      next
-    }
-    if (i == length(args)) stop("Expected a value for ", args[[i]], ".", call. = FALSE)
-    name <- args[[i]]
-    if (!name %in% allowed || (name %in% names(options) && !name %in% repeatable) || startsWith(args[[i + 1L]], "--")) {
-      stop(sprintf("Invalid or repeated option: %s.", name), call. = FALSE)
-    }
-    options[[name]] <- c(options[[name]], args[[i + 1L]])
-    i <- i + 2L
-  }
+  options <- parse_audit_cli_options(
+    args, valued = c("--output", if (command == "check") c("--baseline", "--fail-on"))
+  )
   output <- options[["--output"]]
   minimum <- suppressWarnings(as.numeric(options[["--min-block-tokens"]] %or% 8L))
   levels <- equivalence_cli_levels(options[["--equivalence"]])
