@@ -273,3 +273,21 @@ test_that("fwrite observes one lazy path and distinguishes append from replaceme
   expect_identical(vapply(writes, `[[`, "", "effect"), c("replace", "append"))
   expect_identical(vapply(writes, `[[`, "", "status"), rep("returned", 2L))
 })
+
+test_that("openxlsx reads observe the forced file argument and preserve workbook inputs", {
+  runtime_macos()
+  skip_if_not_installed("openxlsx")
+  root <- project(list("main.R" = c(
+    'openxlsx::write.xlsx(data.frame(x = 7), "input.xlsx")',
+    'hits <- 0L',
+    'value <- openxlsx::read.xlsx(xlsxF = { hits <- hits + 1L; "input.xlsx" })',
+    'workbook <- openxlsx::loadWorkbook("input.xlsx")',
+    'stopifnot(value$x == 7, hits == 1L, openxlsx::read.xlsx(workbook)$x == 7)',
+    'try(openxlsx::read.xlsx("missing.xlsx"), silent = TRUE)'
+  )))
+  audit <- execute_fixture(root)
+  expect_identical(audit$runtime$runs[[1L]]$status, "succeeded")
+  reads <- Filter(function(op) op$rule == "openxlsx::read.xlsx", audit$runtime$operations)
+  expect_identical(vapply(reads, `[[`, "", "status"), c("returned", "returned", "failed"))
+  expect_identical(lapply(reads, function(op) op$path$value), list("input.xlsx", NULL, "missing.xlsx"))
+})

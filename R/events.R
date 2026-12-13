@@ -885,7 +885,7 @@ integrate_runtime <- function(
     list(
       "Runtime observes supported R API calls during entry evaluation, not arbitrary native or child-process file operations; complete startup and shutdown coverage is not guaranteed.",
       "Successful API return is recorded separately from attempted, failed and incomplete calls; graphics and sink events only report opening an output destination, not completed output.",
-      "Optional package hooks are installed when the target loads readr, readxl or ragg. Reads record the API call, not completion of subsequent lazy materialization. Literal readr data is not treated as a file path.",
+      "Optional package hooks are installed when the target loads a package with supported runtime rules. Reads record the API call, not completion of subsequent lazy materialization. Literal readr data is not treated as a file path.",
       "Supplied path expressions are forced once at the API's normal evaluation point; omitted paths and connection objects may remain unresolved.",
       "The source-expression launcher and wrapped calls preserve tested argument/local-environment behavior, but are not identical to an uninstrumented Rscript invocation.",
       "During observation, the public commandArgs API identifies the workspace entry script and preserves trailing arguments; native process arguments still identify the observer launcher.",

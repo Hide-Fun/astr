@@ -32,7 +32,9 @@ extra_io_rules <- function() {
     "qs::qread" = list("read", "file", c("file", "...")),
     "qs::qsave" = list("write", "file", c("x", "file", "...")),
     "writexl::write_xlsx" = list("write", "path", c("x", "path", "col_names", "format_headers", "use_zip64")),
-    "openxlsx::read.xlsx" = list("read", "xlsxFile", c("xlsxFile", "sheet", "...")),
+    "openxlsx::read.xlsx" = list("read", "xlsxFile", c("xlsxFile", "sheet", "startRow", "colNames",
+      "rowNames", "detectDates", "skipEmptyRows", "skipEmptyCols", "rows", "cols", "check.names",
+      "sep.names", "namedRegion", "na.strings", "fillMergedCells")),
     "openxlsx::write.xlsx" = list("write", "file", c("x", "file", "asTable", "overwrite", "...")),
     "openxlsx::loadWorkbook" = list("read", "file", c("file", "xlsxFile", "isUnzipped", "na.convert")),
     "openxlsx::saveWorkbook" = list("write", "file", c("wb", "file", "overwrite", "returnValue")),
@@ -53,6 +55,7 @@ extra_io_rules <- function() {
       "qs::qread" = "read",
       "qs::qsave" = "replace",
       "writexl::write_xlsx" = "replace",
+      "openxlsx::read.xlsx" = "read",
       "jsonlite::read_json" = "read",
       "jsonlite::write_json" = "replace",
       NULL
