@@ -76,3 +76,22 @@ test_that("successful copies and renames update file versions independently of f
     version$operation_id %in% vapply(members, `[[`, "", "id"), audit$runtime$versions)
   expect_identical(vapply(changes, `[[`, "", "kind"), c("replace", "replace", "delete"))
 })
+
+test_that("recursive unlink observes removed files without following directory symlinks", {
+  runtime_macos()
+  root <- project(list(
+    "main.R" = c(
+      'stopifnot(file.symlink("../retained", "tree/link"))',
+      'stopifnot(unlink("tree", recursive = TRUE) == 0L)',
+      'stopifnot(!dir.exists("tree"), file.exists("retained/keep.txt"))'
+    ),
+    "tree/.hidden" = "hidden",
+    "tree/sub/item.txt" = "contents",
+    "retained/keep.txt" = "retained"
+  ))
+  audit <- execute_fixture(root)
+  expect_identical(audit$runtime$runs[[1L]]$status, "succeeded")
+  deletions <- Filter(function(op) op$effect == "delete", audit$runtime$operations)
+  expect_setequal(vapply(deletions, function(op) basename(op$path$value), ""),
+                  c(".hidden", "item.txt"))
+})

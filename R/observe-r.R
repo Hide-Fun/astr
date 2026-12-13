@@ -394,18 +394,52 @@ new_runtime_observer <- function(job) {
         !rule$argument %in% names(call)) {
       call[[rule$argument]] <- "."
     }
-    deletion_path <- function(path) {
+    deletion_path <- function(path, types = "file") {
       if (is.null(path$reason)) {
         ambiguous <- any(vapply(c("*", "?", "[", "\\"), grepl, logical(1),
                                 x = path$value, fixed = TRUE))
         if (ambiguous || !identical(path$scope, "workspace") ||
-            !identical(path$state$type, "file") ||
+            !path$state$type %in% types ||
             !identical(path$resolved_path, path$match_path) ||
             !identical(Sys.readlink(path$resolved_path), "")) {
           path$reason <- "deletion_target_unconfirmed"
         }
       }
       path
+    }
+    if (rule$operation == "delete" && "recursive" %in% names(call)) {
+      capture_recursive <- function(value) {
+        value <- value
+        if (identical(value, TRUE) && is.null(internal) &&
+            identical(token$path_epoch, state$cwd_epoch)) {
+          pending <- Filter(function(path) is.null(path$reason) &&
+            identical(path$state$type, "directory"), token$delete_roots)
+          seen <- new.env(parent = emptyenv())
+          files <- list()
+          while (length(pending)) {
+            parent <- pending[[length(pending)]]
+            pending[length(pending)] <- NULL
+            if (exists(parent$match_path, envir = seen, inherits = FALSE)) next
+            seen[[parent$match_path]] <- TRUE
+            children <- originals[["base::list.files"]](
+              parent$resolved_path, all.files = TRUE, full.names = TRUE, no.. = TRUE
+            )
+            for (child in children) {
+              path <- deletion_path(runtime_path(child, parent$cwd, job$workspace),
+                                    c("file", "directory"))
+              if (!is.null(path$reason)) next
+              if (identical(path$state$type, "directory")) {
+                pending[[length(pending) + 1L]] <- path
+              } else {
+                files[[length(files) + 1L]] <- path
+              }
+            }
+          }
+          token$delete_paths <- c(token$delete_paths, files)
+        }
+        value
+      }
+      call[["recursive"]] <- as.call(list(capture_recursive, call[["recursive"]]))
     }
     transfer <- rule$runtime_effect == "transfer"
     if (transfer && "to" %in% names(call)) {
@@ -462,6 +496,11 @@ new_runtime_observer <- function(job) {
           })
         }
         if (rule$operation == "delete") {
+          if (is.character(value) && !is.object(value) && "recursive" %in% names(call)) {
+            token$delete_roots <- lapply(unique(value), function(item) {
+              deletion_path(runtime_path(item, getwd(), job$workspace), "directory")
+            })
+          }
           token$path <- deletion_path(token$path)
           if (is.character(value) && !is.object(value) && length(value) > 1L) {
             token$delete_paths <- lapply(unique(value), function(item) {
@@ -550,8 +589,9 @@ new_runtime_observer <- function(job) {
       if (identical(status, "returned") && is.integer(result) &&
           length(result) == 1L && !is.na(result) && !is.null(token$delete_paths) &&
           is.null(internal) && identical(state$cwd_epoch, token$path_epoch)) {
-        for (path in token$delete_paths) {
-          if (!is.null(path$reason)) next
+        candidates <- Filter(function(path) is.null(path$reason), token$delete_paths)
+        paths <- vapply(candidates, `[[`, "", "match_path")
+        for (path in candidates[!duplicated(paths)]) {
           after <- inspect_graph_path(path$resolved_path, job$workspace)
           if (!is.null(after$reason) || !identical(after$match_path, path$match_path) ||
               !identical(after$state$exists, FALSE)) next
