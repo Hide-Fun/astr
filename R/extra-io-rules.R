@@ -49,6 +49,8 @@ extra_io_rules <- function() {
     search <- key %in% c("base::list.files", "base::dir", "base::Sys.glob")
     effect <- switch(key,
       "base::unlink" = "delete",
+      "base::file.copy" = "transfer",
+      "base::file.rename" = "transfer",
       "base::list.files" = "search",
       "base::dir" = "search",
       "base::Sys.glob" = "search",

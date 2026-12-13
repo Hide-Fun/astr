@@ -351,7 +351,7 @@ new_runtime_observer <- function(job) {
       operation = rule$operation,
       resource = rule$resource,
       counts_as_access = is.null(internal) &&
-        !rule$runtime_effect %in% c("control", "device_open", "stream_open", "dataset", "search"),
+        !rule$runtime_effect %in% c("control", "device_open", "stream_open", "dataset", "search", "transfer"),
       source = source,
       call = source_call
     )
@@ -403,6 +403,37 @@ new_runtime_observer <- function(job) {
       }
       path
     }
+    transfer <- rule$runtime_effect == "transfer"
+    if (transfer && "to" %in% names(call)) {
+      capture_destination <- function(value) {
+        value <- value
+        if (is.character(value) && !is.object(value)) {
+          token$transfer_destinations <- lapply(value, runtime_path,
+            cwd = getwd(), workspace = job$workspace)
+          if (rule$operation == "copy" && length(value) == 1L &&
+              identical(token$transfer_destinations[[1L]]$state$type, "directory")) {
+            token$transfer_destinations <- lapply(token$transfer_sources, function(path) {
+              if (is.null(path$value)) return(runtime_path(NULL, getwd(), job$workspace))
+              runtime_path(file.path(value, basename(path$value)), getwd(), job$workspace)
+            })
+          }
+        }
+        value
+      }
+      call[["to"]] <- as.call(list(capture_destination, call[["to"]]))
+    }
+    record_member <- function(path, action, effect, after) {
+      state$operation <- state$operation + 1L
+      member <- operation_start
+      member$id <- paste0(job$run$id, ":operation:", state$operation)
+      member$internal_to <- token$id
+      member$operation <- action
+      member$counts_as_access <- TRUE
+      record("operation_start", member)
+      record("operation_path", list(id = member$id, path = path))
+      record("operation_end", list(id = member$id, status = "returned", message = NULL,
+        effect = effect, path_reason = NULL, after = after))
+    }
     for (argument in intersect(path_arguments, names(call))) {
       capture_path <- function(value, alias = FALSE, file_or_command = FALSE) {
         value <- value
@@ -420,6 +451,11 @@ new_runtime_observer <- function(job) {
         if (ambiguous_input) token$path$reason <- "file_or_command_unresolved"
         if (workbook && isTRUE(token$unzipped)) {
           token$path$reason <- "expanded_workbook_directory"
+        }
+        if (transfer && is.character(value) && !is.object(value)) {
+          token$transfer_sources <- lapply(value, function(item) {
+            deletion_path(runtime_path(item, getwd(), job$workspace))
+          })
         }
         if (rule$operation == "delete") {
           token$path <- deletion_path(token$path)
@@ -504,14 +540,38 @@ new_runtime_observer <- function(job) {
           after <- inspect_graph_path(path$resolved_path, job$workspace)
           if (!is.null(after$reason) || !identical(after$match_path, path$match_path) ||
               !identical(after$state$exists, FALSE)) next
-          state$operation <- state$operation + 1L
-          member <- operation_start
-          member$id <- paste0(job$run$id, ":operation:", state$operation)
-          member$internal_to <- token$id
-          record("operation_start", member)
-          record("operation_path", list(id = member$id, path = path))
-          record("operation_end", list(id = member$id, status = "returned", message = NULL,
-            effect = "delete", path_reason = NULL, after = after$state))
+          record_member(path, "delete", "delete", after$state)
+        }
+      }
+      if (transfer && identical(status, "returned") && is.logical(result) &&
+          length(result) && length(token$transfer_sources) &&
+          length(token$transfer_destinations) == length(result) &&
+          is.null(internal) && identical(state$cwd_epoch, token$path_epoch)) {
+        origins <- rep_len(token$transfer_sources, length(result))
+        targets <- token$transfer_destinations
+        target_keys <- vapply(targets, function(path) path$match_path %or% "", "")
+        origin_keys <- vapply(origins, function(path) path$match_path %or% "", "")
+        repeated <- duplicated(target_keys) | duplicated(target_keys, fromLast = TRUE)
+        disjoint <- !target_keys %in% origin_keys & !origin_keys %in% target_keys
+        for (index in which(result & !repeated & disjoint)) {
+          from <- origins[[index]]
+          to <- targets[[index]]
+          if (!is.null(from$reason) || !is.null(to$reason) ||
+              identical(from$match_path, to$match_path) ||
+              !identical(to$scope, "workspace") ||
+              !identical(to$resolved_path, to$match_path)) next
+          to_after <- inspect_graph_path(to$resolved_path, job$workspace)
+          if (!is.null(to_after$reason) || !identical(to_after$match_path, to$match_path) ||
+              !identical(to_after$state$type, "file") ||
+              !identical(Sys.readlink(to$resolved_path), "")) next
+          from_after <- inspect_graph_path(from$resolved_path, job$workspace)
+          record_member(from, "read", "read", from_after$state)
+          record_member(to, "write", "replace", to_after$state)
+          if (rule$operation == "move" && is.null(from_after$reason) &&
+              identical(from_after$match_path, from$match_path) &&
+              identical(from_after$state$exists, FALSE)) {
+            record_member(from, "delete", "delete", from_after$state)
+          }
         }
       }
       output_hash <- NULL

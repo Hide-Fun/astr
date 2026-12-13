@@ -111,12 +111,12 @@
       "properties": {
         "id": {"type": "string"}, "invocation_id": {"$ref": "#/$defs/nullable_string"}, "target_invocation_id": {"$ref": "#/$defs/nullable_string"},
         "internal_to": {"$ref": "#/$defs/nullable_string"}, "rule": {"type": "string"},
-        "operation": {"enum": ["read", "write", "delete", "working_directory"]}, "resource": {"enum": ["data", "code", "plot", "search", "environment"]},
+        "operation": {"enum": ["read", "write", "delete", "copy", "move", "working_directory"]}, "resource": {"enum": ["data", "code", "plot", "search", "environment"]},
         "counts_as_access": {"type": "boolean"}, "source": {"$ref": "#/$defs/source"}, "call": {"$ref": "#/$defs/nullable_string"},
         "run_id": {"type": "string"}, "pid": {"type": ["integer", "null"]}, "start_sequence": {"type": "integer", "minimum": 1},
         "end_sequence": {"type": ["integer", "null"]}, "status": {"enum": ["returned", "failed", "incomplete"]},
         "path": {"anyOf": [{"$ref": "#/$defs/path"}, {"type": "null"}]}, "path_reason": {"$ref": "#/$defs/nullable_string"},
-        "effect": {"enum": ["unknown", "read", "replace", "append", "delete", "dataset", "search", "device_open", "stream_open", "control"]},
+        "effect": {"enum": ["unknown", "read", "replace", "append", "delete", "transfer", "dataset", "search", "device_open", "stream_open", "control"]},
         "after": {"anyOf": [{"$ref": "#/$defs/state"}, {"type": "null"}]}, "message": {"$ref": "#/$defs/nullable_string"},
         "output_hash": {"type": "string", "pattern": "^[0-9a-f]{32}$"}
       }

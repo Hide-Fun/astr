@@ -146,7 +146,7 @@ read_runtime_events <- function(file, run_ids) {
         !is.na(payload$counts_as_access) &&
         is.character(payload$operation) &&
         length(payload$operation) == 1L &&
-        payload$operation %in% c("read", "write", "delete", "working_directory")
+        payload$operation %in% c("read", "write", "delete", "copy", "move", "working_directory")
     }
     if ("path" %in% required) {
       valid <- valid &&

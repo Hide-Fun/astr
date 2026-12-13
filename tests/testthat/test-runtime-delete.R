@@ -55,3 +55,24 @@ test_that("unlink records confirmed members of a vector after partial failure", 
   versions <- Filter(function(version) version$kind == "delete", audit$runtime$versions)
   expect_identical(vapply(versions, `[[`, "", "operation_id"), vapply(deletions, `[[`, "", "id"))
 })
+
+test_that("successful copies and renames update file versions independently of failed members", {
+  runtime_macos()
+  root <- project(list("main.R" = c(
+    'saveRDS(7, "source.rds")',
+    'dir.create("archive")',
+    'stopifnot(identical(file.copy(c("source.rds", "missing.rds"), "archive"), c(TRUE, FALSE)))',
+    'stopifnot(file.rename("archive/source.rds", "moved.rds"))',
+    'stopifnot(readRDS("moved.rds") == 7, !file.exists("archive/source.rds"))'
+  )))
+  audit <- execute_fixture(root)
+  expect_identical(audit$runtime$runs[[1L]]$status, "succeeded")
+  members <- Filter(function(op) !is.null(op$internal_to) &&
+    op$rule %in% c("base::file.copy", "base::file.rename"), audit$runtime$operations)
+  expect_identical(vapply(members, `[[`, "", "effect"), c("read", "replace", "read", "replace", "delete"))
+  expect_identical(vapply(members, function(op) basename(op$path$value), ""),
+                   c("source.rds", "source.rds", "source.rds", "moved.rds", "source.rds"))
+  changes <- Filter(function(version) version$kind %in% c("replace", "delete") &&
+    version$operation_id %in% vapply(members, `[[`, "", "id"), audit$runtime$versions)
+  expect_identical(vapply(changes, `[[`, "", "kind"), c("replace", "replace", "delete"))
+})
