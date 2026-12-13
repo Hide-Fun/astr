@@ -475,6 +475,7 @@ new_runtime_observer <- function(job) {
         if (is.character(value) && !is.object(value)) {
           token$transfer_destinations <- lapply(value, runtime_path,
             cwd = getwd(), workspace = job$workspace)
+          token$transfer_arguments_to <- token$transfer_destinations
           if (rule$operation == "copy" && length(value) == 1L &&
               identical(token$transfer_destinations[[1L]]$state$type, "directory")) {
             token$transfer_destinations <- lapply(token$transfer_sources, function(path) {
@@ -743,6 +744,12 @@ new_runtime_observer <- function(job) {
         },
         after = destination$state
       )
+      if (transfer) {
+        data$transfer_paths <- list(
+          from = token$transfer_sources %or% list(),
+          to = token$transfer_arguments_to %or% list()
+        )
+      }
       if (!is.null(output_hash)) data$output_hash <- output_hash
       record("operation_end", data)
       if (!is.null(child_invocation)) {

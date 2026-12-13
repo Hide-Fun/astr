@@ -24,6 +24,7 @@
         "effect": {"enum": ["unknown", "read", "replace", "append", "delete", "transfer", "dataset", "search", "device_open", "stream_open", "control"]},
         "path_reason": {"$ref": "#/$defs/nullable_string"}, "operation_id": {"type": "string"},
         "after": {"anyOf": [{"$ref": "runtime.schema.json#/$defs/state"}, {"type": "null"}]},
+        "transfer_paths": {"$ref": "runtime.schema.json#/$defs/transfer_paths"},
         "output_hash": {"type": "string", "pattern": "^[0-9a-f]{32}$"}
       }
     }

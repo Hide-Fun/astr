@@ -105,6 +105,14 @@
         "path": {"anyOf": [{"$ref": "#/$defs/path"}, {"type": "null"}]}
       }
     },
+    "transfer_paths": {
+      "type": "object", "additionalProperties": false,
+      "required": ["from", "to"],
+      "properties": {
+        "from": {"type": "array", "items": {"$ref": "#/$defs/path"}},
+        "to": {"type": "array", "items": {"$ref": "#/$defs/path"}}
+      }
+    },
     "operation": {
       "type": "object", "additionalProperties": false,
       "required": ["id", "invocation_id", "target_invocation_id", "internal_to", "rule", "operation", "resource", "counts_as_access", "source", "call", "run_id", "pid", "start_sequence", "end_sequence", "status", "path", "path_reason", "effect", "after", "message"],
@@ -118,6 +126,7 @@
         "path": {"anyOf": [{"$ref": "#/$defs/path"}, {"type": "null"}]}, "path_reason": {"$ref": "#/$defs/nullable_string"},
         "effect": {"enum": ["unknown", "read", "replace", "append", "delete", "transfer", "dataset", "search", "device_open", "stream_open", "control"]},
         "after": {"anyOf": [{"$ref": "#/$defs/state"}, {"type": "null"}]}, "message": {"$ref": "#/$defs/nullable_string"},
+        "transfer_paths": {"$ref": "#/$defs/transfer_paths"},
         "output_hash": {"type": "string", "pattern": "^[0-9a-f]{32}$"}
       }
     }

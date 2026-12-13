@@ -134,3 +134,18 @@ test_that("directory copies and renames track confirmed regular-file members", {
     c("tree/sub/item.txt", "copies/tree/sub/item.txt", "copies/tree/sub/item.txt",
       "moved/sub/item.txt", "copies/tree/sub/item.txt"))
 })
+
+test_that("transfer calls retain evaluated arguments when no file is written", {
+  runtime_macos()
+  root <- project(list("main.R" = c(
+    'stopifnot(!file.copy("absent.rds", "unused.rds"))',
+    'try(file.copy("absent.rds", stop("destination unavailable")), silent = TRUE)'
+  )))
+  audit <- execute_fixture(root)
+  calls <- Filter(function(op) op$operation == "copy", audit$runtime$operations)
+  expect_identical(vapply(calls, `[[`, "", "status"), c("returned", "failed"))
+  expect_identical(vapply(calls[[1L]]$transfer_paths$from, `[[`, "", "value"), "absent.rds")
+  expect_identical(vapply(calls[[1L]]$transfer_paths$to, `[[`, "", "value"), "unused.rds")
+  expect_length(calls[[2L]]$transfer_paths$to, 0L)
+  expect_false(any(vapply(audit$runtime$versions, function(v) identical(v$kind, "replace"), FALSE)))
+})

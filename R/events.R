@@ -119,6 +119,12 @@ read_runtime_events <- function(file, run_ids) {
     )
     payload <- event$data
     valid <- all(required %in% names(payload))
+    if (event$type == "operation_end" && "transfer_paths" %in% names(payload)) {
+      transfer <- payload$transfer_paths
+      valid <- valid && is.list(transfer) && setequal(names(transfer), c("from", "to")) &&
+        all(vapply(transfer, function(paths) is.list(paths) && is.null(names(paths)) &&
+          all(vapply(paths, is.list, FALSE)), FALSE))
+    }
     if (event$type == "operation_end" && "output_hash" %in% names(payload)) {
       valid <- valid && is.character(payload$output_hash) &&
         length(payload$output_hash) == 1L && !is.na(payload$output_hash) &&
@@ -328,6 +334,7 @@ runtime_records <- function(events, state = new_runtime_records()) {
         operation["message"] <- list(data$message)
         operation["path_reason"] <- list(data$path_reason)
         operation["after"] <- list(data$after)
+        if (!is.null(data$transfer_paths)) operation$transfer_paths <- data$transfer_paths
         if (!is.null(data$output_hash)) operation$output_hash <- data$output_hash
         operation$end_sequence <- event$sequence
         if (exists(key, active, inherits = FALSE)) {
