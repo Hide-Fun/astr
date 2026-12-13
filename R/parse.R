@@ -384,9 +384,12 @@ summarize_script <- function(input, rule_index, limit, levels = character()) {
   })
   identities <- hash_static_identities(identities$definitions, identities$io)
   program <- compile_script_program(tree, analyzed$io, analyzed$io_nodes, rule_index, definition_keys)
+  operands <- stats::setNames(lapply(analyzed$io_nodes, function(id) {
+    sort_keys(all.names(tree$ast(id), unique = TRUE))
+  }), vapply(analyzed$io, `[[`, "", "id"))
   list(
     script = script, io = identities$io, definitions = identities$definitions,
-    program = program, working_directory = input$launch$constants$cwd,
+    program = program, working_directory = input$launch$constants$cwd, operands = operands,
     shadows = shadows,
     symbols = symbols,
     equivalence = equivalence,

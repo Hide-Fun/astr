@@ -103,7 +103,8 @@ inspect_graph_path <- function(path, root, probe = probe_graph_path) {
   )
 }
 
-build_dependency_graph <- function(io, scripts, root, policy = list(), diagnostics = list()) {
+build_dependency_graph <- function(io, scripts, root, policy = list(), diagnostics = list(),
+                                   warnings_only = FALSE) {
   files <- accesses <- dependencies <- findings <- long_evaluations <- list()
   evaluations <- new.env(parent = emptyenv())
   io_keys <- vapply(io, `[[`, "", "key")
@@ -111,6 +112,7 @@ build_dependency_graph <- function(io, scripts, root, policy = list(), diagnosti
   io_index <- list2env(as.list(io_keys), parent = emptyenv())
   access_records <- function(ids) accesses[as.integer(substring(ids, 8L))]
   evaluate <- function(code, access_ids, file_ids, determination, subject_scripts = character()) {
+    if (warnings_only && determination$determination == "not_holds") return(invisible(NULL))
     related_io <- unique(vapply(access_records(access_ids), `[[`, "", "io_id"))
     file_records <- files[as.integer(substring(file_ids, 6L))]
     entities <- c(unlist(mget(related_io, io_index, inherits = FALSE), use.names = FALSE),
@@ -165,6 +167,7 @@ build_dependency_graph <- function(io, scripts, root, policy = list(), diagnosti
     determination = audit_determination("holds"),
     subject_scripts = character()
   ) {
+    if (warnings_only && severity != "warning") return(invisible(NULL))
     evidence <- access_records(access_ids)
     verdict <- evaluate(code, access_ids, file_ids, determination, subject_scripts)
     findings[[length(findings) + 1L]] <<- c(list(
@@ -479,7 +482,7 @@ build_dependency_graph <- function(io, scripts, root, policy = list(), diagnosti
   }
   evaluate_project_policy(
     policy, root, files, reads, writes, dependencies, script_paths, report_policy,
-    uncertain_scripts
+    uncertain_scripts, warnings_only
   )
   ordered_evaluations <- c(as.list(evaluations, all.names = TRUE), long_evaluations)
   list(

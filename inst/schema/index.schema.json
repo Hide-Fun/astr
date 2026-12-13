@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "astr static index receipt 1.0.0",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema_version", "type", "status", "root", "snapshot", "target_code_executed", "scripts", "io", "paths", "unresolved_io", "warnings", "inputs"],
+  "properties": {
+    "schema_version": {"const": "1.0.0"}, "type": {"const": "audit_index"},
+    "status": {"const": "completed"}, "root": {"type": "string"},
+    "snapshot": {"$ref": "audit.schema.json#/$defs/md5"},
+    "target_code_executed": {"const": false},
+    "scripts": {"type": "integer", "minimum": 0},
+    "io": {"type": "integer", "minimum": 0},
+    "paths": {"type": "integer", "minimum": 0},
+    "unresolved_io": {"type": "integer", "minimum": 0},
+    "warnings": {"type": "integer", "minimum": 0},
+    "inputs": {"$ref": "baseline.schema.json#/$defs/comparison_inputs"}
+  }
+}

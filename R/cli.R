@@ -18,7 +18,10 @@
 #' The \code{diff BASE_AUDIT HEAD_AUDIT} command compares saved audits and accepts
 #' \code{--output FILE}. Incompatible inputs return status 2 with JSON reasons.
 #' The \code{baseline ROOT --output FILE} command saves comparison inputs and
-#' findings. The \code{check ROOT} command accepts \code{--baseline FILE},
+#' findings. Use \code{index ROOT} to record a comparison point and
+#' \code{check ROOT --changed} for incremental checks or \code{--full}
+#' to force recomputation. Both commands accept \code{--index-dir DIR}.
+#' The \code{check ROOT} command accepts \code{--baseline FILE},
 #' \code{--fail-on new|any|none} and \code{--output FILE}.
 #' The \code{impact AUDIT file:start-end} command traces affected entities.
 #' Use \code{--diff} to read a patch from standard input, optionally with
@@ -51,11 +54,12 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
           "       astr diff BASE_AUDIT HEAD_AUDIT [--output FILE]\n",
           "       astr diff|impact --git ROOT BASE_REF HEAD_REF [--output FILE]\n",
           "       astr baseline ROOT --output FILE\n",
-          "       astr check ROOT [--baseline FILE] [--fail-on new|any|none] [--output FILE]\n",
+          "       astr index ROOT [--index-dir DIR] [--output FILE]\n",
+          "       astr check ROOT [--changed | --full] [--index-dir DIR] [--baseline FILE] [--fail-on new|any|none] [--output FILE]\n",
           "       astr impact AUDIT (file:start-end ... | --diff) [--base-audit FILE] [--depth N] [--output FILE]\n",
           "       astr context TARGET [--audit FILE] [--format json|brief]\n",
-          "Scan/plan/baseline/check options: --cache DIR | --no-cache, --cache-limit N, --jobs N.\n",
-          "Scan/plan/baseline/check options: --min-block-tokens N, --equivalence L0,L1,L2.\n",
+          "Scan/plan/baseline/index/check options: --cache DIR | --no-cache, --cache-limit N, --jobs N.\n",
+          "Scan/plan/baseline/index/check options: --min-block-tokens N, --equivalence L0,L1,L2.\n",
           "Use --launch FILE to declare launch arguments, directories and path rules.\n",
           "Paths for --include and --exclude are relative to ROOT; both options may repeat. Use --option=VALUE for values starting with --.\n",
           "scan, plan, and visualize do not execute target code. run uses a fresh protected copy on macOS or Linux.\n",
@@ -67,10 +71,10 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
       }
       if (
         length(args) < 2L ||
-          !args[[1L]] %in% c("scan", "plan", "run", "visualize", "diff", "baseline", "check", "impact", "context")
+          !args[[1L]] %in% c("scan", "plan", "run", "visualize", "diff", "baseline", "index", "check", "impact", "context")
       ) {
         stop(
-          "Expected scan, plan, run, visualize, diff, baseline, check, impact, or context. Use --help.",
+          "Expected scan, plan, run, visualize, diff, baseline, index, check, impact, or context. Use --help.",
           call. = FALSE
         )
       }
@@ -80,7 +84,7 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
       }
       if (command == "impact") return(impact_cli(args[-1L]))
       if (command == "context") return(context_cli(args[-1L]))
-      if (command %in% c("baseline", "check")) {
+      if (command %in% c("baseline", "index", "check")) {
         return(audit_guard_cli(command, args[[2L]], args[-c(1L, 2L)]))
       }
       if (command == "diff") {
@@ -189,11 +193,10 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
         valued = c("--output", if (command == "plan") c("--timeout", "--config")),
         flags = "--strict"
       )
-      include <- options[["--include"]] %or% character()
-      exclude <- options[["--exclude"]] %or% character()
+      settings <- static_cli_settings(root, options)
+      exclude <- settings$exclude
       output <- options[["--output"]] %or% ""
       strict <- isTRUE(options[["--strict"]])
-      max_expansions <- suppressWarnings(as.numeric(options[["--max-expansions"]] %or% 100L))
       config_file <- options[["--config"]]
       timeout <- if (!is.null(options[["--timeout"]])) {
         suppressWarnings(as.numeric(options[["--timeout"]]))
@@ -217,6 +220,7 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
           }
         }
       }
+      settings$exclude <- exclude
       if (command == "plan") {
         config <- if (is.null(config_file)) {
           list()
@@ -247,36 +251,11 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
         if (!is.null(timeout)) {
           config$timeout <- timeout
         }
-        plan <- do.call(
-          plan_audit,
-          c(
-            list(
-              root = root,
-              include = include,
-              exclude = exclude,
-              max_expansions = max_expansions,
-              launch = options[["--launch"]],
-              cache = summary_cache_option(options),
-              cache_limit = suppressWarnings(as.numeric(options[["--cache-limit"]] %or% 10000L)),
-              jobs = suppressWarnings(as.numeric(options[["--jobs"]] %or% 1L)),
-              min_block_tokens = suppressWarnings(as.numeric(options[["--min-block-tokens"]] %or% 8L)),
-              equivalence_levels = equivalence_cli_levels(options[["--equivalence"]])
-            ),
-            config
-          )
-        )
+        plan <- do.call(plan_audit, c(settings, config))
         write_plan(plan, output)
         result <- plan$audit
       } else {
-        result <- audit_project(
-          root, include, exclude, max_expansions,
-          launch = options[["--launch"]],
-          cache = summary_cache_option(options),
-          cache_limit = suppressWarnings(as.numeric(options[["--cache-limit"]] %or% 10000L)),
-          jobs = suppressWarnings(as.numeric(options[["--jobs"]] %or% 1L)),
-          min_block_tokens = suppressWarnings(as.numeric(options[["--min-block-tokens"]] %or% 8L)),
-          equivalence_levels = equivalence_cli_levels(options[["--equivalence"]])
-        )
+        result <- do.call(audit_project, settings)
         write_audit(result, output)
       }
       if (

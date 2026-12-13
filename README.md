@@ -47,6 +47,25 @@ astr::write_audit(result, "/path/to/project/.astr/audit.json")
 インストールしたCLIの位置は`system.file("exec", "astr", package = "astr")`で取得できます。
 `exec/`の配置だけでは、シェルの`PATH`には登録されません。
 
+### 編集中の差分チェック
+
+作業前の状態を `index` で一度記録します。編集中は `check --changed`、節目には `check --full` を使います。
+
+```sh
+Rscript --vanilla exec/astr index .
+Rscript --vanilla exec/astr check . --changed
+Rscript --vanilla exec/astr check . --full
+```
+
+- `index` はルート内の全スクリプトを静的に解析します。比較元を更新するのは `index` の明示的な実行時だけです。初期状態の警告を承認する操作は行いません。レビュー済みの警告だけを抑止する場合は、従来どおり `--baseline FILE` を指定します。
+- `--changed` は毎回ファイルを列挙し、ソースの内容と参照先の状態を照合します。未追跡の追加、削除、改名、拡張子のない参照先、ファイルの有無、実パスの変化も確認します。入力データの本体はハッシュ化しません。
+- 変更前の入出力、同名の束縛、構造の一致、`source()` をたどり、変更後の候補が別の経路に接続するとその経路も再計算します。独立した経路の警告は保持します。`meta.nondeterministic.index.recomputed` に再計算範囲、`changes` に作業開始時点からの変化を返します。再計算範囲が空でも未解消の警告は残ります。
+- `--full` は比較元があれば同じ条件で全体を再計算し、なければ通常の `check` を行います。どちらも明示した baseline が警告比較で優先されます。省略時には索引作成後の新しい警告を判定します。全警告で停止する場合は `--fail-on any` を指定します。フラグのない `check` の動作は従来どおりです。
+- 比較元と編集中の差分は既定で `.astr/index/` に、ファイル要約は `.astr/cache/` に保存します。プロジェクト外を使う場合は `--index-dir DIR` と `--cache DIR` を別々に指定できます。`--no-cache` はファイル要約と編集中の差分の再利用・保存を止め、明示した比較元は保持します。
+- ルート、ツール、R、OS、規則、policy、起動宣言、解析条件は両方でそろえます。比較元が欠けた場合や互換性がない場合、`--changed` は終了コード2で停止します。編集中の差分が壊れた場合は固定した比較元から再計算します。
+
+R API は `index_audit(root)` と `check_audit(root, changed = TRUE)`、`check_audit(root, full = TRUE)` です。出力形式は[索引の作成結果](inst/schema/index.schema.json)と[差分チェック](inst/schema/indexed-check.schema.json)に定義しています。詳細な根拠とHTMLには従来の `scan` と `visualize` を使います。
+
 ### 実行計画と実行
 
 `plan`で対象と順序を保存し、`run`を明示したときに実行します。

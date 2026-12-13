@@ -1,0 +1,195 @@
+# The base is an explicit comparison point. The head stores only changed
+# components, can be discarded, and never advances the comparison point.
+.astr_index_version <- 1L
+.astr_agent_schema <- "1.0.0"
+
+index_directory <- function(root, directory) {
+  if (!is.character(directory) || length(directory) != 1L || is.na(directory) || !nzchar(directory)) {
+    stop("Specify a local index directory.", call. = FALSE)
+  }
+  if (!grepl("^/|^[A-Za-z]:", directory)) directory <- file.path(getwd(), directory)
+  physical <- inspect_graph_path(directory, root)
+  if (physical$identity == "unresolved" || isTRUE(physical$state$type == "file")) {
+    stop("Could not resolve the index directory.", call. = FALSE)
+  }
+  path <- physical$match_path
+  if (is_within(path, root) && !is_within(path, file.path(root, ".astr"))) {
+    stop("Place the index under .astr or outside the project.", call. = FALSE)
+  }
+  if (is_within(directory, root) && !is_within(path, root)) {
+    stop("The index directory cannot follow a project link outside the project.", call. = FALSE)
+  }
+  path
+}
+
+index_file <- function(directory, name) {
+  file <- file.path(directory, paste0(name, ".jsonl"))
+  link <- Sys.readlink(file)
+  if ((!is.na(link) && nzchar(link)) || dir.exists(file)) {
+    stop("Invalid index file. Do not use symbolic links for index files.", call. = FALSE)
+  }
+  file
+}
+
+# The first line protects the exact bytes of the second, independently of
+# simplifications made by the JSON decoder. Never deserialize project code.
+write_index <- function(directory, name, data) {
+  if (!dir.exists(directory) && !dir.create(directory, recursive = TRUE, mode = "0700")) {
+    stop("Could not create the index directory.", call. = FALSE)
+  }
+  file <- index_file(directory, name)
+  payload <- json_document_text(data, pretty = FALSE)
+  checksum <- astr_hash(payload)[[1L]]
+  header <- list(version = .astr_index_version, md5 = checksum)
+  temporary <- tempfile(".astr-index-", tmpdir = directory)
+  on.exit(unlink(temporary), add = TRUE)
+  writeLines(c(json_document_text(header, pretty = FALSE), payload), temporary, useBytes = TRUE)
+  if (!file.rename(temporary, file)) stop("Could not publish the index.", call. = FALSE)
+  checksum
+}
+
+read_index <- function(directory, name = "base") {
+  file <- index_file(directory, name)
+  if (!file.exists(file)) {
+    if (name == "head") return(NULL)
+    stop("Missing comparison index. Run 'astr index ROOT' before editing.", call. = FALSE)
+  }
+  result <- tryCatch({
+    lines <- readLines(file, n = 3L, encoding = "UTF-8", warn = FALSE)
+    stopifnot(length(lines) == 2L)
+    header <- yyjsonr::read_json_str(lines[[1L]])
+    stopifnot(identical(header$version, .astr_index_version),
+              identical(header$md5, astr_hash(lines[[2L]])[[1L]]))
+    data <- yyjsonr::read_json_str(
+      lines[[2L]], obj_of_arrs_to_df = FALSE, arr_of_objs_to_df = FALSE,
+      arr_of_arrs_to_matrix = FALSE
+    )
+    stopifnot(is.list(data), is.list(data$parts), is.list(data$warnings))
+    list(data = data, checksum = header$md5)
+  }, error = function(e) NULL)
+  if (is.null(result) && name == "base") {
+    stop("Damaged or incompatible comparison index. Restore it or explicitly re-index.", call. = FALSE)
+  }
+  result
+}
+
+index_contract <- function(session) {
+  # Compare the full conditions, including a changed policy, before using
+  # any snapshot. Worker count and cache location have no semantic effect.
+  astr_hash(key_components(
+    session$root, .astr_version, .astr_summary_version, .astr_rule_version,
+    session$inputs
+  ))[[1L]]
+}
+
+index_strings <- function(x) as.character(unlist(x, use.names = FALSE))
+
+index_flatten <- function(parts, field) {
+  unlist(lapply(parts, function(part) part[[field]]), recursive = FALSE, use.names = FALSE) %or% list()
+}
+
+index_script_hashes <- function(root, paths) {
+  if (!length(paths)) return(character())
+  files <- file.path(root, paths)
+  link <- Sys.readlink(files)
+  normal <- suppressWarnings(normalizePath(files, winslash = "/", mustWork = FALSE))
+  ok <- (is.na(link) | !nzchar(link)) & startsWith(normal, paste0(root, "/")) &
+    !dir.exists(files) & file.exists(files)
+  hashes <- rep(NA_character_, length(paths))
+  if (any(ok)) hashes[ok] <- unname(tools::md5sum(files[ok]))
+  stats::setNames(hashes, paths)
+}
+
+# Recheck physical identities on every request, including missing inputs,
+# aliases, changes to ancestors and absolute paths outside the inventory.
+# No contents of input datasets are read.
+index_probes <- function(paths, root) {
+  if (!length(paths)) return(list())
+  cache <- new.env(parent = emptyenv())
+  probe <- function(path) {
+    if (nchar(path, type = "bytes") > 10000L) return(probe_graph_path(path))
+    value <- cache[[path]]
+    if (is.null(value)) {
+      value <- probe_graph_path(path)
+      cache[[path]] <- value
+    }
+    value
+  }
+  stats::setNames(lapply(paths, function(path) {
+    file <- inspect_graph_path(path, root, probe)
+    list(key = file_key(file$match_path, file$identity == "unresolved"),
+         signature = key_components(file$identity, file$match_path, file$reason, file$state))
+  }), paths)
+}
+
+index_reverse <- function(parts) {
+  labels <- lapply(parts, function(x) index_strings(x$labels))
+  keys <- index_strings(labels)
+  if (!length(keys)) return(list())
+  groups <- split(rep(names(parts), lengths(labels)), keys)
+  groups[order(enc2utf8(names(groups)), method = "radix")]
+}
+
+index_neighbours <- function(reverse, labels) {
+  if (!length(labels)) return(character())
+  index_strings(reverse[unique(labels)])
+}
+
+index_closure <- function(snapshot, seeds) {
+  seen <- frontier <- sort_keys(seeds)
+  while (length(frontier)) {
+    labels <- index_strings(lapply(snapshot$parts[frontier], function(x) x$labels))
+    frontier <- setdiff(index_neighbours(snapshot$reverse, labels), seen)
+    seen <- c(seen, frontier)
+  }
+  sort_keys(seen)
+}
+
+# An overlay replaces whole components. A disappeared script has no row
+# in the replacement, so detached readers and writers cannot leak through.
+index_merge <- function(base, update, selected) {
+  kept <- base$parts[setdiff(names(base$parts), selected)]
+  parts <- c(kept, update$parts)
+  parts <- parts[sort_keys(names(parts))]
+  unaffected <- Filter(function(w) !any(index_strings(w$scripts) %in% selected), base$warnings)
+  warnings <- c(unname(unaffected), update$warnings)
+  key <- vapply(warnings, function(x) x$key, "")
+  watched <- sort_keys(index_strings(lapply(parts, function(x) x$watch)))
+  probes <- base$probes
+  probes[names(update$probes)] <- update$probes
+  list(
+    contract = base$contract, listed = update$listed, parts = parts,
+    warnings = warnings[order(enc2utf8(key), method = "radix")],
+    probes = probes[watched], reverse = index_reverse(parts)
+  )
+}
+
+index_delta <- function(base, head) {
+  scripts <- sort_keys(union(names(base$parts), names(head$parts)))
+  changed <- scripts[vapply(scripts, function(script) {
+    old <- base$parts[[script]]$script
+    new <- head$parts[[script]]$script
+    !identical(old, new)
+  }, logical(1))]
+  paths <- sort_keys(union(names(base$probes), names(head$probes)))
+  files <- paths[vapply(paths, function(path) {
+    !identical(base$probes[[path]]$signature, head$probes[[path]]$signature)
+  }, logical(1))]
+  list(scripts = changed, paths = files)
+}
+
+index_dirty <- function(session, snapshot) {
+  paths <- names(snapshot$parts)
+  listed <- session$inventory$scripts
+  old <- index_strings(snapshot$listed)
+  hashes <- index_script_hashes(session$root, paths)
+  modified <- paths[vapply(paths, function(path) {
+    is.na(hashes[[path]]) || !identical(hashes[[path]], snapshot$parts[[path]]$script$md5)
+  }, logical(1))]
+  probes <- index_probes(names(snapshot$probes), session$root)
+  files <- names(probes)[vapply(names(probes), function(path) {
+    !identical(probes[[path]]$signature, snapshot$probes[[path]]$signature)
+  }, logical(1))]
+  readers <- if (length(files)) index_neighbours(snapshot$reverse, paste0("path:", files))
+  sort_keys(c(modified, setdiff(listed, old), setdiff(old, listed), readers))
+}

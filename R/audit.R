@@ -92,6 +92,22 @@ audit_project <- function(
   min_block_tokens = 8L,
   equivalence_levels = character(), launch = NULL
 ) {
+  session <- static_session(root, include, exclude, max_expansions, cache, cache_limit, jobs,
+                            min_block_tokens, equivalence_levels, launch)
+  assemble_audit(session, static_facts(session))
+}
+
+static_session <- function(
+  root = ".",
+  include = character(),
+  exclude = character(),
+  max_expansions = 100L,
+  cache = NULL,
+  cache_limit = 10000L,
+  jobs = 1L,
+  min_block_tokens = 8L,
+  equivalence_levels = character(), launch = NULL
+) {
   if (
     !is.character(root) ||
       length(root) != 1L ||
@@ -178,8 +194,41 @@ audit_project <- function(
       launch = if (!is.null(spec)) list(root = root, hash = spec$hash)
     ))
   }
+  inputs <- list(
+    astr_version = .astr_version,
+    schema_version = .astr_audit_schema,
+    key_version = .astr_key_version,
+    r_version = as.character(getRversion()),
+    os = unname(Sys.info()[["sysname"]]),
+    hash_algorithm = "md5",
+    rules_hash = rules_hash,
+    policy_hash = policy$hash,
+    parameters = parameters,
+    sources = list()
+  )
+  list(
+    root = root, include = include, exclude = exclude, inventory = inventory,
+    inputs = inputs, parameters = parameters, rule_index = rule_index,
+    project_rules = project_rules, policy = policy, spec = spec, levels = levels,
+    cache = cache, cache_config = cache_config, jobs = jobs
+  )
+}
+
+# Selection is internal to incremental checks. Public scans always start
+# from the entire inventory, including untracked and archived scripts.
+static_facts <- function(session, selected = NULL) {
+  root <- session$root
+  inventory <- session$inventory
+  rule_index <- session$rule_index
+  max_expansions <- session$parameters$max_expansions
+  cache_config <- session$cache_config
+  spec <- session$spec
+  levels <- session$levels
+  jobs <- session$jobs
+  exclude <- session$exclude
   cache_records <- list()
-  pending <- sort(unique(inventory$scripts), method = "radix")
+  listed <- sort(unique(inventory$scripts), method = "radix")
+  pending <- if (is.null(selected)) listed else intersect(listed, selected)
   scripts <- summaries <- list()
   io <- definitions <- list()
   diagnostics <- inventory$diagnostics
@@ -278,7 +327,9 @@ audit_project <- function(
       }
     }
   }
-  if (length(setdiff(names(spec$profiles), seen))) {
+  required <- names(spec$profiles)
+  if (!is.null(selected)) required <- intersect(required, selected)
+  if (length(setdiff(required, seen))) {
     stop("A launch script was not discovered in the audit scope.", call. = FALSE)
   }
   if (length(scripts)) {
@@ -290,6 +341,8 @@ audit_project <- function(
   if (!is.null(cache_config)) {
     prune_summary_cache(cache_config)
   }
+  project_rules <- session$project_rules
+  rules <- project_rules$rules
   io <- finalize_static_identities(io)
   symbols <- join_script_symbols(summaries, scripts, root, max_expansions)
   derived <- derive_io_rules(summaries, definitions, io, symbols$index, max_expansions)
@@ -300,38 +353,57 @@ audit_project <- function(
   )
   io <- joined$io
   diagnostics <- joined$diagnostics
-  relationships <- build_dependency_graph(io, scripts, root, policy$data, diagnostics)
   symbol_results <- build_symbol_findings(symbols, definitions)
-  equivalence <- join_equivalence(summaries, min_block_tokens, policy$data$forbid_equivalence, levels)
-  findings <- c(relationships$findings, symbol_results$findings, joined$findings, equivalence$findings)
-  evaluations <- c(relationships$evaluations, symbol_results$evaluations, joined$evaluations,
-                   equivalence$evaluations)
+  equivalence <- join_equivalence(summaries, session$parameters$min_block_tokens,
+                                  session$policy$data$forbid_equivalence, levels)
+  list(
+    scripts = scripts, definitions = definitions, io = io, diagnostics = diagnostics,
+    symbols = symbols$index, derived_rules = derived$rules,
+    equivalence = equivalence[c("classes", "excluded")],
+    findings = c(symbol_results$findings, joined$findings, equivalence$findings),
+    evaluations = c(symbol_results$evaluations, joined$evaluations, equivalence$evaluations),
+    summaries = if (!is.null(selected) || isTRUE(session$indexing)) summaries,
+    cache_records = cache_records
+  )
+}
+
+audit_meta <- function(session, facts) {
+  jobs <- session$jobs
+  cache_config <- session$cache_config
+  cache_records <- facts$cache_records
+  list(nondeterministic = c(
+      list(jobs = jobs),
+      if (!is.null(cache_config)) {
+        list(cache = list(directory = session$cache, limit = session$cache_config$limit, scripts = cache_records))
+      }
+    ))
+}
+
+assemble_audit <- function(session, facts, traversal = TRUE) {
+  root <- session$root
+  policy <- session$policy
+  inventory <- session$inventory
+  scripts <- facts$scripts
+  definitions <- facts$definitions
+  diagnostics <- facts$diagnostics
+  io <- facts$io
+  inputs <- session$inputs
+  inputs$sources <- lapply(scripts, function(script) script[c("key", "md5")])
+  relationships <- build_dependency_graph(io, scripts, root, policy$data, diagnostics)
+  findings <- c(relationships$findings, facts$findings)
+  evaluations <- c(relationships$evaluations, facts$evaluations)
   evaluations <- evaluations[order(
     enc2utf8(vapply(evaluations, `[[`, "", "key")), method = "radix"
   )]
   traversal_input <- list(scripts = scripts, definitions = definitions, io = io,
-                          symbols = symbols$index, graph = relationships$graph)
-  traversal <- build_traversal_index(traversal_input, context_owner_index(traversal_input))
+                          symbols = facts$symbols, graph = relationships$graph)
+  traversal <- if (traversal) {
+    build_traversal_index(traversal_input, context_owner_index(traversal_input))
+  }
   list(
     schema_version = .astr_audit_schema,
-    inputs = list(
-      astr_version = .astr_version,
-      schema_version = .astr_audit_schema,
-      key_version = .astr_key_version,
-      r_version = as.character(getRversion()),
-      os = unname(Sys.info()[["sysname"]]),
-      hash_algorithm = "md5",
-      rules_hash = rules_hash,
-      policy_hash = policy$hash,
-      parameters = parameters,
-      sources = lapply(scripts, function(script) script[c("key", "md5")])
-    ),
-    meta = list(nondeterministic = c(
-      list(jobs = jobs),
-      if (!is.null(cache_config)) {
-        list(cache = list(directory = cache, limit = cache_limit, scripts = cache_records))
-      }
-    )),
+    inputs = inputs,
+    meta = audit_meta(session, facts),
     tool = list(
       name = "astr",
       version = .astr_version,
@@ -342,19 +414,19 @@ audit_project <- function(
     status = "completed",
     root = root,
     configuration = list(
-      include = as.list(include),
-      exclude = as.list(exclude),
+      include = as.list(session$include),
+      exclude = as.list(session$exclude),
       working_directory = root,
       encoding = "UTF-8",
-      max_expansions = max_expansions,
-      min_block_tokens = min_block_tokens
+      max_expansions = session$parameters$max_expansions,
+      min_block_tokens = session$parameters$min_block_tokens
     ),
     files = inventory$files,
     scripts = unname(scripts),
     definitions = definitions,
-    equivalence = equivalence[c("classes", "excluded")],
-    symbols = symbols$index,
-    derived_rules = derived$rules,
+    equivalence = facts$equivalence,
+    symbols = facts$symbols,
+    derived_rules = facts$derived_rules,
     exclusions = inventory$exclusions,
     io = io,
     diagnostics = diagnostics,

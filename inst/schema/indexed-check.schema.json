@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "astr indexed check 1.0.0",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema_version", "type", "status", "snapshot", "changes", "exit_code", "fail_on", "reasons", "warnings", "blocking_warning_count", "meta"],
+  "properties": {
+    "schema_version": {"const": "1.0.0"}, "type": {"const": "indexed_check"},
+    "snapshot": {"$ref": "audit.schema.json#/$defs/md5"},
+    "changes": {"type": "object", "additionalProperties": false,
+      "required": ["scripts", "paths"], "properties": {
+        "scripts": {"$ref": "audit.schema.json#/$defs/strings"},
+        "paths": {"$ref": "audit.schema.json#/$defs/strings"}
+      }
+    },
+    "status": {"$ref": "check.schema.json#/properties/status"},
+    "exit_code": {"$ref": "check.schema.json#/properties/exit_code"},
+    "fail_on": {"$ref": "check.schema.json#/properties/fail_on"},
+    "reasons": {"$ref": "check.schema.json#/properties/reasons"},
+    "warnings": {"$ref": "check.schema.json#/properties/warnings"},
+    "blocking_warning_count": {"$ref": "check.schema.json#/properties/blocking_warning_count"},
+    "meta": {"$ref": "audit.schema.json#/properties/meta"}
+  }
+}

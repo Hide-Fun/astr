@@ -34,7 +34,10 @@ Visualize prints the HTML output path.
 The \code{diff BASE_AUDIT HEAD_AUDIT} command compares saved audits and accepts
 \code{--output FILE}. Incompatible inputs return status 2 with JSON reasons.
 The \code{baseline ROOT --output FILE} command saves comparison inputs and
-findings. The \code{check ROOT} command accepts \code{--baseline FILE},
+findings. Use \code{index ROOT} to record a comparison point and
+\code{check ROOT --changed} for incremental checks or \code{--full}
+to force recomputation. Both commands accept \code{--index-dir DIR}.
+The \code{check ROOT} command accepts \code{--baseline FILE},
 \code{--fail-on new|any|none} and \code{--output FILE}.
 The \code{impact AUDIT file:start-end} command traces affected entities.
 Use \code{--diff} to read a patch from standard input, optionally with
