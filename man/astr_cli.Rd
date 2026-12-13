@@ -20,6 +20,9 @@ The function does not terminate the R session.
 Accepts \code{scan ROOT}, optionally followed by \code{--output FILE},
 repeatable \code{--include PATH} and \code{--exclude PATH},
 \code{--max-expansions N}, and \code{--strict}.
+Use \code{infer ROOT} for automatic entry points and invocation candidates,
+\code{unresolved ROOT [--target SCRIPT]} for remaining alternatives and
+\code{validate-declarations ROOT --launch FILE} to check source evidence.
 The \code{plan ROOT} command also accepts \code{--timeout SECONDS} and
 \code{--config FILE}; config fields are order, skip, settings, timeout, rscript,
 library_paths, and entrypoints_only. Neither scan nor plan executes target code.

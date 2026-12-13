@@ -3,6 +3,15 @@
   "title": "astr static launch declarations 1.0.0",
   "type": "object", "additionalProperties": false, "required": ["settings"],
   "properties": {
+    "evidence": {"type": "object", "minProperties": 1, "additionalProperties": {
+      "type": "object", "additionalProperties": false, "required": ["script", "line", "md5", "reason"],
+      "properties": {
+        "script": {"type": "string", "minLength": 1}, "line": {"type": "integer", "minimum": 1},
+        "md5": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
+        "definition_hash": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
+        "reason": {"type": "string", "minLength": 1}
+      }
+    }},
     "settings": {
       "type": "object", "minProperties": 1, "additionalProperties": {
         "type": "object", "additionalProperties": false,

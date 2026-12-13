@@ -45,7 +45,11 @@ test_that("launch declarations resolve paths without executing any target", {
   expect_length(Filter(function(x) length(x$producers) > 0L, cold$graph$dependencies), 1L)
   expect_false(cold$coverage$target_code_executed)
   expect_false(dir.exists(file.path(root, "figures")))
-  expect_length(audit_project(root, cache = cache)$scripts, 2L)
+  auto <- audit_project(root, cache = cache)
+  expect_setequal(vapply(auto$scripts, function(x) x$path, ""),
+                  c("scripts/main.R", "scripts/config", "consumer.R"))
+  expect_false(any(vapply(auto$io, function(x) startsWith(x$rule, "launch::"), logical(1))))
+  expect_identical(auto$io[[2L]]$path$anchored_path, file.path(root, "relative.txt"))
   plan <- plan_audit(root, launch = settings, cache = cache)
   run <- Filter(function(x) x$script == "scripts/main.R", plan$runs)[[1L]]
   expect_identical(run$args, list("report"))

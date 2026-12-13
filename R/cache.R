@@ -1,5 +1,5 @@
 # Increment when changes invalidate existing file summaries.
-.astr_summary_version <- 24L
+.astr_summary_version <- 25L
 
 new_summary_cache <- function(directory, limit, rules_hash, parameters) {
   context <- key_components(
@@ -94,6 +94,7 @@ make_summary_worker <- function(root, rule_index, limit, cache, levels = charact
   }
   function(relative) {
     input <- read_script_input(relative, root)
+    input$root <- root
     input$launch <- spec$profiles[[relative]]
     index <- if (is.null(input$launch)) rule_index else launch_index
     cached_script_summary(input, index, limit, cache, levels)
@@ -115,4 +116,41 @@ summary_cache_option <- function(options, default = NULL) {
     return(NULL)
   }
   cache %or% default
+}
+
+# The second pass joins multiple scripts. Its key includes the ordered
+# selection (including extensionless sources), inventory and launch context.
+# Only the existence of marker files is consulted outside those inputs.
+cached_inference <- function(summaries, links, io, session) {
+  cache <- session$cache_config
+  compute <- function() infer_project(summaries, links, io, session)
+  if (is.null(cache) || !any(vapply(summaries, function(x) !is.null(x$entry), logical(1))) ||
+      any(vapply(summaries, function(x) x$script$status != "parsed", logical(1)))) return(compute())
+  key <- astr_hash(key_components("inference", cache$context, session$inventory$scripts,
+    lapply(summaries, function(x) x$script[c("path", "md5")]), links,
+    vapply(io, function(x) x$id, "")))[[1L]]
+  directory <- file.path(cache$directory, cache$context)
+  file <- file.path(directory, paste0(key, ".rds"))
+  if (file.exists(file)) {
+    hit <- tryCatch({
+      saved <- suppressWarnings(readRDS(file))
+      if (identical(saved$key, key) && is.list(saved$result$report) &&
+          is.list(saved$result$io) && is.character(saved$paths) &&
+          identical(saved$present, file.exists(saved$paths))) saved$result
+    }, error = function(e) NULL)
+    if (!is.null(hit)) return(hit)
+  }
+  result <- compute()
+  if (!dir.exists(directory) || length(result$report$failures)) return(result)
+  paths <- index_strings(result$report$watch)
+  tryCatch({
+    physical <- inspect_graph_path(directory, cache$directory)
+    if (!identical(physical$match_path, directory)) return(result)
+    tmp <- tempfile(".inference-", tmpdir = directory)
+    on.exit(unlink(tmp), add = TRUE)
+    saveRDS(list(key = key, result = result, paths = paths, present = file.exists(paths)),
+            tmp, compress = FALSE)
+    suppressWarnings(file.rename(tmp, file))
+  }, error = function(e) NULL)
+  result
 }

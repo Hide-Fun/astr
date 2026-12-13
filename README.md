@@ -952,9 +952,43 @@ unified diff の追加行には変更後の監査、削除行には変更前の�
 
 このファイルで追加した規則は静的監査で使います。形式は [rules.schema.json](inst/schema/rules.schema.json) で定義しています。導出規則と一致したI/Oは1件にまとめ、両方の根拠を `rule_evidence` に記録します。食い違う場合は `rule_conflict` を `undetermined` とし、どちらの規則も確定した依存の根拠に使いません。規則の変更後は、既存のbaselineを更新する前に差分を確認してください。
 
+### 起動条件を推論して足りない情報を調べる
+
+```sh
+astr infer . --output .astr/inferred.json
+astr unresolved . --target scripts/main.R --output .astr/gaps.json
+astr validate-declarations . --launch .astr/agent.json
+astr index . --launch .astr/agent.json
+astr check . --changed --launch .astr/agent.json
+```
+
+通常の静的解析でも自動推論が働きます。`infer` は認識した入口、絶対パスの変数、参照したマーカー、起動経路、関数の呼び出し元、推論の失敗を返します。推論結果は実行計画の引数には追加しません。規則が変わったため、旧版のインデックスと比較用ベースラインは更新が必要です。
+
+- Rscript の `--file=` を `grep`、`sub` で取り出す式から入口を認識します。親ディレクトリをたどって固定名のマーカーを探す定型処理は、プロジェクト内だけを確認します。マーカーの追加と削除はキャッシュと差分確認に反映します。
+- 名前付きベクトルやリストの名前、有限のループ、文字列の結合、単純な接頭辞や部分文字列の条件を追います。未知の関数が保持中の変数を間接的に変更しないと仮定した絶対パスの候補には、`when` に `inferred Rscript` が付きます。動的代入、再帰、展開上限、データや一時領域に依存するパスには未解決が残ります。
+- 関数内の入出力は定義側に残します。呼び出し元でパスが具体化した場合は別の候補を追加し、`infer` の `specializations` で元の入出力 ID と対応させます。`unresolved` で定義側の残件と、呼び出し元ですでに情報が得られた箇所を区別できます。
+- `system2` から Rscript と Quarto の起動候補を取り出します。引数を固定の一覧と照合する分岐はプロファイル別に示します。インデックスは起動対象の R スクリプトも関連先に含めます。外部コマンドの実行や Quarto 内部での入出力は未確認です。
+
+エージェントはコードだけで決まらない条件だけを `--launch` に補います。次は引数なしの起動を選ぶ例です。`md5` は `infer` の `scripts` から転記します。
+
+```json
+{
+  "settings": {"scripts/main.R": {"args": []}},
+  "evidence": {
+    "scripts/main.R": {
+      "script": "scripts/main.R", "line": 17,
+      "md5": "0123456789abcdef0123456789abcdef",
+      "reason": "17行目の引数なしの分岐を対象にする"
+    }
+  }
+}
+```
+
+`evidence` を付けると全項目に根拠が必要です。関数には関数名をキーにして定義元のファイル、開始行、`definitions` の `content_hash` を `definition_hash` として指定します。検査はソースのハッシュ、行の範囲、関数定義、仮引数、検出した入出力操作の整合を確認します。理由の正しさやパステンプレートの意味はエージェントが確認します。古い根拠は通常の解析でも拒否します。従来の根拠なしの宣言は引き続き使えますが、`validate-declarations` では受け付けません。
+
 ### 起動条件とプロジェクト固有のパス
 
-`scan`、`plan`、`baseline`、`index`、`check`、現在のプロジェクトへの `context` に `--launch FILE` を指定すると、対象スクリプトを実行せずに、指定した起動条件と関数の規則を使えます。R API の `launch` には同じローカル JSON のパスか名前付きリストを渡します。指定を省くと従来どおりルートを起点に解析します。
+`scan`、`plan`、`baseline`、`index`、`check`、現在のプロジェクトへの `context` に `--launch FILE` を指定すると、対象スクリプトを実行せずに、指定した起動条件と関数の規則を使えます。R API の `launch` には同じローカル JSON のパスか名前付きリストを渡します。指定を省くとプロジェクトルートを起点に起動条件を推論します。
 
 ```json
 {

@@ -64,7 +64,9 @@ followed. Fixed, in-root source references can add extensionless scripts.
 
 Tracks simple assignments, supported base string functions, correlated branches,
 finite for loops, and local path helpers consisting of pure supported expressions.
-Unknown calls invalidate tracked values and the working directory. Eligible top-level
+Unknown calls invalidate base flow values and the working directory. A separate
+bounded pass for Rscript entries infers absolute paths from calls, assuming
+unknown calls do not secretly mutate retained bindings. Eligible top-level
 literal source calls propagate bindings when the evaluation environment and final state
 are known. Supported native and magrittr pipelines propagate path arguments.
 Unsupported pipeline forms, replacement

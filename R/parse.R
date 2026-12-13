@@ -347,6 +347,12 @@ summarize_script <- function(input, rule_index, limit, levels = character()) {
     FALSE
   }
   shadows <- bound_names(ast)
+  automatic <- infer_entry(ast, input$root, relative, shadows, limit)
+  if (!is.null(automatic)) {
+    if (is.null(input$launch)) input$launch <- automatic
+    else input$launch$bindings <- c(input$launch$bindings,
+      automatic$bindings[setdiff(names(automatic$bindings), names(input$launch$bindings))])
+  }
   pipe_binding <- "..astr_pipe_value.."
   if (any(data$token == "SPECIAL" & data$text == "%>%")) {
     used_names <- all.names(ast, unique = TRUE)
@@ -389,6 +395,7 @@ summarize_script <- function(input, rule_index, limit, levels = character()) {
   }), vapply(analyzed$io, `[[`, "", "id"))
   list(
     script = script, io = identities$io, definitions = identities$definitions,
+    entry = automatic, inference_text = if (!is.null(automatic) || length(identities$definitions)) text,
     program = program, working_directory = input$launch$constants$cwd, operands = operands,
     shadows = shadows,
     symbols = symbols,

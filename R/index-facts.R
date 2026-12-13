@@ -70,7 +70,7 @@ index_labels <- function(session, facts) {
   watch <- stats::setNames(lapply(scripts, function(script) {
     summary <- facts$summaries[[script]]
     sort_keys(c(
-      index_source_paths(summary, session$root),
+      facts$inference$watch[[script]], index_source_paths(summary, session$root),
       index_strings(lapply(per_script[[script]], index_io_paths))
     ))
   }), scripts)
@@ -185,6 +185,8 @@ index_projection <- function(session, facts, links, warnings_only = TRUE) {
                                   "file_unreadable", "source_not_followed", "source_not_available",
                                   "source_excluded")]
     signatures <- vapply(unknown, function(x) key_components(x$code, x$expression), "")
+    routes <- Filter(function(r) identical(r$script, path), facts$inference$routes)
+    children <- index_strings(lapply(routes, function(r) r$target))
     records <- lapply(io[[path]], function(record) {
       index_io(record, links$probes, record$id %in% unresolved,
                summary$operands[[record$id]], owners[[record$id]])
@@ -198,7 +200,7 @@ index_projection <- function(session, facts, links, warnings_only = TRUE) {
       )),
       sources = lapply(sources[[path]], function(x) x[c("target", "reason", "location")]),
       io = records,
-      edges = index_edges(records, imported[[path]], definitions[[path]], calls[[path]]),
+      routes = routes, edges = index_edges(records, union(imported[[path]], children), definitions[[path]], calls[[path]]),
       diagnostics = length(issues), unknown = as.list(astr_hash(signatures))
     )
   }), scripts)

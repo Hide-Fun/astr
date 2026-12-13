@@ -4,6 +4,9 @@
 #' Accepts \code{scan ROOT}, optionally followed by \code{--output FILE},
 #' repeatable \code{--include PATH} and \code{--exclude PATH},
 #' \code{--max-expansions N}, and \code{--strict}.
+#' Use \code{infer ROOT} for automatic entry points and invocation candidates,
+#' \code{unresolved ROOT [--target SCRIPT]} for remaining alternatives and
+#' \code{validate-declarations ROOT --launch FILE} to check source evidence.
 #' The \code{plan ROOT} command also accepts \code{--timeout SECONDS} and
 #' \code{--config FILE}; config fields are order, skip, settings, timeout, rscript,
 #' library_paths, and entrypoints_only. Neither scan nor plan executes target code.
@@ -56,6 +59,7 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
           "       astr diff BASE_AUDIT HEAD_AUDIT [--output FILE]\n",
           "       astr diff|impact --git ROOT BASE_REF HEAD_REF [--output FILE]\n",
           "       astr baseline ROOT --output FILE\n",
+          "       astr infer ROOT | unresolved ROOT [--target SCRIPT] | validate-declarations ROOT --launch FILE\n",
           "       astr index ROOT [--index-dir DIR] [--output FILE]\n",
           "       astr check ROOT [--changed | --full] [--index-dir DIR] [--intent FILE] [--baseline FILE] [--fail-on new|any|none] [--output FILE]\n",
           "       astr impact AUDIT (file:start-end ... | --diff) [--base-audit FILE] [--depth N] [--output FILE]\n",
@@ -72,6 +76,9 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
           sep = ""
         )
         return(0L)
+      }
+      if (length(args) >= 2L && args[[1L]] %in% c("infer", "unresolved", "validate-declarations")) {
+        return(inference_cli(args[[1L]], args[[2L]], args[-c(1L, 2L)]))
       }
       if (
         length(args) < 2L ||

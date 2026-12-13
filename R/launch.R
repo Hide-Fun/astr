@@ -82,7 +82,7 @@ launch_expand <- function(template, values, limit) {
 launch_declaration <- function(launch, root, limit, rules) {
   if (is.null(launch)) return(NULL)
   data <- declaration_input(launch, "launch")
-  declaration_fields(data, c("settings", "path_helpers", "wrappers"), "settings", "launch")
+  declaration_fields(data, c("settings", "path_helpers", "wrappers", "evidence"), "settings", "launch")
   if (!length(data$settings)) stop("Specify at least one launch script.", call. = FALSE)
   for (group in names(data)) declaration_fields(data[[group]], names(data[[group]]), label = group)
   reserved <- c("root", "script", "cwd")
@@ -166,7 +166,8 @@ launch_declaration <- function(launch, root, limit, rules) {
       bindings = bindings, helpers = helpers
     )
   }
-  list(profiles = profiles, wrappers = wrappers, hash = astr_hash(key_components(data))[[1L]])
+  if (!is.null(data$evidence)) check_evidence(data, root, rules)
+  list(profiles = profiles, wrappers = wrappers, evidence = data$evidence, hash = astr_hash(key_components(data))[[1L]])
 }
 
 launch_plan_settings <- function(spec, settings) {
@@ -217,6 +218,7 @@ launch_value <- function(expr, identity, profile, recur, limit, env, shadows) {
   helper <- if (is.null(identity$package)) profile$helpers[[name]]
   if (!is.null(helper)) return(launch_paths(expr, helper, profile, recur, limit))
   args <- as.list(expr)[-1L]
+  if (name == "commandArgs" && isTRUE(profile$automatic)) return(unknown_value("undeclared_args"))
   if (name == "commandArgs" && length(args) == 1L && isTRUE(args[[1L]]) &&
       (is.null(names(args)) || identical(names(args), "trailingOnly"))) {
     if (length(profile$args) > limit || sum(nchar(profile$args, type = "bytes")) > 1048576) {

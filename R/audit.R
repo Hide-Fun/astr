@@ -1,7 +1,7 @@
 .astr_version <- "0.0.10"
 .astr_audit_schema <- "0.5.0"
 .astr_key_version <- 2L
-.astr_rule_version <- "7"
+.astr_rule_version <- "8"
 .astr_plan_schema <- "0.4.2"
 .astr_event_schema <- "0.4.2"
 
@@ -40,7 +40,9 @@
 #'
 #' Tracks simple assignments, supported base string functions, correlated branches,
 #' finite for loops, and local path helpers consisting of pure supported expressions.
-#' Unknown calls invalidate tracked values and the working directory. Eligible top-level
+#' Unknown calls invalidate base flow values and the working directory. A separate
+#' bounded pass for Rscript entries infers absolute paths from calls, assuming
+#' unknown calls do not secretly mutate retained bindings. Eligible top-level
 #' literal source calls propagate bindings when the evaluation environment and final state
 #' are known. Supported native and magrittr pipelines propagate path arguments.
 #' Unsupported pipeline forms, replacement
@@ -161,7 +163,7 @@ static_session <- function(
   rule_inputs <- if (length(project_rules$explicit)) {
     list(rules = rules, explicit = as.list(project_rules$explicit))
   } else rules
-  rules_hash <- astr_hash(key_components(rule_inputs))[[1L]]
+  rules_hash <- astr_hash(key_components(.astr_rule_version, rule_inputs))[[1L]]
   if (!is.null(cache)) {
     if (!is.character(cache) || length(cache) != 1L || is.na(cache) || !nzchar(cache)) {
       stop("cache must be a directory path.", call. = FALSE)
@@ -191,7 +193,7 @@ static_session <- function(
     }
     cache_config <- new_summary_cache(cache, as.integer(cache_limit), rules_hash, list(
       max_expansions = max_expansions, equivalence_levels = as.list(levels),
-      launch = if (!is.null(spec)) list(root = root, hash = spec$hash)
+      root = root, launch = if (!is.null(spec)) list(root = root, hash = spec$hash)
     ))
   }
   inputs <- list(
@@ -345,9 +347,6 @@ static_facts <- function(session, selected = NULL, prepared = NULL) {
       method = "radix"
     )]
   }
-  if (!is.null(cache_config) && !expanding) {
-    prune_summary_cache(cache_config)
-  }
   project_rules <- session$project_rules
   rules <- project_rules$rules
   io <- finalize_static_identities(io)
@@ -358,14 +357,16 @@ static_facts <- function(session, selected = NULL, prepared = NULL) {
     c(rules, spec$wrappers), root, max_expansions, derived$sites,
     c(project_rules$explicit, names(spec$wrappers))
   )
-  io <- joined$io
+  inferred <- cached_inference(summaries, symbols$index$source_links, joined$io, session)
+  if (!is.null(cache_config) && !expanding) prune_summary_cache(cache_config)
+  io <- inferred$io
   diagnostics <- joined$diagnostics
   symbol_results <- build_symbol_findings(symbols, definitions)
   equivalence <- join_equivalence(summaries, session$parameters$min_block_tokens,
                                   session$policy$data$forbid_equivalence, levels)
   list(
     scripts = scripts, definitions = definitions, io = io, diagnostics = diagnostics,
-    symbols = symbols$index, derived_rules = derived$rules,
+    inference = inferred$report, symbols = symbols$index, derived_rules = derived$rules,
     equivalence = equivalence[c("classes", "excluded")],
     findings = c(symbol_results$findings, joined$findings, equivalence$findings),
     evaluations = c(symbol_results$evaluations, joined$evaluations, equivalence$evaluations),
@@ -448,7 +449,7 @@ assemble_audit <- function(session, facts, traversal = TRUE) {
       dependency_graph = "static_candidates",
       limitations = list(
         "Unqualified calls assume standard function bindings unless shadowed in the file.",
-        "Unknown calls invalidate tracked values and the working directory.",
+        "The base flow invalidates values on unknown calls. Inferred Rscript paths assume no hidden mutation of retained bindings.",
         "Only bounded branches, finite for loops, and pure local path helpers are interpreted.",
         "Bindings are imported only from a top-level literal source with a statically resolved environment and final state.",
         "Unsupported pipe forms, replacement assignments, and while/repeat loops remain unresolved.",
