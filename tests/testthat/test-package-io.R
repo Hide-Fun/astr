@@ -426,3 +426,59 @@ test_that("openxlsx reports verified writes and preserves overwrite errors", {
   ids <- vapply(writes, `[[`, "", "id")
   expect_identical(sum(vapply(audit$runtime$versions, function(v) !is.null(v$operation_id) && v$operation_id %in% ids, FALSE)), 2L)
 })
+
+test_that("Parquet records replacement and reading of the generated version", {
+  runtime_macos()
+  skip_if_not_installed("arrow")
+  root <- project(list("main.R" = c(
+    'arrow::write_parquet(data.frame(value = 7L), "data.parquet")',
+    'stopifnot(arrow::read_parquet("data.parquet")$value == 7L)',
+    'try(arrow::read_parquet("missing.parquet"), silent = TRUE)'
+  )))
+  audit <- execute_fixture(root)
+  expect_identical(audit$runtime$runs[[1L]]$status, "succeeded")
+  parquet <- Filter(function(op) op$rule %in% c("arrow::write_parquet", "arrow::read_parquet") &&
+    op$counts_as_access, audit$runtime$operations)
+  expect_identical(vapply(parquet, `[[`, "", "status"), c("returned", "returned", "failed"))
+  write <- Filter(function(v) identical(v$operation_id, parquet[[1L]]$id), audit$runtime$versions)
+  expect_identical(vapply(write, `[[`, "", "kind"), "replace")
+  read <- Filter(function(edge) identical(edge$operation_id, parquet[[2L]]$id),
+                 audit$runtime$dependencies)
+  expect_identical(read[[1L]]$candidate_version_ids, list(write[[1L]]$id))
+})
+
+test_that("writexl records the requested workbook and a failed destination", {
+  runtime_macos()
+  skip_if_not_installed("writexl")
+  root <- project(list("main.R" = c(
+    'writexl::write_xlsx(data.frame(value = 7L), "out.xlsx")',
+    'try(writexl::write_xlsx(data.frame(value = 8L), "missing/out.xlsx"), silent = TRUE)',
+    'stopifnot(file.exists("out.xlsx"))'
+  )))
+  audit <- execute_fixture(root)
+  expect_identical(audit$runtime$runs[[1L]]$status, "succeeded")
+  writes <- Filter(function(op) op$rule == "writexl::write_xlsx", audit$runtime$operations)
+  expect_identical(vapply(writes, function(op) op$path$value, ""), c("out.xlsx", "missing/out.xlsx"))
+  expect_identical(vapply(writes, `[[`, "", "status"), c("returned", "failed"))
+})
+
+test_that("qs reads the version produced by qsave", {
+  platform <- Sys.info()[["sysname"]]
+  skip_if(!platform %in% c("Darwin", "Linux"))
+  if (platform == "Linux") skip_if(Sys.which("bwrap") == "" || Sys.which("python3") == "")
+  skip_if_not_installed("qs")
+  root <- project(list("main.R" = c(
+    'qs::qsave(7L, "out.qs")',
+    'stopifnot(qs::qread("out.qs") == 7L)'
+  )))
+  audit <- execute_fixture(root)
+  expect_identical(audit$runtime$runs[[1L]]$status, "succeeded")
+  operations <- Filter(function(op) startsWith(op$rule, "qs::") && op$counts_as_access,
+                       audit$runtime$operations)
+  expect_identical(vapply(operations, `[[`, "", "effect"), c("replace", "read"))
+  written <- Filter(function(version) identical(version$operation_id, operations[[1L]]$id),
+                    audit$runtime$versions)
+  dependencies <- Filter(function(edge) identical(edge$operation_id, operations[[2L]]$id),
+                         audit$runtime$dependencies)
+  expect_identical(dependencies[[1L]]$candidate_version_ids, list(written[[1L]]$id))
+})

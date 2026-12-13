@@ -20,7 +20,7 @@ paths <- function(result) {
 runtime_macos <- function() {
   skip_if(
     Sys.info()[["sysname"]] != "Darwin",
-    "Runtime protection currently requires macOS"
+    "This fixture is exercised on macOS"
   )
 }
 execute_fixture <- function(root, ...) {
