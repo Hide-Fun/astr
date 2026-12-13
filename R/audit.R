@@ -235,14 +235,18 @@ static_facts <- function(session, selected = NULL, prepared = NULL) {
   seen <- character()
   expanding <- !is.null(prepared)
   if (!expanding) prepared <- new.env(parent = emptyenv())
-  worker <- make_summary_worker(root, rule_index, max_expansions, cache_config, levels, spec)
+  worker_args <- list(root = root, rule_index = rule_index, limit = max_expansions,
+                      cache = cache_config, levels = levels, spec = spec)
+  worker <- do.call(make_summary_worker, worker_args, quote = TRUE)
   cluster <- NULL
   tasks <- if (jobs > 1L) setdiff(pending, ls(prepared, all.names = TRUE))
   if (length(tasks) > 1L) {
     if (.Platform$OS.type == "windows") {
-      cluster <- parallel::makePSOCKcluster(min(jobs, length(tasks)))
+      cluster <- parallel::makePSOCKcluster(min(jobs, length(tasks)), rscript_args = "--vanilla")
       on.exit(parallel::stopCluster(cluster), add = TRUE)
       entries <- parallel::parLapply(cluster, tasks, worker)
+    } else if (isNamespaceLoaded("processx")) {
+      entries <- isolated_summaries(tasks, min(jobs, length(tasks)), worker_args)
     } else {
       entries <- parallel::mclapply(tasks, worker, mc.cores = min(jobs, length(tasks)))
     }
