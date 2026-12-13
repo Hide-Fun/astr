@@ -340,3 +340,22 @@ test_that("Arrow file APIs trace reads and writes with one counted access per ca
   ))
   expect_identical(vapply(operations, `[[`, "", "effect"), c(rep("replace", 3L), rep("read", 7L)))
 })
+
+test_that("Arrow CSV writes capture either destination argument without forcing a conflict", {
+  runtime_macos()
+  skip_if_not_installed("arrow")
+  root <- project(list("main.R" = c(
+    'x <- data.frame(x = 7L)',
+    'hits <- 0L',
+    'arrow::write_csv_arrow(x, sink = { hits <- hits + 1L; "sink.csv" })',
+    'arrow::write_csv_arrow(x, file = { hits <- hits + 1L; "file.csv" })',
+    'error <- tryCatch(arrow::write_csv_arrow(x, sink = stop("forced"), file = stop("forced")), error = conditionMessage)',
+    'stopifnot(hits == 2L, file.exists("sink.csv", "file.csv"), !grepl("forced", error, fixed = TRUE))'
+  )))
+  audit <- execute_fixture(root)
+  expect_identical(audit$runtime$runs[[1L]]$status, "succeeded")
+  writes <- Filter(function(op) op$rule == "arrow::write_csv_arrow", audit$runtime$operations)
+  expect_identical(lapply(writes, function(op) op$path$value), list("sink.csv", "file.csv", NULL))
+  expect_identical(vapply(writes, `[[`, "", "status"), c("returned", "returned", "failed"))
+  expect_identical(sum(vapply(audit$runtime$versions, function(x) x$kind == "replace", FALSE)), 2L)
+})

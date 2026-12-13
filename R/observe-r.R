@@ -380,7 +380,11 @@ new_runtime_observer <- function(job) {
       }
       call[["isUnzipped"]] <- as.call(list(capture_unzipped, call[["isUnzipped"]]))
     }
-    path_arguments <- if (workbook) c(rule$argument, "xlsxFile") else rule$argument
+    path_arguments <- switch(key,
+      "openxlsx::loadWorkbook" = c(rule$argument, "xlsxFile"),
+      "arrow::write_csv_arrow" = c(rule$argument, "file"),
+      rule$argument
+    )
     for (argument in intersect(path_arguments, names(call))) {
       capture_path <- function(value, alias = FALSE) {
         value <- value
