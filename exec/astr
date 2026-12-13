@@ -5,8 +5,19 @@ entry <- sub(
   grep("^--file=", commandArgs(), value = TRUE)[[1L]]
 )
 package_root <- dirname(dirname(normalizePath(entry, mustWork = TRUE)))
+args <- commandArgs(trailingOnly = TRUE)
 if (file.exists(file.path(package_root, "R", "audit.R"))) {
   # Development checkout: load only astr's own code, never the target project.
+  # An indexed command usually exits before compiling the sourced functions
+  # pays off. Respect explicit R settings and leave installed bytecode alone.
+  flags <- sub("=.*$", "", args)
+  incremental <- identical(args[1L], "check") && !"--full" %in% flags &&
+    any(c("--changed", "--intent") %in% flags)
+  focused <- identical(args[1L], "context") && !"--audit" %in% flags &&
+    !any(c("json", "brief", "--format=json", "--format=brief") %in% args)
+  if ((incremental || focused) && !nzchar(Sys.getenv("R_ENABLE_JIT"))) {
+    invisible(compiler::enableJIT(0L))
+  }
   implementation <- new.env(parent = baseenv())
   implementation$.astr_package_root <- package_root
   for (file in sort(
@@ -26,4 +37,4 @@ if (file.exists(file.path(package_root, "R", "audit.R"))) {
     envir = loadNamespace("astr", lib.loc = dirname(package_root))
   )
 }
-quit(save = "no", status = main(commandArgs(trailingOnly = TRUE)))
+quit(save = "no", status = main(args))

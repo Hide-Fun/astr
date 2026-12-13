@@ -24,6 +24,7 @@ test_that("incremental checks account for both sides of a detached handoff and c
   current <- assert_index_matches(root, expected = 1L)
   expect_identical(unlist(current$changes$scripts), "make.R")
   expect_setequal(unlist(current$meta$nondeterministic$index$recomputed), c("make.R", "use.R", "archive/old.R"))
+  expect_identical(unname(cache_status(current)["make.R"]), "miss")
   expect_setequal(vapply(current$warnings, function(x) x$code, ""), c("multiple_writer_candidates", "missing_input"))
   again <- assert_index_matches(root, expected = 1L)
   expect_length(again$meta$nondeterministic$index$recomputed, 0L)

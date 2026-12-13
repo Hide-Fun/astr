@@ -1,5 +1,15 @@
 finding_codes <- function(result) vapply(result$findings, `[[`, "", "code")
 
+test_that("cycle screening matches strong components with parallel and disconnected edges", {
+  dag <- rbind(c("b", "a"), c("c", "b"), c("c", "b"), c("a", "z"), c("f", "d"))
+  expect_null(cycle_membership(dag))
+  for (extra in list(c("a", "c"), c("f", "f"), c("d", "f"), c("z", "b"))) {
+    edges <- rbind(dag, extra)
+    graph <- igraph::graph_from_edgelist(edges, directed = TRUE)
+    expect_identical(cycle_membership(edges), igraph::components(graph, mode = "strong")$membership)
+  }
+})
+
 test_that("dependencies preserve every writer and keep existing state separate", {
   root <- project(list(
     "make.R" = 'saveRDS(x, "fit.rds")',

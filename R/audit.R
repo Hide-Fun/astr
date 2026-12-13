@@ -216,7 +216,7 @@ static_session <- function(
 
 # Selection is internal to incremental checks. Public scans always start
 # from the entire inventory, including untracked and archived scripts.
-static_facts <- function(session, selected = NULL) {
+static_facts <- function(session, selected = NULL, prepared = NULL) {
   root <- session$root
   inventory <- session$inventory
   rule_index <- session$rule_index
@@ -233,23 +233,25 @@ static_facts <- function(session, selected = NULL) {
   io <- definitions <- list()
   diagnostics <- inventory$diagnostics
   seen <- character()
-  prepared <- new.env(parent = emptyenv())
+  expanding <- !is.null(prepared)
+  if (!expanding) prepared <- new.env(parent = emptyenv())
   worker <- make_summary_worker(root, rule_index, max_expansions, cache_config, levels, spec)
   cluster <- NULL
-  if (jobs > 1L && length(pending) > 1L) {
+  tasks <- if (jobs > 1L) setdiff(pending, ls(prepared, all.names = TRUE))
+  if (length(tasks) > 1L) {
     if (.Platform$OS.type == "windows") {
-      cluster <- parallel::makePSOCKcluster(min(jobs, length(pending)))
+      cluster <- parallel::makePSOCKcluster(min(jobs, length(tasks)))
       on.exit(parallel::stopCluster(cluster), add = TRUE)
-      entries <- parallel::parLapply(cluster, pending, worker)
+      entries <- parallel::parLapply(cluster, tasks, worker)
     } else {
-      entries <- parallel::mclapply(pending, worker, mc.cores = min(jobs, length(pending)))
+      entries <- parallel::mclapply(tasks, worker, mc.cores = min(jobs, length(tasks)))
     }
     for (i in seq_along(entries)) {
       entry <- entries[[i]]
       if (!is.list(entry) || is.null(entry$summary)) {
-        stop("File summary worker failed: ", pending[[i]], call. = FALSE)
+        stop("File summary worker failed: ", tasks[[i]], call. = FALSE)
       }
-      assign(pending[[i]], entry, prepared)
+      assign(tasks[[i]], entry, prepared)
     }
   }
   while (length(pending)) {
@@ -262,7 +264,8 @@ static_facts <- function(session, selected = NULL) {
     entry <- get0(relative, prepared, inherits = FALSE)
     if (is.null(entry)) {
       entry <- worker(relative)
-    } else {
+      if (expanding) assign(relative, entry, prepared)
+    } else if (!expanding) {
       rm(list = relative, envir = prepared)
     }
     if (!is.null(cache_config)) {
@@ -338,7 +341,7 @@ static_facts <- function(session, selected = NULL) {
       method = "radix"
     )]
   }
-  if (!is.null(cache_config)) {
+  if (!is.null(cache_config) && !expanding) {
     prune_summary_cache(cache_config)
   }
   project_rules <- session$project_rules

@@ -103,6 +103,36 @@ inspect_graph_path <- function(path, root, probe = probe_graph_path) {
   )
 }
 
+# Discard vertices with no incoming edges in topological order. On a DAG
+# this proves that no component can contain a cycle without loading igraph
+# into a short-lived CLI process. Parallel edges count separately.
+cycle_membership <- function(edges) {
+  nodes <- unique(c(edges))
+  n <- length(nodes)
+  from <- match(edges[, 1L], nodes)
+  to <- match(edges[, 2L], nodes)
+  adjacent <- split(to, factor(from, levels = seq_len(n)))
+  degree <- tabulate(to, nbins = n)
+  queue <- integer(n)
+  ready <- which(!degree)
+  tail <- length(ready)
+  queue[seq_len(tail)] <- ready
+  for (i in seq_len(n)) {
+    if (i > tail) {
+      graph <- igraph::graph_from_edgelist(edges, directed = TRUE)
+      return(igraph::components(graph, mode = "strong")$membership)
+    }
+    for (target in adjacent[[queue[[i]]]]) {
+      degree[[target]] <- degree[[target]] - 1L
+      if (!degree[[target]]) {
+        tail <- tail + 1L
+        queue[[tail]] <- target
+      }
+    }
+  }
+  NULL
+}
+
 build_dependency_graph <- function(io, scripts, root, policy = list(), diagnostics = list(),
                                    warnings_only = FALSE) {
   files <- accesses <- dependencies <- findings <- long_evaluations <- list()
@@ -427,10 +457,11 @@ build_dependency_graph <- function(io, scripts, root, policy = list(), diagnosti
     }
   }
   cycles <- list()
-  if (length(arcs)) {
+  membership <- if (length(arcs)) {
     edges <- do.call(rbind, lapply(arcs, function(x) c(x$from, x$to)))
-    graph <- igraph::graph_from_edgelist(edges, directed = TRUE)
-    membership <- igraph::components(graph, mode = "strong")$membership
+    cycle_membership(edges)
+  }
+  if (length(membership)) {
     groups <- lapply(
       split(names(membership), membership),
       sort,

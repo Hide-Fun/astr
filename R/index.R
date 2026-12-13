@@ -51,14 +51,17 @@ index_refresh <- function(session, previous, dirty, full) {
   # new path aliases, wrappers or symbol bindings. Expand until no previous
   # component touches any of the newly resolved facts.
   selected <- index_closure(previous, dirty)
+  # The joins can change as the scope grows. File-local summaries do not.
+  prepared <- new.env(parent = emptyenv())
   repeat {
-    facts <- static_facts(session, selected)
+    facts <- static_facts(session, selected, prepared)
     links <- index_labels(session, facts)
     discovered <- c(names(links$labels),
                     index_neighbours(previous$reverse, index_strings(links$labels)))
     if (all(discovered %in% selected)) break
     selected <- index_closure(previous, c(selected, discovered))
   }
+  if (!is.null(session$cache_config)) prune_summary_cache(session$cache_config)
   update <- index_projection(session, facts, links)
   list(snapshot = index_merge(previous, update, selected), facts = facts,
        selected = selected, mode = "incremental")

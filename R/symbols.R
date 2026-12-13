@@ -237,10 +237,11 @@ join_script_symbols <- function(summaries, scripts, root, limit) {
     symbol_source_sites(summaries[[path]]$program, path, root, scripts)
   }), paths)
   known_sites <- Filter(function(site) is.null(site$reason), unlist(sites, recursive = FALSE))
-  if (length(known_sites)) {
+  membership <- if (length(known_sites)) {
     edges <- do.call(rbind, lapply(known_sites, function(site) c(site$script, site$target)))
-    graph <- igraph::graph_from_edgelist(edges, directed = TRUE)
-    membership <- igraph::components(graph, mode = "strong")$membership
+    cycle_membership(edges)
+  }
+  if (length(membership)) {
     sites <- lapply(sites, function(records) lapply(records, function(site) {
       if (is.null(site$reason) && membership[[site$script]] == membership[[site$target]]) {
         site$reason <- "source_cycle"
