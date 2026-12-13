@@ -21,7 +21,7 @@
         "counts_as_access": {"type": "boolean"}, "source": {"$ref": "runtime.schema.json#/$defs/source"},
         "call": {"$ref": "#/$defs/nullable_string"}, "path": {"$ref": "runtime.schema.json#/$defs/path"},
         "status": {"enum": ["succeeded", "returned", "failed"]}, "message": {"$ref": "#/$defs/nullable_string"},
-        "effect": {"enum": ["unknown", "read", "replace", "append", "delete", "device_open", "stream_open", "control"]},
+        "effect": {"enum": ["unknown", "read", "replace", "append", "delete", "dataset", "device_open", "stream_open", "control"]},
         "path_reason": {"$ref": "#/$defs/nullable_string"}, "operation_id": {"type": "string"},
         "after": {"anyOf": [{"$ref": "runtime.schema.json#/$defs/state"}, {"type": "null"}]},
         "output_hash": {"type": "string", "pattern": "^[0-9a-f]{32}$"}

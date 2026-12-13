@@ -63,6 +63,8 @@ extra_io_rules <- function() {
       "arrow::write_ipc_file" = "replace",
       "arrow::write_ipc_stream" = "replace",
       "arrow::write_csv_arrow" = "replace",
+      "arrow::open_dataset" = "dataset",
+      "arrow::write_dataset" = "dataset",
       "qs::qread" = "read",
       "qs::qsave" = "replace",
       "writexl::write_xlsx" = "replace",

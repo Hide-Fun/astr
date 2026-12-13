@@ -353,7 +353,7 @@ new_runtime_observer <- function(job) {
         operation = rule$operation,
         resource = rule$resource,
         counts_as_access = is.null(internal) &&
-          !rule$runtime_effect %in% c("control", "device_open", "stream_open"),
+          !rule$runtime_effect %in% c("control", "device_open", "stream_open", "dataset"),
         source = source,
         call = source_call
       )

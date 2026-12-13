@@ -359,3 +359,21 @@ test_that("Arrow CSV writes capture either destination argument without forcing 
   expect_identical(vapply(writes, `[[`, "", "status"), c("returned", "returned", "failed"))
   expect_identical(sum(vapply(audit$runtime$versions, function(x) x$kind == "replace", FALSE)), 2L)
 })
+
+test_that("Arrow Dataset records scope without fabricating component file operations", {
+  runtime_macos()
+  skip_if_not_installed("arrow")
+  root <- project(list("main.R" = c(
+    'arrow::write_dataset(data.frame(x = 7L), "dataset")',
+    'ds <- arrow::open_dataset("dataset")',
+    'stopifnot(inherits(ds, "Dataset"), length(list.files("dataset")) == 1L)'
+  )))
+  audit <- execute_fixture(root)
+  expect_identical(audit$runtime$runs[[1L]]$status, "succeeded")
+  operations <- Filter(function(op) op$effect == "dataset", audit$runtime$operations)
+  expect_identical(vapply(operations, function(op) op$path$value, ""), rep("dataset", 2L))
+  expect_identical(vapply(operations, `[[`, "", "operation"), c("write", "read"))
+  expect_false(any(vapply(operations, `[[`, FALSE, "counts_as_access")))
+  paths <- vapply(audit$runtime$files, `[[`, "", "logical_path")
+  expect_false(any(grepl("/dataset(/|$)", paths)))
+})
