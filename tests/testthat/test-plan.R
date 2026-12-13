@@ -12,7 +12,7 @@ test_that("planning orders unique top-level dependencies without executing targe
   expect_length(plan$ordering$used_dependency_ids, 1L)
   expect_false(file.exists(file.path(root, "fit.rds")))
   expect_false(file.exists(file.path(root, "old.txt")))
-  expect_equal(plan$execution$protection, "macos_write_restricted")
+  expect_equal(plan$execution$protection, astr:::runtime_plan_protection())
   expect_equal(plan$execution$startup_flags, list("--vanilla"))
   expect_identical(plan_audit(root), plan)
 })

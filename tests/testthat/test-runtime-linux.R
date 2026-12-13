@@ -23,14 +23,15 @@ test_that("Linux timeout stops child processes before the next entry", {
   skip_if(Sys.which("bwrap") == "" || Sys.which("python3") == "")
   root <- project(list(
     "first.R" = c(
-      'system2("sh", c("-c", shQuote("sleep 4; touch child-survived")), wait = FALSE)',
+      'system2("env", c("-i", "sh", "-c", shQuote("touch child-started; sleep 5; touch child-survived")), wait = FALSE)',
       'Sys.sleep(30)'
     ),
-    "second.R" = c('Sys.sleep(4)', 'stopifnot(!file.exists("child-survived"))')
+    "second.R" = c('Sys.sleep(5)', 'stopifnot(!file.exists("child-survived"))')
   ))
   plan <- plan_audit(root, order = c("first.R", "second.R"))
-  plan$runs[[1L]]$timeout_seconds <- 2
+  plan$runs[[1L]]$timeout_seconds <- 3
   result <- run_audit(plan, tempfile("astr-linux-timeout-"))
   expect_identical(vapply(result$runtime$runs, `[[`, "", "status"), c("timed_out", "succeeded"))
+  expect_true(file.exists(file.path(result$runtime$workspace, "child-started")))
   expect_false(file.exists(file.path(result$runtime$workspace, "child-survived")))
 })
