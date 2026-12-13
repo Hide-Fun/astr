@@ -309,6 +309,7 @@ new_runtime_observer <- function(job) {
     } else {
       rule$runtime_effect
     }
+    if (rule$operation == "delete") token$effect <- "unknown"
     token$rule <- key
     internal <- NULL
     callers <- names(originals)[vapply(
@@ -374,6 +375,17 @@ new_runtime_observer <- function(job) {
           template = isTRUE(rule$template),
           literal_input = isTRUE(rule$literal_input)
         )
+        if (rule$operation == "delete" && is.null(token$path$reason)) {
+          path <- token$path
+          ambiguous <- any(vapply(c("*", "?", "[", "\\"), grepl, logical(1),
+                                  x = path$value, fixed = TRUE))
+          if (ambiguous || !identical(path$scope, "workspace") ||
+              !identical(path$state$type, "file") ||
+              !identical(path$resolved_path, path$match_path) ||
+              !identical(Sys.readlink(path$resolved_path), "")) {
+            token$path$reason <- "deletion_target_unconfirmed"
+          }
+        }
         # sink(NULL) closes a diversion; connection sinks (including
         # capture.output's textConnection) do not supply a file path.
         if (
@@ -416,7 +428,7 @@ new_runtime_observer <- function(job) {
       call[["append"]] <- as.call(list(capture_append, call[["append"]]))
     }
     call[[1L]] <- original
-    finish <- function(status, message = NULL) {
+    finish <- function(status, message = NULL, result = NULL) {
       if (
         !is.null(token$path) &&
           isTRUE(token$path$relative) &&
@@ -429,6 +441,13 @@ new_runtime_observer <- function(job) {
         NULL
       } else {
         inspect_graph_path(token$path$resolved_path, job$workspace)
+      }
+      if (rule$operation == "delete" && identical(status, "returned") &&
+          identical(result, 0L) && !is.null(token$path) &&
+          is.null(token$path$reason) && is.null(destination$reason) &&
+          identical(destination$match_path, token$path$match_path) &&
+          identical(destination$state$exists, FALSE)) {
+        token$effect <- "delete"
       }
       output_hash <- NULL
       if (isTRUE(job$hash_outputs) && identical(status, "returned") &&
@@ -481,7 +500,7 @@ new_runtime_observer <- function(job) {
         list(operation_id = token$id, working_directory = getwd())
       )
     }
-    finish("returned")
+    finish("returned", result = answer$value)
     if (answer$visible) answer$value else invisible(answer$value)
   }
   install <- function(rule, wrapper) {

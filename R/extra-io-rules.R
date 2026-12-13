@@ -46,6 +46,7 @@ extra_io_rules <- function() {
     plot <- identical(key, "ggplot2::ggsave")
     search <- key %in% c("base::list.files", "base::dir", "base::Sys.glob")
     effect <- switch(key,
+      "base::unlink" = "delete",
       "data.table::fwrite" = "append_argument",
       "arrow::read_parquet" = "read",
       "arrow::write_parquet" = "replace",

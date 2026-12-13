@@ -146,7 +146,7 @@ read_runtime_events <- function(file, run_ids) {
         !is.na(payload$counts_as_access) &&
         is.character(payload$operation) &&
         length(payload$operation) == 1L &&
-        payload$operation %in% c("read", "write", "working_directory")
+        payload$operation %in% c("read", "write", "delete", "working_directory")
     }
     if ("path" %in% required) {
       valid <- valid &&
@@ -477,7 +477,7 @@ runtime_dependencies <- function(
   }
   usable <- function(operation) {
     isTRUE(operation$counts_as_access) &&
-      operation$operation %in% c("read", "write") &&
+      operation$operation %in% c("read", "write", "delete") &&
       !is.null(operation$path$match_path) &&
       is.null(operation$path$reason) &&
       is.null(operation$path_reason) &&
@@ -493,6 +493,12 @@ runtime_dependencies <- function(
       next
     }
     path <- operation$path$match_path
+    if (operation$operation == "delete" &&
+        (!identical(operation$effect, "delete") ||
+         !identical(operation$status, "returned") ||
+         !identical(operation$after$exists, FALSE))) {
+      next
+    }
     if (event$type == "operation_path") {
       file_id <- file_index[[path]]
       if (is.null(file_id)) {
@@ -551,7 +557,7 @@ runtime_dependencies <- function(
           basis = "ordered_R_API_observations_only"
         )
         active_reads[[file_id]] <- c(active_reads[[file_id]], id)
-      } else {
+      } else if (operation$operation == "write") {
         version <- new_version(
           file_id,
           id,
@@ -578,6 +584,18 @@ runtime_dependencies <- function(
             unlist(reads[[read_id]]$candidate_version_ids),
             version
           )))
+        }
+      }
+    } else if (operation$operation == "delete") {
+      file_id <- file_index[[path]]
+      if (!is.null(file_id) && !length(pending[[file_id]])) {
+        version <- new_version(file_id, id, "delete", operation$after,
+                               latest[[file_id]], status = "api_returned")
+        latest[[file_id]] <- version
+        for (read_id in active_reads[[file_id]]) {
+          reads[[read_id]]$candidate_version_ids <- c(
+            reads[[read_id]]$candidate_version_ids, list(version)
+          )
         }
       }
     } else if (operation$operation == "read") {
