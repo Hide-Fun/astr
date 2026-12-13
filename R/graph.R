@@ -434,11 +434,13 @@ build_dependency_graph <- function(io, scripts, root, policy = list(), diagnosti
       method = "radix"
     )
     groups <- groups[order(vapply(groups, `[[`, "", 1L), method = "radix")]
+    # Each edge can belong to at most one strongly connected component.
+    from <- membership[edges[, 1L]]
+    inside <- from == membership[edges[, 2L]]
+    by_component <- split(arcs[inside], from[inside])
     for (group in groups) {
-      internal <- Filter(function(x) x$from %in% group && x$to %in% group, arcs)
-      if (!length(internal)) {
-        next
-      }
+      internal <- by_component[[as.character(membership[[group[[1L]]]])]]
+      if (!length(internal)) next
       dependency_ids <- unique(vapply(internal, `[[`, "", "dependency_id"))
       access_ids <- unique(unlist(
         lapply(internal, `[[`, "access_ids"),

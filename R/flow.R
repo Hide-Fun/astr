@@ -1,9 +1,8 @@
 invalidate_state <- function(state, reason) {
-  for (name in names(state$env)) {
-    state$env[[name]] <- unknown_value(reason)
-  }
+  value <- unknown_value(reason)
+  if (length(state$env)) state$env[] <- list(value)
   state$cwd <- NULL
-  state$value <- unknown_value(reason)
+  state$value <- value
   state
 }
 
@@ -36,8 +35,11 @@ analyze_flow <- function(tree, shadows, rule_index, limit) {
   diagnostics <- list()
   iterations <- 0L
   deferred_seen <- integer()
+  diagnostic_visits <- new.env(parent = emptyenv())
+  emitted <- 0
   add_diagnostic <- function(code, id, message) {
     key <- paste(id, code, sep = ":")
+    if (identical(diagnostics[[key]]$message, message)) return(invisible(NULL))
     diagnostics[[key]] <<- diagnostic(
       code,
       tree$script,
@@ -47,6 +49,9 @@ analyze_flow <- function(tree, shadows, rule_index, limit) {
     )
   }
   eval_in <- function(expr, state) {
+    if (!missing(expr) && is.symbol(expr) && !identical(expr, quote(expr = ))) {
+      return(state$env[[as.character(expr)]] %or% unknown_value("unbound_symbol"))
+    }
     evaluate_value(expr, state$env, shadows, limit)
   }
   children_expr <- function(id) {
@@ -56,6 +61,7 @@ analyze_flow <- function(tree, shadows, rule_index, limit) {
     ]]
   }
   merge_states <- function(states, id) {
+    if (length(states) < 2L) return(states)
     merged <- list()
     signatures <- list()
     for (state in states) {
@@ -123,6 +129,7 @@ analyze_flow <- function(tree, shadows, rule_index, limit) {
     c(utils::head(states, limit - 1L), list(summary))
   }
   emit <- function(id, state, rule, arg, context, piped) {
+    emitted <<- emitted + 1
     if (piped) {
       arg <- list(expr = NULL, reason = "pipe_unsupported")
     }
@@ -206,14 +213,27 @@ analyze_flow <- function(tree, shadows, rule_index, limit) {
     reachability = NULL,
     piped = FALSE
   ) {
+    if (!length(ids)) return(invisible(NULL))
     for (state in states) {
       if (!is.null(reason)) {
+        # After invalidation only the names of the bindings survive. The
+        # incoming branch history matters for I/O, never for a diagnostic.
+        # Reuse a visit only when it emitted no I/O and spent no loop budget.
+        key <- as.character(ids[[1L]])
+        signature <- list(ids, names(state$env), context, reason, piped,
+                          reachability %or% state$reachability, state$uncertainty,
+                          iterations = iterations)
+        if (identical(diagnostic_visits[[key]], signature)) next
+        before <- emitted
         state <- invalidate_state(state, reason)
       }
       if (!is.null(reachability)) {
         state$reachability <- reachability
       }
       walk_many(ids, list(state), context, piped)
+      if (!is.null(reason) && emitted == before && iterations == signature$iterations) {
+        diagnostic_visits[[key]] <- signature
+      }
     }
     invisible(NULL)
   }
@@ -261,7 +281,7 @@ analyze_flow <- function(tree, shadows, rule_index, limit) {
     states <- merge_states(states, id)
     rows <- tree$children(id)
     tokens <- tree$data$token[rows]
-    exprs <- children_expr(id)
+    exprs <- tree$data$id[rows[tokens %in% c("expr", "expr_or_assign_or_help")]]
     if (!tree$has_ast(id)) {
       reason <- "syntax_alignment_unresolved"
       add_diagnostic(reason, id, "Expression could not be aligned with the parsed AST.")

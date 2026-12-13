@@ -206,23 +206,23 @@ read_script_input <- function(relative, root) {
       "not_followed"
     ))
   }
-  lines <- tryCatch(
+  bytes <- tryCatch(
     {
       bytes <- readBin(full, "raw", n = file.info(full)$size)
       if (any(bytes == as.raw(0))) {
         stop("Source contains an embedded NUL byte.", call. = FALSE)
       }
-      text <- rawToChar(bytes)
-      Encoding(text) <- "UTF-8"
-      strsplit(text, "\r\n|\n|\r", perl = TRUE)[[1L]]
+      bytes
     },
     error = identity
   )
-  if (inherits(lines, "error")) {
-    return(failure("file_unreadable", conditionMessage(lines), "read_error"))
+  if (inherits(bytes, "error")) {
+    return(failure("file_unreadable", conditionMessage(bytes), "read_error"))
   }
-  script$md5 <- astr_hash(full, files = TRUE)
-  list(script = script, lines = lines, bytes = bytes, diagnostics = list())
+  script$md5 <- if ("bytes" %in% names(formals(tools::md5sum))) {
+    astr_hash(list(bytes))[[1L]]
+  } else astr_hash(full, files = TRUE)
+  list(script = script, bytes = bytes, diagnostics = list())
 }
 
 summarize_script <- function(input, rule_index, limit, levels = character()) {
@@ -239,7 +239,9 @@ summarize_script <- function(input, rule_index, limit, levels = character()) {
   if (script$status != "parsed") {
     return(empty_summary())
   }
-  lines <- input$lines
+  text <- rawToChar(input$bytes)
+  Encoding(text) <- "UTF-8"
+  lines <- strsplit(text, "\r\n|\n|\r", perl = TRUE)[[1L]]
   source <- srcfilecopy(relative, lines, isFile = FALSE)
   ast <- tryCatch(
     parse(
@@ -279,10 +281,27 @@ summarize_script <- function(input, rule_index, limit, levels = character()) {
     )
   }
   text_cache <- new.env(parent = emptyenv())
+  # getParseText indexes a data frame by row name for every expression.
+  # Use the existing numeric row index; delegate tab expansion to R.
+  tabs <- grepl("\t", lines, fixed = TRUE)
+  source_text <- function(id) {
+    row <- row_for(id)
+    if (nzchar(token_text[[row]])) return(token_text[[row]])
+    first <- data$line1[[row]]
+    last <- data$line2[[row]]
+    if (tabs[[first]] || tabs[[last]]) return(utils::getParseText(data, id)[[1L]])
+    start <- data$col1[[row]]
+    end <- data$col2[[row]]
+    if (first == last) return(substr(lines[[first]], start, end))
+    slice <- lines[first:last]
+    slice[[1L]] <- substring(slice[[1L]], start)
+    slice[[length(slice)]] <- substr(slice[[length(slice)]], 1L, end)
+    paste(slice, collapse = "\n")
+  }
   text_at <- function(id) {
     key <- as.character(id)
     if (!exists(key, text_cache, inherits = FALSE)) {
-      assign(key, utils::getParseText(data, id)[[1L]], text_cache)
+      assign(key, source_text(id), text_cache)
     }
     get(key, text_cache, inherits = FALSE)
   }
