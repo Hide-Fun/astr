@@ -76,6 +76,8 @@ extra_io_rules <- function() {
       "writexl::write_xlsx" = "replace",
       "openxlsx::read.xlsx" = "read",
       "openxlsx::loadWorkbook" = "read",
+      "openxlsx::saveWorkbook" = "workbook_write",
+      "openxlsx::write.xlsx" = "workbook_write",
       "jsonlite::read_json" = "read",
       "jsonlite::write_json" = "replace",
       NULL

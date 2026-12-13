@@ -309,8 +309,11 @@ new_runtime_observer <- function(job) {
     } else {
       rule$runtime_effect
     }
-    if (rule$operation == "delete") token$effect <- "unknown"
+    if (rule$operation == "delete" || rule$runtime_effect == "workbook_write") {
+      token$effect <- "unknown"
+    }
     token$rule <- key
+    token$workbook_write <- rule$runtime_effect == "workbook_write"
     internal <- NULL
     callers <- names(originals)[vapply(
       originals,
@@ -516,7 +519,8 @@ new_runtime_observer <- function(job) {
         !is.null(token$path) &&
           isTRUE(token$path$relative) &&
           state$cwd_epoch != token$path_epoch &&
-          rule$resource != "code"
+          rule$resource != "code" &&
+          !isTRUE(token$verified_workbook_path)
       ) {
         token$path$reason <- "working_directory_changed_during_operation"
       }
@@ -573,6 +577,28 @@ new_runtime_observer <- function(job) {
             record_member(from, "delete", "delete", from_after$state)
           }
         }
+      }
+      if (key == "base::file.copy" && identical(status, "returned") &&
+          identical(result, TRUE) && length(token$transfer_destinations) == 1L &&
+          identical(state$cwd_epoch, token$path_epoch)) {
+        copied <- token$transfer_destinations[[1L]]
+        if (is.null(copied$reason) && !is.null(copied$match_path)) {
+          for (active in state$active) {
+            if (isTRUE(active$workbook_write) &&
+                identical(active$path$match_path, copied$match_path)) {
+              active$verified_workbook_path <- TRUE
+            }
+          }
+        }
+      }
+      if (rule$runtime_effect == "workbook_write" && identical(status, "returned") &&
+          !identical(result, FALSE) && !is.null(token$path) &&
+          is.null(token$path$reason) && is.null(destination$reason) &&
+          identical(destination$match_path, token$path$match_path) &&
+          identical(destination$state$type, "file") &&
+          (isTRUE(token$verified_workbook_path) || identical(result, TRUE) ||
+           !identical(token$path$state, destination$state))) {
+        token$effect <- "replace"
       }
       output_hash <- NULL
       if (isTRUE(job$hash_outputs) && identical(status, "returned") &&

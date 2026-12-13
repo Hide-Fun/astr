@@ -401,3 +401,22 @@ test_that("fread distinguishes file arguments from literal and ambiguous input",
   expect_identical(lapply(reads, `[[`, "path_reason"),
                    list(NULL, NULL, "literal_data_not_file", "file_or_command_unresolved", "command_input_not_file"))
 })
+
+test_that("openxlsx reports verified writes and preserves overwrite errors", {
+  runtime_macos()
+  skip_if_not_installed("openxlsx")
+  root <- project(list("main.R" = c(
+    'wb <- openxlsx::write.xlsx(data.frame(x = 7), "first.xlsx")',
+    'stopifnot(isTRUE(openxlsx::saveWorkbook(wb, "second.xlsx", returnValue = TRUE)))',
+    'try(openxlsx::saveWorkbook(wb, "second.xlsx"), silent = TRUE)',
+    'stopifnot(openxlsx::read.xlsx("second.xlsx")$x == 7)'
+  )))
+  audit <- execute_fixture(root)
+  expect_identical(audit$runtime$runs[[1L]]$status, "succeeded")
+  writes <- Filter(function(op) op$rule %in% c("openxlsx::write.xlsx", "openxlsx::saveWorkbook") &&
+    is.null(op$internal_to), audit$runtime$operations)
+  expect_identical(vapply(writes, `[[`, "", "effect"), c("replace", "replace", "unknown"))
+  expect_identical(vapply(writes, `[[`, "", "status"), c("returned", "returned", "failed"))
+  ids <- vapply(writes, `[[`, "", "id")
+  expect_identical(sum(vapply(audit$runtime$versions, function(v) !is.null(v$operation_id) && v$operation_id %in% ids, FALSE)), 2L)
+})
