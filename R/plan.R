@@ -236,11 +236,9 @@ plan_audit <- function(
     winslash = "/",
     mustWork = TRUE
   ))
-  if (!is.null(launch)) launch <- declaration_input(launch, "launch")
-  audit <- audit_project(root, include, exclude, max_expansions,
-                         cache = cache, cache_limit = cache_limit, jobs = jobs,
-                         min_block_tokens = min_block_tokens, equivalence_levels = equivalence_levels,
-                         launch = launch)
+  session <- static_session(root, include, exclude, max_expansions, cache, cache_limit, jobs,
+                            min_block_tokens, equivalence_levels, launch)
+  audit <- assemble_audit(session, static_facts(session))
   paths <- vapply(audit$scripts, `[[`, "", "path")
   order <- plan_characters(order, "order")
   skip <- plan_characters(skip, "skip")
@@ -266,10 +264,7 @@ plan_audit <- function(
   if (!is.logical(entrypoints_only) || length(entrypoints_only) != 1L || is.na(entrypoints_only)) {
     stop("entrypoints_only must be TRUE or FALSE.", call. = FALSE)
   }
-  if (!is.null(launch)) {
-    spec <- launch_declaration(launch, audit$root, max_expansions, project_io_rules(audit$root)$rules)
-    settings <- launch_plan_settings(spec, settings)
-  }
+  if (!is.null(session$spec)) settings <- launch_plan_settings(session$spec, settings)
   entrypoints <- paths
   if (entrypoints_only) {
     policy <- project_policy(audit$root)

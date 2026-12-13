@@ -101,3 +101,20 @@ test_that("indexed bindings resolve native pipe inputs but never restore a chang
   expect_true("launch_binding_conflict" %in% codes(report))
   expect_true("pipe_unsupported" %in% codes(report))
 })
+
+test_that("an indirect mutation does not restore a stale declared output", {
+  root <- project(list("scripts/main.R" = "x <- 1"))
+  launch <- launch_example()
+  for (change in c('folder[1] <- "other"', 'folder <<- "other"', 'for (folder in "other") opaque()',
+                   'assign("folder", x)', 'base::assign(destination, x)', 'rm(folder)',
+                   'while (condition) folder <- "other"')) {
+    writeLines(c(change, 'opaque()', 'saveRDS(1, folder)'), file.path(root, "scripts/main.R"))
+    audit <- audit_project(root, launch = launch)
+    expect_length(audit$graph$files, 0L)
+    expect_true("launch_binding_conflict" %in% codes(audit))
+    expect_identical(audit$io[[1L]]$path$resolution, "unresolved")
+  }
+  writeLines(c('assign("other", x)', 'opaque()', 'saveRDS(1, folder)'), file.path(root, "scripts/main.R"))
+  expect_identical(audit_project(root, launch = launch)$io[[1L]]$path$anchored_path,
+                   file.path(root, "figures"))
+})

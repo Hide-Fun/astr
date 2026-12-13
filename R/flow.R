@@ -63,6 +63,17 @@ analyze_flow <- function(tree, shadows, rule_index, limit) {
     }
     evaluate_value(expr, state$env, shadows, limit)
   }
+  block_declarations <- function(states, targets, id) {
+    if (!length(tree$launch$bindings)) return(states)
+    conflicts <- intersect(names(tree$launch$bindings), targets)
+    if (!length(conflicts)) return(states)
+    lapply(states, function(state) {
+      if (!isTRUE(state$launch)) return(state)
+      add_diagnostic("launch_binding_conflict", id, "An assignment may replace a declared binding.")
+      state$blocked_bindings <- union(state$blocked_bindings, conflicts)
+      state
+    })
+  }
   children_expr <- function(id) {
     rows <- tree$children(id)
     tree$data$id[rows[
@@ -130,6 +141,9 @@ analyze_flow <- function(tree, shadows, rule_index, limit) {
     )
     summary <- invalidate_state(states[[limit]], "expansion_limit")
     for (state in states) {
+      if (length(state$blocked_bindings)) {
+        summary$blocked_bindings <- union(summary$blocked_bindings, state$blocked_bindings)
+      }
       for (name in names(state$env)) {
         summary$env[[name]] <- unknown_value("expansion_limit")
       }
@@ -391,6 +405,7 @@ analyze_flow <- function(tree, shadows, rule_index, limit) {
       result <- walk(rhs, states, context, piped)
       operator <- as.character(expression[[1L]])
       if (operator %in% c("<<-", "->>") || !is.symbol(lhs)) {
+        result <- block_declarations(result, all.names(lhs, functions = FALSE), id)
         add_diagnostic(
           "assignment_unresolved",
           id,
@@ -468,6 +483,7 @@ analyze_flow <- function(tree, shadows, rule_index, limit) {
       variable <- as.character(expression[[2L]])
       body <- utils::tail(exprs, 1L)
       inputs <- walk(seq_id, states, context, piped)
+      inputs <- block_declarations(inputs, variable, id)
       result <- list()
       controls <- tree$has_control(body)
       for (state in inputs) {
@@ -570,6 +586,7 @@ analyze_flow <- function(tree, shadows, rule_index, limit) {
         id,
         "Only finite for loops are unrolled."
       )
+      states <- block_declarations(states, bound_names(expression), id)
       summaries <- lapply(states, function(state) {
         state <- invalidate_state(state, "loop_unresolved")
         state$uncertainty <- unique(c(state$uncertainty, "loop_unresolved"))
@@ -585,6 +602,12 @@ analyze_flow <- function(tree, shadows, rule_index, limit) {
     if (!is.null(call)) {
       rule <- lookup_io_rule(rule_index, call)
       shadowed <- is.null(call$package) && isTRUE(call$name %in% shadows)
+      if (length(tree$launch$bindings) &&
+          isTRUE(call$name %in% c("assign", "delayedAssign", "rm", "remove", "list2env")) &&
+          (is.null(call$package) || call$package == "base")) {
+        targets <- literal_assign(expression)$name %or% names(tree$launch$bindings)
+        states <- block_declarations(states, targets, id)
+      }
       if (!is.null(rule) && (!shadowed || identical(rule$package, "project"))) {
         arg <- if (piped) {
           list(expr = NULL, reason = "pipe_unsupported")
