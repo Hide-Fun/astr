@@ -754,6 +754,12 @@ R APIの `audit_project(root, cache = file.path(root, ".astr", "cache"))` は、
 Rscript tools/benchmark-scan.R work/bench/check.json 200 10 10 2 3 check
 ```
 
+保護付き実行の保存済み結果を使い、イベントのデコード・集計、監査 JSON の書き出し、HTML の組み立てにかかる時間を個別に計測できます。チェックアウトのルートで、現行のイベント形式で保存した実行結果のディレクトリを指定します。結果はイベント数、入力サイズ、処理別の時間を含む JSON として標準出力に出ます。
+
+```sh
+Rscript tools/benchmark-runtime.R /path/to/run-001 3
+```
+
 ### 変更箇所の影響範囲
 
 ```sh
