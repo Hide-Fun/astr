@@ -29,6 +29,7 @@ Rscript --vanilla exec/astr scan /path/to/project --max-expansions 100
 
 出力先を指定しない場合は、標準出力へJSONを出します。
 `--output`は出力先の親ディレクトリを作成し、既存の出力ファイルを上書きします。
+静的解析の出力先には、同じコマンドで指定した宣言・設定・baselineや索引ファイルと別のパスを指定してください。
 入力と混同しないよう、プロジェクト内への保存には専用の`.astr/`を推奨します。
 `--include`と`--exclude`は対象ルートからの相対パスで、繰り返し指定できます。
 除外はファイルまたはディレクトリの指定であり、ワイルドカードは使いません。
@@ -48,6 +49,7 @@ astr::write_audit(result, "/path/to/project/.astr/audit.json")
 
 インストールしたCLIの位置は`system.file("exec", "astr", package = "astr")`で取得できます。
 `exec/`の配置だけでは、シェルの`PATH`には登録されません。
+以降のコマンド例では、`Rscript --vanilla /path/to/astr/exec/astr` を `astr` と略記します。
 
 ### 編集中の差分チェック
 
@@ -155,6 +157,7 @@ astr check . --full --intent .astr/task.json
 件数を絞った場合も、停止対象の警告と成立した違反を各一覧の先頭に出します。
 `--intent` で指定した範囲の未解決の入出力は、`unresolved` にスクリプト名、行と列、規則、理由、式に含まれる名前を示します。
 R API では `check_audit(root, intent = ".astr/task.json", compact = TRUE)` と指定します。
+索引の作成結果、部分照会、チェック結果も `write_audit(result, file)` でCLIと同じ形式のJSONに保存できます。
 [作業の宣言](inst/schema/intent.schema.json)、[部分照会](inst/schema/focus.schema.json)、[簡潔なチェック](inst/schema/compact-check.schema.json)に各JSONの形式を定義しています。
 
 ### 実行計画と実行
@@ -826,6 +829,27 @@ Rscript tools/benchmark-scan.R work/bench/scan.json
 
 出力先の後に、スクリプト数、各スクリプトのファイルI/O数、`source()` チェーンあたりのスクリプト数、分岐群の数、反復回数を指定できます。既定値は順に `200 10 10 2 3` です。変更前後を同じ環境と設定で計測し、各回の時間と中央値を比較します。
 
+### 編集中の応答時間を旧版と比較する
+
+比較する旧版のソースを別ディレクトリに用意し、現在のチェックアウトから次を実行します。
+計測スクリプトは両方のastrを読み込むので、信頼できる旧版を指定してください。
+
+```sh
+Rscript --vanilla tools/benchmark-agent.R work/bench/agent.json /path/to/astr-before
+```
+
+合成プロジェクト2種類と、旧版のastr自体をどちらの実装にも同じ条件で渡します。
+合成例では、200本のスクリプトのうち1本の保存先を変更する場合と、`source()` を連ねた例で1本のコメントを変更する場合を測ります。
+追加のプロジェクトを測るには、末尾にプロジェクトのルート、対象スクリプトの相対パス、出力の相対パスを続けます。
+さらに起動条件のJSONを指定すると、宣言を使った新版の結果も記録します。
+編集するのは一時領域の合成例だけです。追加プロジェクトのスクリプトは実行せず、索引とキャッシュも一時領域に置きます。
+
+- `scan_empty_cache` は空の要約キャッシュを使った全体監査、`index_without_cache` は要約キャッシュを使わない索引作成、`index_after_scan` は監査時に保存した要約からの索引作成です。初回の各計測は1回です。
+- 合成例と追加プロジェクトでは、要約を読み書きしない `scan_without_cache` も3回測ります。旧版との比較では各回の実行順を入れ替えます。固定した旧版のastr自体については、キャッシュのない状態からの全体監査を反復しません。
+- `changed_check`、`full_check`、`focus_script`、`focus_path` は同じRプロセス内での所要時間です。`cli_*` にはRの起動と出力の直列化を含みます。`previous_*` は旧版の値です。反復計測は3回の各値と中央値を記録します。
+- `seconds` は経過時間、`cpu_seconds` はCPU時間です。CLIのCPU時間には子プロセスを含め、取得できない環境では `null` を記録します。CPU名を結果に含めるには、計測前に環境変数 `ASTR_BENCH_CPU` を設定します。
+- 初回の監査は版情報と実行時メタデータを除いて比較します。各変更後に差分チェックと全体再計算の警告、変更箇所、終了コード、作業宣言に対する簡潔な判定を照合し、不一致があれば計測を停止します。
+
 ### 保存済み監査の差分
 
 ```sh
@@ -852,7 +876,7 @@ astr baseline . --output .astr/baseline.json
 astr check . --baseline .astr/baseline.json --fail-on new
 ```
 
-`--fail-on new` は新たに `holds` になった警告で終了コード `1` を返します。baseline がなければ、現在 `holds` の警告が対象です。対応不明の警告は抑止を保留します。`any` はすべての警告を対象にし、`none` は判定結果だけを出します。比較条件が異なる場合はいずれも終了コード `2` です。規則や policy の変更時は、変更内容と baseline の更新を人が一緒に確認します。
+`--fail-on new` は新たに `holds` になった警告で終了コード `1` を返します。比較元の指定がない通常の `check` では、現在 `holds` の警告が対象です。`--changed`、`--intent`、索引のあるルートでの `--full` は、baseline を省略すると索引作成時の警告と比較します。対応不明の警告は抑止を保留します。`any` はすべての警告を対象にし、`none` は判定結果だけを出します。比較条件が異なる場合はいずれも終了コード `2` です。規則や policy の変更時は、変更内容と baseline の更新を人が一緒に確認します。
 
 キー仕様2では、匿名関数のキーに `<anonymous>` と同じ親スコープ内での出現順を含めます。キー仕様1で作成した baseline を使っている場合は、現行版で監査し、指摘を確認してから baseline を作り直します。
 
@@ -864,9 +888,11 @@ R APIの `audit_project(root, cache = file.path(root, ".astr", "cache"))` は、
 
 プロジェクトの `.astr` は、初回作成の前から予約済みの除外先として監査に記録されます。キャッシュの保存先には `.astr`、既存の除外ディレクトリ、またはプロジェクト外を使えます。
 
-`check` は既定でプロジェクトの `.astr/cache` を使います。`scan`、`plan`、`baseline` でキャッシュを使う場合は `--cache DIR` を指定します。いずれのコマンドも `--no-cache`、`--cache-limit N`、`--jobs N` を受け付けます。既定は1ワーカー、キャッシュ上限は10,000件です。キャッシュとワーカーの設定は比較条件に含めません。
+`index` と `check`、索引のあるプロジェクトへの `context` は既定でプロジェクトの `.astr/cache` を使います。`scan`、`plan`、`baseline` でキャッシュを使う場合は `--cache DIR` を指定します。いずれのコマンドも `--no-cache`、`--cache-limit N`、`--jobs N` を受け付けます。既定は1ワーカー、キャッシュ上限は10,000件です。キャッシュとワーカーの設定は比較条件に含めません。
 
-`scan`、`plan`、`baseline`、`check` では、`--include` と `--exclude` を繰り返し指定できます。その他のオプションは各1回までです。値が `--` で始まるときは `--include=--entry.R` のように `=` で渡します。
+macOSとLinuxで `processx` を読み込んだRセッションでは、複数ワーカーを指定すると個別の `Rscript --vanilla` で要約を作り、パイプで結果を受け取ります。対象スクリプトの実行は行いません。小さな変更の検査では、起動の追加コストがない既定の1ワーカーを推奨します。
+
+`scan`、`plan`、`baseline`、`index`、`check`、現在のプロジェクトへの `context` では、`--include` と `--exclude` を繰り返し指定できます。その他のオプションは各1回までです。値が `--` で始まるときは `--include=--entry.R` のように `=` で渡します。
 
 1ファイル変更後のキャッシュ付き `check` は、次のコマンドで計測できます。変更しなかったファイルのキャッシュヒット数も記録します。
 
@@ -1000,8 +1026,8 @@ astr context 'script:analysis.R' --audit audit.json
 astr context 'results/final.rds' --audit audit.json --format brief
 ```
 
-`context` は上流・下流への経路、同じファイルへの書き込み候補、関連する指摘と同値類、未解決の判定に必要な入力を返します。実行監査に書き込みの観測があれば、その操作と版も参照できます。`--audit` を省略した場合は現在のディレクトリを静的にスキャンします。
+`context` は上流・下流への経路、同じファイルへの書き込み候補、関連する指摘と同値類、未解決の判定に必要な入力を返します。実行監査に書き込みの観測があれば、その操作と版も参照できます。`--audit` を省略した場合は `--root` で指定したプロジェクト（既定は現在のディレクトリ）を確認し、索引があれば簡潔な形式で返します。
 
-`impact` と `context` は監査JSONの `traversal` に保存された上下流の索引を使います。索引を持たない旧形式の監査では、保存済みの依存関係とシンボルの記録から索引を組み立てます。
+`impact` と保存済み監査への `context` は監査JSONの `traversal` に保存された上下流の索引を使います。索引を持たない旧形式の監査では、保存済みの依存関係とシンボルの記録から索引を組み立てます。
 
 指定が複数に一致すると、無理に選ばず `candidates` に候補の種類とキーを返します。候補の `type` と `key` を `type:key` でつないで再指定できます。曖昧または未検出の場合の終了コードは2です。`--format brief` は、JSON と同じ事実を定型見出し付きの Markdown で出力します。[JSON Schema](inst/schema/context.schema.json) に出力形式を定義しています。
