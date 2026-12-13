@@ -408,6 +408,30 @@ new_runtime_observer <- function(job) {
       }
       path
     }
+    tree_files <- function(pending) {
+      files <- list()
+      seen <- new.env(parent = emptyenv())
+      while (length(pending)) {
+        parent <- pending[[length(pending)]]
+        pending[length(pending)] <- NULL
+        if (exists(parent$match_path, envir = seen, inherits = FALSE)) next
+        seen[[parent$match_path]] <- TRUE
+        children <- originals[["base::list.files"]](
+          parent$resolved_path, all.files = TRUE, full.names = TRUE, no.. = TRUE
+        )
+        for (child in children) {
+          path <- deletion_path(runtime_path(child, parent$cwd, job$workspace),
+                                c("file", "directory"), literal = TRUE)
+          if (!is.null(path$reason)) next
+          if (identical(path$state$type, "directory")) {
+            pending[[length(pending) + 1L]] <- path
+          } else {
+            files[[length(files) + 1L]] <- path
+          }
+        }
+      }
+      files
+    }
     if (rule$operation == "delete") {
       capture_recursive <- function(value) {
         token$recursive <- identical(value, TRUE)
@@ -437,26 +461,7 @@ new_runtime_observer <- function(job) {
         pending <- if (isTRUE(token$recursive)) {
           Filter(function(path) identical(path$state$type, "directory"), candidates)
         } else list()
-        seen <- new.env(parent = emptyenv())
-        while (length(pending)) {
-          parent <- pending[[length(pending)]]
-          pending[length(pending)] <- NULL
-          if (exists(parent$match_path, envir = seen, inherits = FALSE)) next
-          seen[[parent$match_path]] <- TRUE
-          children <- originals[["base::list.files"]](
-            parent$resolved_path, all.files = TRUE, full.names = TRUE, no.. = TRUE
-          )
-          for (child in children) {
-            path <- deletion_path(runtime_path(child, parent$cwd, job$workspace),
-                                  c("file", "directory"), literal = TRUE)
-            if (!is.null(path$reason)) next
-            if (identical(path$state$type, "directory")) {
-              pending[[length(pending) + 1L]] <- path
-            } else {
-              files[[length(files) + 1L]] <- path
-            }
-          }
-        }
+        files <- c(files, tree_files(pending))
         token$delete_paths <- files
         value
       }
@@ -476,6 +481,35 @@ new_runtime_observer <- function(job) {
               if (is.null(path$value)) return(runtime_path(NULL, getwd(), job$workspace))
               runtime_path(file.path(value, basename(path$value)), getwd(), job$workspace)
             })
+          }
+          sources <- token$transfer_sources
+          targets <- token$transfer_destinations
+          if (length(sources) && length(targets) && is.null(internal) &&
+              identical(token$path_epoch, state$cwd_epoch)) {
+            sources <- rep_len(sources, length(targets))
+            source_keys <- vapply(sources, function(path) path$match_path %or% "", "")
+            target_keys <- vapply(targets, function(path) path$match_path %or% "", "")
+            indices <- seq_along(targets)
+            token$transfer_trees <- stats::setNames(lapply(indices, function(index) {
+              from <- sources[[index]]
+              to <- targets[[index]]
+              overlaps <- function(path, others) {
+                any(path == others | startsWith(path, paste0(others, "/")) |
+                    startsWith(others, paste0(path, "/")))
+              }
+              if (!is.null(from$reason) || !is.null(to$reason) ||
+                  !identical(from$state$type, "directory") ||
+                  !identical(to$scope, "workspace") ||
+                  !identical(to$resolved_path, to$match_path) ||
+                  overlaps(from$match_path, target_keys) ||
+                  overlaps(to$match_path, c(source_keys, target_keys[-index]))) return(NULL)
+              members <- tree_files(list(from))
+              lapply(members, function(member) {
+                relative <- substring(member$match_path, nchar(from$match_path) + 2L)
+                list(from = member, to = runtime_path(file.path(to$resolved_path, relative),
+                                                       to$cwd, job$workspace))
+              })
+            }), as.character(indices))
           }
         }
         value
@@ -514,7 +548,7 @@ new_runtime_observer <- function(job) {
         }
         if (transfer && is.character(value) && !is.object(value)) {
           token$transfer_sources <- lapply(value, function(item) {
-            deletion_path(runtime_path(item, getwd(), job$workspace))
+            deletion_path(runtime_path(item, getwd(), job$workspace), c("file", "directory"))
           })
         }
         if (rule$operation == "delete") {
@@ -625,23 +659,30 @@ new_runtime_observer <- function(job) {
         repeated <- duplicated(target_keys) | duplicated(target_keys, fromLast = TRUE)
         disjoint <- !target_keys %in% origin_keys & !origin_keys %in% target_keys
         for (index in which(result & !repeated & disjoint)) {
-          from <- origins[[index]]
-          to <- targets[[index]]
-          if (!is.null(from$reason) || !is.null(to$reason) ||
-              identical(from$match_path, to$match_path) ||
-              !identical(to$scope, "workspace") ||
-              !identical(to$resolved_path, to$match_path)) next
-          to_after <- inspect_graph_path(to$resolved_path, job$workspace)
-          if (!is.null(to_after$reason) || !identical(to_after$match_path, to$match_path) ||
-              !identical(to_after$state$type, "file") ||
-              !identical(Sys.readlink(to$resolved_path), "")) next
-          from_after <- inspect_graph_path(from$resolved_path, job$workspace)
-          record_member(from, "read", "read", from_after$state)
-          record_member(to, "write", "replace", to_after$state)
-          if (rule$operation == "move" && is.null(from_after$reason) &&
-              identical(from_after$match_path, from$match_path) &&
-              identical(from_after$state$exists, FALSE)) {
-            record_member(from, "delete", "delete", from_after$state)
+          pair <- list(from = origins[[index]], to = targets[[index]])
+          tree <- identical(pair$from$state$type, "directory")
+          pairs <- if (tree) (token$transfer_trees %or% list())[[as.character(index)]] else list(pair)
+          for (pair in pairs) {
+            from <- pair$from
+            to <- pair$to
+            if (!is.null(from$reason) || !is.null(to$reason) ||
+                !identical(from$state$type, "file") ||
+                identical(from$match_path, to$match_path) ||
+                !identical(to$scope, "workspace") ||
+                !identical(to$resolved_path, to$match_path)) next
+            to_after <- inspect_graph_path(to$resolved_path, job$workspace)
+            if (!is.null(to_after$reason) || !identical(to_after$match_path, to$match_path) ||
+                !identical(to_after$state$type, "file") ||
+                !identical(Sys.readlink(to$resolved_path), "")) next
+            if (tree && identical(to$state, to_after$state)) next
+            from_after <- inspect_graph_path(from$resolved_path, job$workspace)
+            record_member(from, "read", "read", from_after$state)
+            record_member(to, "write", "replace", to_after$state)
+            if (rule$operation == "move" && is.null(from_after$reason) &&
+                identical(from_after$match_path, from$match_path) &&
+                identical(from_after$state$exists, FALSE)) {
+              record_member(from, "delete", "delete", from_after$state)
+            }
           }
         }
       }

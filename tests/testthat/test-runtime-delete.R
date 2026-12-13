@@ -113,3 +113,24 @@ test_that("unlink observes glob matches and literal patterns independently", {
   deletions <- Filter(function(op) op$effect == "delete", audit$runtime$operations)
   expect_identical(vapply(deletions, function(op) basename(op$path$value), ""), c("*.tmp", "a.tmp"))
 })
+
+test_that("directory copies and renames track confirmed regular-file members", {
+  runtime_macos()
+  root <- project(list(
+    "main.R" = c(
+      'dir.create("copies")',
+      'stopifnot(file.copy("tree", "copies", recursive = TRUE))',
+      'stopifnot(file.rename("copies/tree", "moved"))',
+      'stopifnot(file.exists("tree/sub/item.txt", "moved/sub/item.txt"), !dir.exists("copies/tree"))'
+    ),
+    "tree/sub/item.txt" = "contents"
+  ))
+  audit <- execute_fixture(root)
+  expect_identical(audit$runtime$runs[[1L]]$status, "succeeded")
+  members <- Filter(function(op) !is.null(op$internal_to) &&
+    op$rule %in% c("base::file.copy", "base::file.rename"), audit$runtime$operations)
+  expect_identical(vapply(members, `[[`, "", "effect"), c("read", "replace", "read", "replace", "delete"))
+  expect_identical(vapply(members, function(op) substring(op$path$value, nchar(audit$runtime$workspace) + 2L), ""),
+    c("tree/sub/item.txt", "copies/tree/sub/item.txt", "copies/tree/sub/item.txt",
+      "moved/sub/item.txt", "copies/tree/sub/item.txt"))
+})
