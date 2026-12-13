@@ -291,3 +291,21 @@ test_that("openxlsx reads observe the forced file argument and preserve workbook
   expect_identical(vapply(reads, `[[`, "", "status"), c("returned", "returned", "failed"))
   expect_identical(lapply(reads, function(op) op$path$value), list("input.xlsx", NULL, "missing.xlsx"))
 })
+
+test_that("loadWorkbook records the selected file without forcing the unused argument", {
+  runtime_macos()
+  skip_if_not_installed("openxlsx")
+  root <- project(list("main.R" = c(
+    'openxlsx::write.xlsx(data.frame(x = 7), "input.xlsx")',
+    'first <- openxlsx::loadWorkbook(stop("unused"), xlsxFile = "input.xlsx")',
+    'second <- openxlsx::loadWorkbook("input.xlsx", xlsxFile = NULL)',
+    'utils::unzip("input.xlsx", exdir = "expanded")',
+    'third <- openxlsx::loadWorkbook("expanded", xlsxFile = stop("unused"), isUnzipped = TRUE)',
+    'stopifnot(all(vapply(list(first, second, third), inherits, FALSE, "Workbook")))'
+  )))
+  audit <- execute_fixture(root)
+  expect_identical(audit$runtime$runs[[1L]]$status, "succeeded")
+  reads <- Filter(function(op) op$rule == "openxlsx::loadWorkbook", audit$runtime$operations)
+  expect_identical(vapply(reads, function(op) op$path$value, ""), c("input.xlsx", "input.xlsx", "expanded"))
+  expect_identical(lapply(reads, `[[`, "path_reason"), list(NULL, NULL, "expanded_workbook_directory"))
+})

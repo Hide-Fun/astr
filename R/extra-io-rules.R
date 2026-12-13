@@ -56,6 +56,7 @@ extra_io_rules <- function() {
       "qs::qsave" = "replace",
       "writexl::write_xlsx" = "replace",
       "openxlsx::read.xlsx" = "read",
+      "openxlsx::loadWorkbook" = "read",
       "jsonlite::read_json" = "read",
       "jsonlite::write_json" = "replace",
       NULL

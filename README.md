@@ -168,7 +168,7 @@ HTMLは生成時点の保存結果です。自動更新せず、必要なとき�
 | 図の出力先 | `pdf()`、`postscript()`、`svg()`、`png()`、`jpeg()`、`tiff()`、`bmp()`、`cairo_pdf()`、`cairo_ps()` |
 | raggの出力先 | `agg_png()`、`agg_jpeg()`、`agg_tiff()`、`agg_ppm()`、`agg_webp()`、`agg_webp_anim()` |
 
-追加 I/O のパッケージは任意です。静的解析ではこれらを読み込まず、実行観測では対象コードがパッケージを読み込んだ時点で、その版に存在する対応 API へ観測を追加します。openxlsx では `read.xlsx()` のファイル引数を観測します。既に読み込まれた Workbook の参照はファイルへのアクセスとして計上しません。
+追加 I/O のパッケージは任意です。静的解析ではこれらを読み込まず、実行観測では対象コードがパッケージを読み込んだ時点で、その版に存在する対応 API へ観測を追加します。openxlsx では `read.xlsx()` と `loadWorkbook()` のファイル引数を観測します。既に読み込んだ Workbook の参照と、展開済みディレクトリを指定した `loadWorkbook()` は、個別ファイルへのアクセスの集計から除きます。
 `library(readr)`後の`read_csv()`と、`readr::read_csv()`の両方を観測できます。
 `jsonlite::read_json()` と `jsonlite::write_json()` も実行時に観測し、書き込みは置換操作として記録します。
 パスが明示された `data.table::fwrite()`、Arrow の Parquet 読み書き、qs の読み書き、`writexl::write_xlsx()` も観測対象です。`fwrite()` は `append` の値に応じて追記と置換を区別します。

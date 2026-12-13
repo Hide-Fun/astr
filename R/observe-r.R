@@ -365,9 +365,20 @@ new_runtime_observer <- function(job) {
     )
     # Wrap supplied argument expressions, not their evaluated values. The
     # original API forces each promise at its normal point in its own body.
-    if (rule$argument %in% names(call)) {
-      capture_path <- function(value) {
+    workbook <- key == "openxlsx::loadWorkbook"
+    if (workbook && "isUnzipped" %in% names(call)) {
+      capture_unzipped <- function(value) {
         value <- value
+        token$unzipped <- !identical(value, FALSE)
+        value
+      }
+      call[["isUnzipped"]] <- as.call(list(capture_unzipped, call[["isUnzipped"]]))
+    }
+    path_arguments <- if (workbook) c(rule$argument, "xlsxFile") else rule$argument
+    for (argument in intersect(path_arguments, names(call))) {
+      capture_path <- function(value, alias = FALSE) {
+        value <- value
+        if (alias && is.null(value)) return(value)
         token$path <- runtime_path(
           value,
           getwd(),
@@ -375,6 +386,9 @@ new_runtime_observer <- function(job) {
           template = isTRUE(rule$template),
           literal_input = isTRUE(rule$literal_input)
         )
+        if (workbook && isTRUE(token$unzipped)) {
+          token$path$reason <- "expanded_workbook_directory"
+        }
         if (rule$operation == "delete" && is.null(token$path$reason)) {
           path <- token$path
           ambiguous <- any(vapply(c("*", "?", "[", "\\"), grepl, logical(1),
@@ -407,9 +421,10 @@ new_runtime_observer <- function(job) {
         }
         value
       }
-      call[[rule$argument]] <- as.call(list(
+      call[[argument]] <- as.call(list(
         capture_path,
-        call[[rule$argument]]
+        call[[argument]],
+        identical(argument, "xlsxFile") && workbook
       ))
     }
     if (rule$runtime_effect == "append_argument" && "append" %in% names(call)) {
