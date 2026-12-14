@@ -32,6 +32,11 @@ compile_script_symbols <- function(tree, definitions, shadows) {
     if (is.call(value) && length(value) >= 3L) names(value[[2L]])
   })
   names(parameter_names) <- unname(scope_by_id[as.character(data$parent[function_rows])])
+  scope_for_node <- rep.int(NA_character_, length(row_by_id))
+  scope_for_node[as.integer(names(scope_by_id))] <- scope_by_id
+  guarded_node <- logical(length(row_by_id))
+  guard <- data$token %in% c("IF", "FOR", "WHILE", "REPEAT", "PIPE", "SPECIAL")
+  guarded_node[data$parent[guard]] <- TRUE
   location <- function(row) list(
     line = data$line1[[row]], column = data$col1[[row]],
     end_line = data$line2[[row]], end_column = data$col2[[row]]
@@ -40,12 +45,9 @@ compile_script_symbols <- function(tree, definitions, shadows) {
     scopes <- character()
     guarded <- FALSE
     while (id > 0L) {
-      scope <- unname(scope_by_id[as.character(id)])
+      scope <- scope_for_node[[id]]
       if (!is.na(scope)) scopes <- c(scopes, scope)
-      rows <- tree$children(id)
-      if (any(data$token[rows] %in% c("IF", "FOR", "WHILE", "REPEAT", "PIPE", "SPECIAL"))) {
-        guarded <- TRUE
-      }
+      if (guarded_node[[id]]) guarded <- TRUE
       id <- data$parent[[row_by_id[[id]]]]
     }
     list(scopes = scopes, guarded = guarded)
@@ -103,7 +105,7 @@ compile_script_symbols <- function(tree, definitions, shadows) {
     get = c("x", "pos", "envir", "mode", "inherits"),
     match.fun = c("FUN", "descend")
   )
-  for (id in names(tree$calls)) {
+  for (id in tree$call_ids) {
     call <- tree$calls[[id]]
     name <- call$name
     row <- call$row
@@ -235,10 +237,11 @@ join_script_symbols <- function(summaries, scripts, root, limit) {
     symbol_source_sites(summaries[[path]]$program, path, root, scripts)
   }), paths)
   known_sites <- Filter(function(site) is.null(site$reason), unlist(sites, recursive = FALSE))
-  if (length(known_sites)) {
+  membership <- if (length(known_sites)) {
     edges <- do.call(rbind, lapply(known_sites, function(site) c(site$script, site$target)))
-    graph <- igraph::graph_from_edgelist(edges, directed = TRUE)
-    membership <- igraph::components(graph, mode = "strong")$membership
+    cycle_membership(edges)
+  }
+  if (length(membership)) {
     sites <- lapply(sites, function(records) lapply(records, function(site) {
       if (is.null(site$reason) && membership[[site$script]] == membership[[site$target]]) {
         site$reason <- "source_cycle"
@@ -261,7 +264,8 @@ join_script_symbols <- function(summaries, scripts, root, limit) {
       if (!is.null(binding$scope)) {
         key <- binding$scope
         current <- get0(key, scope_bindings, inherits = FALSE, ifnotfound = list())
-        assign(key, c(current, list(binding)), scope_bindings)
+        current[[binding$name]] <- c(current[[binding$name]], list(binding))
+        assign(key, current, scope_bindings)
       }
     }
     top <- Filter(function(x) is.null(x$scope), bind_by_script[[path]])
@@ -311,7 +315,7 @@ join_script_symbols <- function(summaries, scripts, root, limit) {
       local_found <- FALSE
       while (!is.null(scope)) {
         frame <- get0(scope, scope_bindings, inherits = FALSE, ifnotfound = list())
-        local <- Filter(function(x) identical(x$name, name), frame)
+        local <- frame[[name]]
         if (length(local)) {
           # A local name is resolved only if one unguarded binding is known.
           if (length(local) == 1L && !local[[1L]]$guarded) candidates <- local[[1L]]$definition

@@ -15,16 +15,23 @@ baseline_identity <- function(entities) {
 #' @param min_block_tokens Structural block length passed to \code{audit_project()}.
 #' @param include,exclude,max_expansions Scan scope and expansion limit passed to \code{audit_project()}.
 #' @param equivalence_levels Structural comparison levels passed to \code{audit_project()}.
+#' @param launch Static launch declarations passed to \code{audit_project()}.
 #' @returns A baseline list with comparison inputs, findings and IO identities.
 #' @export
 baseline_audit <- function(
   root, file = NULL, min_block_tokens = 8L, equivalence_levels = character(),
   include = character(), exclude = character(), max_expansions = 100L,
-  cache = NULL, cache_limit = 10000L, jobs = 1L
+  cache = NULL, cache_limit = 10000L, jobs = 1L, launch = NULL
 ) {
-  audit <- audit_project(root, include = include, exclude = exclude, max_expansions = max_expansions,
-                         cache = cache, cache_limit = cache_limit, jobs = jobs,
-                         min_block_tokens = min_block_tokens, equivalence_levels = equivalence_levels)
+  session <- static_session(root, include, exclude, max_expansions, cache, cache_limit, jobs,
+                            min_block_tokens, equivalence_levels, launch)
+  audit <- assemble_audit(session, static_facts(session), traversal = FALSE)
+  result <- baseline_from_audit(audit)
+  if (!is.null(file)) write_json_document(result, file)
+  result
+}
+
+baseline_from_audit <- function(audit) {
   findings <- lapply(audit$findings, function(finding) {
     finding[c("key", "determination")]
   })
@@ -36,9 +43,6 @@ baseline_audit <- function(
     io = baseline_identity(audit$io),
     definitions = baseline_identity(audit$definitions)
   )
-  if (!is.null(file)) {
-    write_json_document(result, file)
-  }
   result
 }
 
@@ -74,15 +78,68 @@ is_baseline <- function(baseline) {
 #' @param min_block_tokens Structural block length passed to \code{audit_project()}.
 #' @param include,exclude,max_expansions Scan scope and expansion limit passed to \code{audit_project()}.
 #' @param equivalence_levels Structural comparison levels passed to \code{audit_project()}.
+#' @param launch Static launch declarations passed to \code{audit_project()}.
+#' @param changed Compare to the explicit index, rejoining affected components.
+#' @param full Force a complete check. Use the same comparison point when an index exists.
+#' @param index_dir Index directory, as in \code{index_audit()}.
+#' @param intent Optional local task declaration JSON path or named list.
+#'   Compare effects with the explicit index, independently of warning suppression.
+#' @param compact Return a bounded summary of new or blocking warnings.
+#' @param limit Maximum number of entries per compact section.
 #' @returns A list with status, exit code, reasons and warning counts.
 #' @export
 check_audit <- function(
   root, baseline = NULL, fail_on = c("new", "any", "none"),
   cache = file.path(root, ".astr", "cache"), cache_limit = 10000L, jobs = 1L,
   min_block_tokens = 8L, equivalence_levels = character(),
-  include = character(), exclude = character(), max_expansions = 100L
+  include = character(), exclude = character(), max_expansions = 100L, launch = NULL,
+  changed = FALSE, full = FALSE, index_dir = file.path(root, ".astr", "index"),
+  intent = NULL, compact = FALSE, limit = 20L
 ) {
   fail_on <- match.arg(fail_on)
+  limit <- agent_limit(limit)
+  if (!is.logical(compact) || length(compact) != 1L || is.na(compact)) {
+    stop("compact must be TRUE or FALSE.", call. = FALSE)
+  }
+  if (!is.logical(changed) || length(changed) != 1L || is.na(changed) ||
+      !is.logical(full) || length(full) != 1L || is.na(full) || (changed && full)) {
+    stop("Select either --changed or --full.", call. = FALSE)
+  }
+  session <- static_session(root, include, exclude, max_expansions, cache, cache_limit, jobs,
+                            min_block_tokens, equivalence_levels, launch)
+  if (!is.null(intent)) intent <- task_intent(intent)
+  if (changed || !is.null(intent) || (full && file.exists(file.path(index_dir, "base.jsonl")))) {
+    state <- indexed_state(session, index_dir, full)
+    if (is.null(baseline)) baseline <- baseline_from_audit(index_as_audit(session, state$base))
+    result <- check_report(index_as_audit(session, state$head, state$meta), baseline, fail_on)
+    result$type <- "indexed_check"
+    result$schema_version <- .astr_agent_schema
+    result$snapshot <- state$snapshot
+    result$changes <- state$changes
+    result$coverage <- focus_coverage(state$head)
+    if (!is.null(intent) && result$status == "completed") {
+      result$intent <- evaluate_intent(intent, state, session$root)
+      result$intent$blocked <- fail_on != "none" && (result$intent$violations > 0L ||
+        (intent$on_undetermined == "block" && result$intent$undetermined > 0L))
+      if (result$intent$blocked) result$exit_code <- 1L
+    }
+    if (compact) return(compact_check(result, state$head$warnings, limit))
+    return(result)
+  }
+  audit <- assemble_audit(session, static_facts(session), traversal = FALSE)
+  result <- check_report(audit, baseline, fail_on)
+  if (compact) {
+    unresolved <- Filter(function(x) x$id %in% audit$graph$unresolved_io_ids, audit$io)
+    result$coverage <- list(scope = "static_candidates", target_code_executed = FALSE,
+                            categories = category_counts(unresolved),
+                            scripts = length(audit$scripts), unparsed_scripts = audit$summary$scripts_unparsed,
+                            unresolved_io = length(audit$graph$unresolved_io_ids))
+    return(compact_check(result, audit$findings, limit))
+  }
+  result
+}
+
+check_report <- function(audit, baseline, fail_on) {
   result <- list(
     schema_version = .astr_audit_schema, type = "audit_check",
     status = "completed", exit_code = 0L, fail_on = fail_on,
@@ -92,8 +149,6 @@ check_audit <- function(
   if (is.character(baseline)) {
     baseline <- read_saved_audit(baseline)
   }
-  audit <- audit_project(root, include = include, exclude = exclude, max_expansions = max_expansions, cache = cache, cache_limit = cache_limit, jobs = jobs,
-                         min_block_tokens = min_block_tokens, equivalence_levels = equivalence_levels)
   result$meta <- audit$meta
   if (has_baseline) {
     result$reasons <- if (is_baseline(baseline)) {
@@ -114,7 +169,13 @@ check_audit <- function(
   warnings <- Filter(function(x) identical(x$severity, "warning"), audit$findings)
   unmatched <- function(previous, entities) {
     current <- baseline_identity(entities)
-    if (!identical(previous, current)) unmatched_entity_keys(compare_entities(previous, current))
+    if (identical(previous, current)) return(character())
+    # Only groups with a repeated occurrence can yield an unmatched identity.
+    left <- vapply(previous, function(x) x$group, "")
+    right <- vapply(current, function(x) x$group, "")
+    ambiguous <- union(left[duplicated(left)], right[duplicated(right)])
+    if (!length(ambiguous)) return(character())
+    unmatched_entity_keys(compare_entities(previous[left %in% ambiguous], current[right %in% ambiguous]))
   }
   uncertain <- if (has_baseline && length(warnings)) {
     c(unmatched(baseline$io, audit$io), unmatched(baseline$definitions %or% list(), audit$definitions))
@@ -148,35 +209,50 @@ check_audit <- function(
   result
 }
 
+static_cli_settings <- function(root, options, cache = NULL) {
+  number <- function(name, default) suppressWarnings(as.numeric(options[[name]] %or% default))
+  list(
+    root = root,
+    include = options[["--include"]] %or% character(),
+    exclude = options[["--exclude"]] %or% character(),
+    max_expansions = number("--max-expansions", 100L),
+    min_block_tokens = number("--min-block-tokens", 8L),
+    equivalence_levels = equivalence_cli_levels(options[["--equivalence"]]),
+    cache = summary_cache_option(options, cache),
+    cache_limit = number("--cache-limit", 10000L),
+    jobs = number("--jobs", 1L), launch = options[["--launch"]]
+  )
+}
+
 audit_guard_cli <- function(command, root, args) {
   options <- parse_audit_cli_options(
-    args, valued = c("--output", if (command == "check") c("--baseline", "--fail-on"))
+    args, valued = c("--output", if (command != "baseline") "--index-dir",
+                     if (command == "check") c("--baseline", "--fail-on", "--intent", "--format", "--limit")),
+    flags = if (command == "check") c("--changed", "--full")
   )
   output <- options[["--output"]]
-  minimum <- suppressWarnings(as.numeric(options[["--min-block-tokens"]] %or% 8L))
-  levels <- equivalence_cli_levels(options[["--equivalence"]])
-  include <- options[["--include"]] %or% character()
-  exclude <- options[["--exclude"]] %or% character()
-  expansions <- suppressWarnings(as.numeric(options[["--max-expansions"]] %or% 100L))
-  cache <- summary_cache_option(options, if (command == "check") file.path(root, ".astr", "cache"))
-  cache_limit <- suppressWarnings(as.numeric(options[["--cache-limit"]] %or% 10000L))
-  jobs <- suppressWarnings(as.numeric(options[["--jobs"]] %or% 1L))
+  protect_audit_inputs(root, options)
+  settings <- static_cli_settings(root, options, if (command != "baseline") file.path(root, ".astr", "cache"))
   if (command == "baseline") {
-    if (is.null(output) || !nzchar(output)) {
-      stop("baseline requires --output FILE.", call. = FALSE)
-    }
-    baseline_audit(root, output, min_block_tokens = minimum, equivalence_levels = levels,
-                   include = include, exclude = exclude, max_expansions = expansions,
-                   cache = cache, cache_limit = cache_limit, jobs = jobs)
+    if (is.null(output) || !nzchar(output)) stop("baseline requires --output FILE.", call. = FALSE)
+    do.call(baseline_audit, c(settings, list(file = output)))
     return(0L)
   }
-  result <- check_audit(
-    root, options[["--baseline"]], options[["--fail-on"]] %or% "new",
-    cache = cache,
-    cache_limit = cache_limit, jobs = jobs,
-    min_block_tokens = minimum, equivalence_levels = levels,
-    include = include, exclude = exclude, max_expansions = expansions
-  )
-  write_json_document(result, output %or% "")
-  result$exit_code
+  settings$index_dir <- options[["--index-dir"]] %or% file.path(root, ".astr", "index")
+  if (command == "index") {
+    result <- do.call(index_audit, settings)
+  } else {
+    format <- options[["--format"]] %or% "json"
+    if (!format %in% c("json", "compact") || (format != "compact" && !is.null(options[["--limit"]]))) {
+      stop("Use --format json or --format compact [--limit N].", call. = FALSE)
+    }
+    result <- do.call(check_audit, c(settings, list(
+      baseline = options[["--baseline"]], fail_on = options[["--fail-on"]] %or% "new",
+      intent = options[["--intent"]],
+      compact = format == "compact", limit = suppressWarnings(as.numeric(options[["--limit"]] %or% 20L)),
+      changed = isTRUE(options[["--changed"]]), full = isTRUE(options[["--full"]])
+    )))
+  }
+  write_audit(result, output %or% "")
+  result$exit_code %or% 0L
 }

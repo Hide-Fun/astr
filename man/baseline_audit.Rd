@@ -4,27 +4,34 @@
 \alias{baseline_audit}
 \title{Record the current findings as an audit baseline}
 \usage{
-baseline_audit(root, file = NULL, min_block_tokens = 8L, equivalence_levels = character(),
+baseline_audit(
+  root,
+  file = NULL,
+  min_block_tokens = 8L,
+  equivalence_levels = character(),
   include = character(),
   exclude = character(),
   max_expansions = 100L,
   cache = NULL,
   cache_limit = 10000L,
-  jobs = 1L
+  jobs = 1L,
+  launch = NULL
 )
 }
 \arguments{
-\item{cache, cache_limit, jobs}{Summary cache and worker settings.}
-
 \item{root}{Project directory to scan.}
 
 \item{file}{Optional output path for the baseline JSON.}
 
 \item{min_block_tokens}{Structural block length passed to \code{audit_project()}.}
 
+\item{equivalence_levels}{Structural comparison levels passed to \code{audit_project()}.}
+
 \item{include, exclude, max_expansions}{Scan scope and expansion limit passed to \code{audit_project()}.}
 
-\item{equivalence_levels}{Requested structural comparison levels. Policy-forbidden levels are always included.}
+\item{cache, cache_limit, jobs}{Summary cache and worker settings.}
+
+\item{launch}{Static launch declarations passed to \code{audit_project()}.}
 }
 \value{
 A baseline list with comparison inputs, findings and IO identities.

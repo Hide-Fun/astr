@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "astr compact check 1.0.0",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema_version", "type", "status", "snapshot", "fail_on", "exit_code", "limit", "truncated", "totals", "reasons", "scripts", "paths", "warnings", "intent", "intent_hash", "intent_blocked", "unresolved", "coverage"],
+  "properties": {
+    "schema_version": {"const": "1.0.0"}, "type": {"const": "compact_check"},
+    "status": {"$ref": "check.schema.json#/properties/status"},
+    "snapshot": {"type": ["string", "null"]},
+    "fail_on": {"$ref": "check.schema.json#/properties/fail_on"},
+    "exit_code": {"$ref": "check.schema.json#/properties/exit_code"},
+    "limit": {"type": "integer", "minimum": 1}, "truncated": {"type": "boolean"},
+    "totals": {"$ref": "agent.schema.json#/$defs/counts"},
+    "reasons": {"$ref": "check.schema.json#/properties/reasons"},
+    "scripts": {"$ref": "audit.schema.json#/$defs/strings"},
+    "paths": {"$ref": "audit.schema.json#/$defs/strings"},
+    "unresolved": {"type": "array", "items": {"$ref": "agent.schema.json#/$defs/unresolved"}},
+    "warnings": {"type": "array", "items": {
+      "type": "object", "required": ["code", "transition", "determination", "blocking", "key_hash", "scripts"],
+      "properties": {
+        "code": {"type": "string"}, "transition": {"type": "string"},
+        "determination": {"enum": ["holds", "undetermined"]}, "blocking": {"type": "boolean"},
+        "key_hash": {"$ref": "audit.schema.json#/$defs/md5"}, "scripts": {"$ref": "audit.schema.json#/$defs/strings"}
+      }
+    }},
+    "intent": {"type": "array", "items": {
+      "type": "object", "required": ["code", "determination", "count", "examples"],
+      "properties": {
+        "code": {"type": "string"}, "determination": {"enum": ["holds", "undetermined"]},
+        "count": {"$ref": "agent.schema.json#/$defs/count"}, "examples": {"type": "array"},
+        "blocking": {"$ref": "audit.schema.json#/$defs/blocking"},
+        "resolves_with": {"$ref": "audit.schema.json#/$defs/resolves_with"}
+      }
+    }},
+    "intent_hash": {"type": ["string", "null"]}, "intent_blocked": {"type": "boolean"},
+    "coverage": {"$ref": "agent.schema.json#/$defs/coverage"}
+  }
+}

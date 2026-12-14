@@ -1,7 +1,7 @@
-.astr_version <- "0.0.9"
+.astr_version <- "0.0.10"
 .astr_audit_schema <- "0.5.0"
 .astr_key_version <- 2L
-.astr_rule_version <- "6"
+.astr_rule_version <- "8"
 .astr_plan_schema <- "0.4.2"
 .astr_event_schema <- "0.4.2"
 
@@ -26,6 +26,8 @@
 #'   to participate in structural equivalence.
 #' @param equivalence_levels Requested structural comparison levels: L0, L1 or L2.
 #'   Policy-forbidden levels are always included.
+#' @param launch Optional local JSON path or named list of static launch
+#'   declarations. Only scripts named in its settings receive these assumptions.
 #' @param max_expansions Integer from 1 to 10000. Bounds alternative states, candidate counts, vector sizes, evaluation steps per expression, and the total unrolled loop states per source file. Expression depth is bounded by the smaller of this value and 50. String computations also use a conservative 1 MiB bound.
 #'
 #' @details
@@ -38,7 +40,9 @@
 #'
 #' Tracks simple assignments, supported base string functions, correlated branches,
 #' finite for loops, and local path helpers consisting of pure supported expressions.
-#' Unknown calls invalidate tracked values and the working directory. Eligible top-level
+#' Unknown calls invalidate base flow values and the working directory. A separate
+#' bounded pass for Rscript entries infers absolute paths from calls, assuming
+#' unknown calls do not secretly mutate retained bindings. Eligible top-level
 #' literal source calls propagate bindings when the evaluation environment and final state
 #' are known. Supported native and magrittr pipelines propagate path arguments.
 #' Unsupported pipeline forms, replacement
@@ -88,7 +92,23 @@ audit_project <- function(
   cache_limit = 10000L,
   jobs = 1L,
   min_block_tokens = 8L,
-  equivalence_levels = character()
+  equivalence_levels = character(), launch = NULL
+) {
+  session <- static_session(root, include, exclude, max_expansions, cache, cache_limit, jobs,
+                            min_block_tokens, equivalence_levels, launch)
+  assemble_audit(session, static_facts(session))
+}
+
+static_session <- function(
+  root = ".",
+  include = character(),
+  exclude = character(),
+  max_expansions = 100L,
+  cache = NULL,
+  cache_limit = 10000L,
+  jobs = 1L,
+  min_block_tokens = 8L,
+  equivalence_levels = character(), launch = NULL
 ) {
   if (
     !is.character(root) ||
@@ -137,11 +157,13 @@ audit_project <- function(
   ))
   parameters$equivalence_levels <- as.list(levels)
   rules <- project_rules$rules
+  spec <- launch_declaration(launch, root, max_expansions, rules)
+  if (!is.null(spec)) parameters$launch_hash <- spec$hash
   rule_index <- index_io_rules(rules)
   rule_inputs <- if (length(project_rules$explicit)) {
     list(rules = rules, explicit = as.list(project_rules$explicit))
   } else rules
-  rules_hash <- astr_hash(key_components(rule_inputs))[[1L]]
+  rules_hash <- astr_hash(key_components(.astr_rule_version, rule_inputs))[[1L]]
   if (!is.null(cache)) {
     if (!is.character(cache) || length(cache) != 1L || is.na(cache) || !nzchar(cache)) {
       stop("cache must be a directory path.", call. = FALSE)
@@ -169,33 +191,73 @@ audit_project <- function(
         )
       }
     }
-    cache_config <- new_summary_cache(cache, cache_limit, rules_hash, list(
-      max_expansions = max_expansions, equivalence_levels = as.list(levels)
+    cache_config <- new_summary_cache(cache, as.integer(cache_limit), rules_hash, list(
+      max_expansions = max_expansions, equivalence_levels = as.list(levels),
+      root = root, launch = if (!is.null(spec)) list(root = root, hash = spec$hash)
     ))
   }
+  inputs <- list(
+    astr_version = .astr_version,
+    schema_version = .astr_audit_schema,
+    key_version = .astr_key_version,
+    r_version = as.character(getRversion()),
+    os = unname(Sys.info()[["sysname"]]),
+    hash_algorithm = "md5",
+    rules_hash = rules_hash,
+    policy_hash = policy$hash,
+    parameters = parameters,
+    sources = list()
+  )
+  list(
+    root = root, include = include, exclude = exclude, inventory = inventory,
+    inputs = inputs, parameters = parameters, rule_index = rule_index,
+    project_rules = project_rules, policy = policy, spec = spec, levels = levels,
+    cache = cache, cache_config = cache_config, jobs = jobs
+  )
+}
+
+# Selection is internal to incremental checks. Public scans always start
+# from the entire inventory, including untracked and archived scripts.
+static_facts <- function(session, selected = NULL, prepared = NULL) {
+  root <- session$root
+  inventory <- session$inventory
+  rule_index <- session$rule_index
+  max_expansions <- session$parameters$max_expansions
+  cache_config <- session$cache_config
+  spec <- session$spec
+  levels <- session$levels
+  jobs <- session$jobs
+  exclude <- session$exclude
   cache_records <- list()
-  pending <- sort(unique(inventory$scripts), method = "radix")
+  listed <- sort(unique(inventory$scripts), method = "radix")
+  pending <- if (is.null(selected)) listed else intersect(listed, selected)
   scripts <- summaries <- list()
   io <- definitions <- list()
   diagnostics <- inventory$diagnostics
   seen <- character()
-  prepared <- new.env(parent = emptyenv())
-  worker <- make_summary_worker(root, rule_index, max_expansions, cache_config, levels)
+  expanding <- !is.null(prepared)
+  if (!expanding) prepared <- new.env(parent = emptyenv())
+  worker_args <- list(root = root, rule_index = rule_index, limit = max_expansions,
+                      cache = cache_config, levels = levels, spec = spec)
+  worker <- do.call(make_summary_worker, worker_args, quote = TRUE)
   cluster <- NULL
-  if (jobs > 1L && length(pending) > 1L) {
+  tasks <- if (jobs > 1L) setdiff(pending, ls(prepared, all.names = TRUE))
+  if (length(tasks) > 1L) {
     if (.Platform$OS.type == "windows") {
-      cluster <- parallel::makePSOCKcluster(min(jobs, length(pending)))
+      cluster <- parallel::makePSOCKcluster(min(jobs, length(tasks)), rscript_args = "--vanilla")
       on.exit(parallel::stopCluster(cluster), add = TRUE)
-      entries <- parallel::parLapply(cluster, pending, worker)
+      entries <- parallel::parLapply(cluster, tasks, worker)
+    } else if (isNamespaceLoaded("processx")) {
+      entries <- isolated_summaries(tasks, min(jobs, length(tasks)), worker_args)
     } else {
-      entries <- parallel::mclapply(pending, worker, mc.cores = min(jobs, length(pending)))
+      entries <- parallel::mclapply(tasks, worker, mc.cores = min(jobs, length(tasks)))
     }
     for (i in seq_along(entries)) {
       entry <- entries[[i]]
       if (!is.list(entry) || is.null(entry$summary)) {
-        stop("File summary worker failed: ", pending[[i]], call. = FALSE)
+        stop("File summary worker failed: ", tasks[[i]], call. = FALSE)
       }
-      assign(pending[[i]], entry, prepared)
+      assign(tasks[[i]], entry, prepared)
     }
   }
   while (length(pending)) {
@@ -208,7 +270,8 @@ audit_project <- function(
     entry <- get0(relative, prepared, inherits = FALSE)
     if (is.null(entry)) {
       entry <- worker(relative)
-    } else {
+      if (expanding) assign(relative, entry, prepared)
+    } else if (!expanding) {
       rm(list = relative, envir = prepared)
     }
     if (!is.null(cache_config)) {
@@ -273,56 +336,82 @@ audit_project <- function(
       }
     }
   }
+  required <- names(spec$profiles)
+  if (!is.null(selected)) required <- intersect(required, selected)
+  if (length(setdiff(required, seen))) {
+    stop("A launch script was not discovered in the audit scope.", call. = FALSE)
+  }
   if (length(scripts)) {
     scripts <- scripts[order(
       vapply(scripts, `[[`, "", "path"),
       method = "radix"
     )]
   }
-  if (!is.null(cache_config)) {
-    prune_summary_cache(cache_config)
-  }
+  project_rules <- session$project_rules
+  rules <- project_rules$rules
   io <- finalize_static_identities(io)
   symbols <- join_script_symbols(summaries, scripts, root, max_expansions)
   derived <- derive_io_rules(summaries, definitions, io, symbols$index, max_expansions)
   joined <- join_source_values(
     summaries, symbols$index$source_links, io, c(diagnostics, derived$diagnostics),
-    rules, root, max_expansions, derived$sites, project_rules$explicit
+    c(rules, spec$wrappers), root, max_expansions, derived$sites,
+    c(project_rules$explicit, names(spec$wrappers))
   )
-  io <- joined$io
+  inferred <- cached_inference(summaries, symbols$index$source_links, joined$io, session)
+  if (!is.null(cache_config) && !expanding) prune_summary_cache(cache_config)
+  io <- classify_unresolved(inferred$io, summaries, inferred$report)
   diagnostics <- joined$diagnostics
-  relationships <- build_dependency_graph(io, scripts, root, policy$data, diagnostics)
   symbol_results <- build_symbol_findings(symbols, definitions)
-  equivalence <- join_equivalence(summaries, min_block_tokens, policy$data$forbid_equivalence, levels)
-  findings <- c(relationships$findings, symbol_results$findings, joined$findings, equivalence$findings)
-  evaluations <- c(relationships$evaluations, symbol_results$evaluations, joined$evaluations,
-                   equivalence$evaluations)
+  equivalence <- join_equivalence(summaries, session$parameters$min_block_tokens,
+                                  session$policy$data$forbid_equivalence, levels)
+  list(
+    scripts = scripts, definitions = definitions, io = io, diagnostics = diagnostics,
+    inference = inferred$report, symbols = symbols$index, derived_rules = derived$rules,
+    equivalence = equivalence[c("classes", "excluded")],
+    findings = c(symbol_results$findings, joined$findings, equivalence$findings),
+    evaluations = c(symbol_results$evaluations, joined$evaluations, equivalence$evaluations),
+    summaries = if (!is.null(selected) || isTRUE(session$indexing)) summaries,
+    cache_records = cache_records
+  )
+}
+
+audit_meta <- function(session, facts) {
+  jobs <- session$jobs
+  cache_config <- session$cache_config
+  cache_records <- facts$cache_records
+  list(nondeterministic = c(
+      list(jobs = jobs),
+      if (!is.null(cache_config)) {
+        list(cache = list(directory = session$cache, limit = session$cache_config$limit, scripts = cache_records))
+      }
+    ))
+}
+
+assemble_audit <- function(session, facts, traversal = TRUE) {
+  root <- session$root
+  policy <- session$policy
+  inventory <- session$inventory
+  scripts <- facts$scripts
+  definitions <- facts$definitions
+  diagnostics <- facts$diagnostics
+  io <- facts$io
+  inputs <- session$inputs
+  inputs$sources <- lapply(scripts, function(script) script[c("key", "md5")])
+  relationships <- build_dependency_graph(io, scripts, root, policy$data, diagnostics)
+  findings <- c(relationships$findings, facts$findings)
+  evaluations <- c(relationships$evaluations, facts$evaluations)
   evaluations <- evaluations[order(
     enc2utf8(vapply(evaluations, `[[`, "", "key")), method = "radix"
   )]
   traversal_input <- list(scripts = scripts, definitions = definitions, io = io,
-                          symbols = symbols$index, graph = relationships$graph)
-  traversal <- build_traversal_index(traversal_input, context_owner_index(traversal_input))
+                          symbols = facts$symbols, graph = relationships$graph)
+  traversal <- if (traversal) {
+    build_traversal_index(traversal_input, context_owner_index(traversal_input))
+  }
   list(
     schema_version = .astr_audit_schema,
-    inputs = list(
-      astr_version = .astr_version,
-      schema_version = .astr_audit_schema,
-      key_version = .astr_key_version,
-      r_version = as.character(getRversion()),
-      os = unname(Sys.info()[["sysname"]]),
-      hash_algorithm = "md5",
-      rules_hash = rules_hash,
-      policy_hash = policy$hash,
-      parameters = parameters,
-      sources = lapply(scripts, function(script) script[c("key", "md5")])
-    ),
-    meta = list(nondeterministic = c(
-      list(jobs = jobs),
-      if (!is.null(cache_config)) {
-        list(cache = list(directory = cache, limit = cache_limit, scripts = cache_records))
-      }
-    )),
+    inputs = inputs,
+    meta = audit_meta(session, facts),
     tool = list(
       name = "astr",
       version = .astr_version,
@@ -333,19 +422,19 @@ audit_project <- function(
     status = "completed",
     root = root,
     configuration = list(
-      include = as.list(include),
-      exclude = as.list(exclude),
+      include = as.list(session$include),
+      exclude = as.list(session$exclude),
       working_directory = root,
       encoding = "UTF-8",
-      max_expansions = max_expansions,
-      min_block_tokens = min_block_tokens
+      max_expansions = session$parameters$max_expansions,
+      min_block_tokens = session$parameters$min_block_tokens
     ),
     files = inventory$files,
     scripts = unname(scripts),
     definitions = definitions,
-    equivalence = equivalence[c("classes", "excluded")],
-    symbols = symbols$index,
-    derived_rules = derived$rules,
+    equivalence = facts$equivalence,
+    symbols = facts$symbols,
+    derived_rules = facts$derived_rules,
     exclusions = inventory$exclusions,
     io = io,
     diagnostics = diagnostics,
@@ -360,7 +449,7 @@ audit_project <- function(
       dependency_graph = "static_candidates",
       limitations = list(
         "Unqualified calls assume standard function bindings unless shadowed in the file.",
-        "Unknown calls invalidate tracked values and the working directory.",
+        "The base flow invalidates values on unknown calls. Inferred Rscript paths assume no hidden mutation of retained bindings.",
         "Only bounded branches, finite for loops, and pure local path helpers are interpreted.",
         "Bindings are imported only from a top-level literal source with a statically resolved environment and final state.",
         "Unsupported pipe forms, replacement assignments, and while/repeat loops remain unresolved.",
@@ -404,7 +493,9 @@ audit_project <- function(
 #' Runtime reports retain run-specific paths, PID and timing data under
 #' \code{meta.nondeterministic.runtime}.
 #'
-#' @param audit A result returned by \code{audit_project()} or \code{run_audit()}.
+#' @param audit A result returned by \code{audit_project()}, \code{run_audit()},
+#'   \code{index_audit()}, \code{focus_audit()}, or \code{check_audit()}.
+#'   A focused context or compact check is written as one line of JSON.
 #'
 #' @param file Output path, or \code{""} to write JSON to standard output. Existing output files are replaced.
 #'
@@ -413,14 +504,17 @@ audit_project <- function(
 #'
 #' @export
 write_audit <- function(audit, file = "") {
+  agent <- is.list(audit) && identical(audit$schema_version, .astr_agent_schema) &&
+    isTRUE(audit$type %in% c("audit_index", "audit_focus", "indexed_check", "compact_check"))
   if (!is.list(audit) || length(audit$schema_version) != 1L ||
-      !audit$schema_version %in% c("0.4.2", .astr_audit_schema)) {
+      (!agent && !audit$schema_version %in% c("0.4.2", .astr_audit_schema))) {
     stop(
       "audit must be an astr audit result with a supported schema version.",
       call. = FALSE
     )
   }
-  write_json_document(canonical_runtime_audit(audit), file)
+  compact <- agent && audit$type %in% c("audit_focus", "compact_check")
+  write_json_document(canonical_runtime_audit(audit), file, pretty = !compact)
   invisible(audit)
 }
 
@@ -435,8 +529,8 @@ json_document_text <- function(value, pretty = TRUE) {
   )
 }
 
-write_json_document <- function(value, file) {
-  text <- json_document_text(value)
+write_json_document <- function(value, file, pretty = TRUE) {
+  text <- json_document_text(value, pretty)
   if (identical(file, "")) {
     cat(text, "\n", sep = "")
   } else {

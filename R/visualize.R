@@ -482,6 +482,17 @@ write_visualization <- function(audit, file, baseline = NULL, title = NULL) {
   write_visualization_html(html, file, c(current$file, previous$file))
 }
 
+visualization_asset <- function(name) {
+  scope <- environment(write_visualization)
+  source_root <- get0(".astr_package_root", envir = scope, inherits = FALSE)
+  assets <- if (is.null(source_root)) {
+    system.file("visualization", package = "astr", mustWork = TRUE)
+  } else {
+    file.path(source_root, "inst", "visualization")
+  }
+  paste(readLines(file.path(assets, name), warn = FALSE, encoding = "UTF-8"), collapse = "\n")
+}
+
 runtime_visualization_html <- function(current, previous, title) {
   data <- visualization_data(current$audit, previous$audit, title)
   source_label <- function(x) {
@@ -495,20 +506,7 @@ runtime_visualization_html <- function(current, previous, title) {
     audit = source_label(current),
     baseline = if (is.null(previous)) NULL else source_label(previous)
   )
-  scope <- environment(write_visualization)
-  source_root <- get0(".astr_package_root", envir = scope, inherits = FALSE)
-  assets <- if (is.null(source_root)) {
-    system.file("visualization", package = "astr", mustWork = TRUE)
-  } else {
-    file.path(source_root, "inst", "visualization")
-  }
-  read_asset <- function(name) {
-    paste(
-      readLines(file.path(assets, name), warn = FALSE, encoding = "UTF-8"),
-      collapse = "\n"
-    )
-  }
-  template <- read_asset("index.html")
+  template <- visualization_asset("index.html")
   json <- json_document_text(data, pretty = FALSE)
   # A JSON string must not terminate its containing HTML script element.
   json <- gsub("<", "\\u003c", json, fixed = TRUE)
@@ -520,8 +518,8 @@ runtime_visualization_html <- function(current, previous, title) {
     }
     paste0(parts[[1L]], replacement, parts[[2L]])
   }
-  html <- substitute(template, "@@ASTR_CSS@@", read_asset("viewer.css"))
-  html <- substitute(html, "@@ASTR_JS@@", read_asset("viewer.js"))
+  html <- substitute(template, "@@ASTR_CSS@@", visualization_asset("viewer.css"))
+  html <- substitute(html, "@@ASTR_JS@@", visualization_asset("viewer.js"))
   substitute(html, "@@ASTR_DATA@@", json)
 }
 

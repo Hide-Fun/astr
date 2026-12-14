@@ -34,8 +34,7 @@
               "type": "object", "additionalProperties": false,
               "required": ["path", "value"],
               "properties": {
-                "destination": {"$ref": "#/properties/io/items/properties/path"},
-          "path": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+                "path": {"type": "array", "minItems": 1, "items": {"type": "string"}},
                 "value": {}
               }
             }}
@@ -111,10 +110,12 @@
           "operation": {"enum": ["read", "write", "delete", "copy", "move"]}, "resource": {"enum": ["data", "code", "plot", "search"]},
           "location": {"$ref": "#/$defs/location"}, "context": {"$ref": "#/$defs/strings"},
           "evidence": {"const": "static"}, "execution": {"enum": ["not_observed", "observed_call"]},
+          "classification": {"$ref": "#/$defs/classification"},
           "runtime_operation_ids": {"$ref": "#/$defs/strings"},
           "binding": {"enum": ["namespace_qualified", "assumed_standard", "derived"]},
           "derived_rule": {"type": "string"},
           "rule_evidence": {"$ref": "#/$defs/rule_evidence"},
+          "destination": {"$ref": "#/properties/io/items/properties/path"},
           "path": {
             "type": "object", "additionalProperties": false,
             "required": ["expression", "literal", "resolution", "anchored_path", "base_directory", "reason", "candidates", "unresolved"],
@@ -196,6 +197,13 @@
     }}}
   ],
   "$defs": {
+    "classification": {
+      "type": "object", "additionalProperties": false, "required": ["category", "basis"],
+      "properties": {
+        "category": {"enum": ["persistent_candidate", "temporary", "runtime_dependent", "mixed", "unknown"]},
+        "basis": {"type": "string"}
+      }
+    },
     "rule_evidence": {
       "type": "object", "additionalProperties": false, "required": ["explicit", "derived"],
       "properties": {

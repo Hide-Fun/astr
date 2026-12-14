@@ -1,13 +1,3 @@
-without_audit_meta <- function(audit) {
-  audit$meta$nondeterministic <- NULL
-  key_components(audit)
-}
-
-cache_status <- function(audit) {
-  items <- audit$meta$nondeterministic$cache$scripts
-  stats::setNames(vapply(items, `[[`, "", "status"), vapply(items, `[[`, "", "path"))
-}
-
 test_that("cached summaries are independent of cache and project filesystem state", {
   root <- project(list(
     "main.R" = c('source("helper.R")', 'readRDS("input.rds")'),
@@ -62,6 +52,22 @@ test_that("parallel preparation keeps ordering when an extensionless script is d
   expect_true(all(cache_status(cold) == "miss"))
   expect_true(all(cache_status(warm) == "hit"))
   expect_identical(warm$meta$nondeterministic$jobs, 4L)
+})
+
+test_that("summary workers return complete batches after another process was started", {
+  skip_on_os("windows")
+  root <- project(list(
+    "a.R" = sprintf('saveRDS(x, "item-%03d")', 1:60),
+    "b.R" = sprintf('readRDS("item-%03d")', 1:60),
+    "c.R" = 'saveRDS(x, commandArgs(TRUE)[[1L]])'
+  ))
+  launch <- list(settings = list("c.R" = list(args = "out")))
+  serial <- audit_project(root, launch = launch)
+  expect_identical(processx::run(file.path(R.home("bin"), "Rscript"), "--version")$status, 0L)
+  concurrent <- audit_project(root, launch = launch, jobs = 2L)
+  expect_identical(without_audit_meta(concurrent), without_audit_meta(serial))
+  expect_identical(concurrent$summary$io_candidates, 121L)
+  expect_identical(concurrent$io[[121L]]$path$anchored_path, file.path(root, "out"))
 })
 
 test_that("scan and check cache options keep findings invariant", {

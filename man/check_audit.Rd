@@ -15,7 +15,14 @@ check_audit(
   equivalence_levels = character(),
   include = character(),
   exclude = character(),
-  max_expansions = 100L
+  max_expansions = 100L,
+  launch = NULL,
+  changed = FALSE,
+  full = FALSE,
+  index_dir = file.path(root, ".astr", "index"),
+  intent = NULL,
+  compact = FALSE,
+  limit = 20L
 )
 }
 \arguments{
@@ -32,9 +39,24 @@ check_audit(
 
 \item{min_block_tokens}{Structural block length passed to \code{audit_project()}.}
 
+\item{equivalence_levels}{Structural comparison levels passed to \code{audit_project()}.}
+
 \item{include, exclude, max_expansions}{Scan scope and expansion limit passed to \code{audit_project()}.}
 
-\item{equivalence_levels}{Requested structural comparison levels. Policy-forbidden levels are always included.}
+\item{launch}{Static launch declarations passed to \code{audit_project()}.}
+
+\item{changed}{Compare to the explicit index, rejoining affected components.}
+
+\item{full}{Force a complete check. Use the same comparison point when an index exists.}
+
+\item{index_dir}{Index directory, as in \code{index_audit()}.}
+
+\item{intent}{Optional local task declaration JSON path or named list.
+Compare effects with the explicit index, independently of warning suppression.}
+
+\item{compact}{Return a bounded summary of new or blocking warnings.}
+
+\item{limit}{Maximum number of entries per compact section.}
 }
 \value{
 A list with status, exit code, reasons and warning counts.

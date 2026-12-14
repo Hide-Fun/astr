@@ -81,8 +81,9 @@ is_function_token <- function(tokens) {
 # Separators, named-argument tags and omitted arguments have no expr row.
 index_parse_ast <- function(ast, data, child_rows) {
   indexed <- new.env(parent = emptyenv())
+  expression <- data$token %in% c("expr", "expr_or_assign_or_help")
   expression_rows <- function(rows) {
-    rows[data$token[rows] %in% c("expr", "expr_or_assign_or_help")]
+    rows[expression[rows]]
   }
   present_arguments <- function(values) {
     Filter(function(value) !missing(value) && !identical(value, quote(expr = )), values)
@@ -206,23 +207,23 @@ read_script_input <- function(relative, root) {
       "not_followed"
     ))
   }
-  lines <- tryCatch(
+  bytes <- tryCatch(
     {
       bytes <- readBin(full, "raw", n = file.info(full)$size)
       if (any(bytes == as.raw(0))) {
         stop("Source contains an embedded NUL byte.", call. = FALSE)
       }
-      text <- rawToChar(bytes)
-      Encoding(text) <- "UTF-8"
-      strsplit(text, "\r\n|\n|\r", perl = TRUE)[[1L]]
+      bytes
     },
     error = identity
   )
-  if (inherits(lines, "error")) {
-    return(failure("file_unreadable", conditionMessage(lines), "read_error"))
+  if (inherits(bytes, "error")) {
+    return(failure("file_unreadable", conditionMessage(bytes), "read_error"))
   }
-  script$md5 <- astr_hash(full, files = TRUE)
-  list(script = script, lines = lines, bytes = bytes, diagnostics = list())
+  script$md5 <- if ("bytes" %in% names(formals(tools::md5sum))) {
+    astr_hash(list(bytes))[[1L]]
+  } else astr_hash(full, files = TRUE)
+  list(script = script, bytes = bytes, diagnostics = list())
 }
 
 summarize_script <- function(input, rule_index, limit, levels = character()) {
@@ -239,7 +240,9 @@ summarize_script <- function(input, rule_index, limit, levels = character()) {
   if (script$status != "parsed") {
     return(empty_summary())
   }
-  lines <- input$lines
+  text <- rawToChar(input$bytes)
+  Encoding(text) <- "UTF-8"
+  lines <- strsplit(text, "\r\n|\n|\r", perl = TRUE)[[1L]]
   source <- srcfilecopy(relative, lines, isFile = FALSE)
   ast <- tryCatch(
     parse(
@@ -259,30 +262,41 @@ summarize_script <- function(input, rule_index, limit, levels = character()) {
   if (is.null(data) || !nrow(data)) {
     return(empty_summary())
   }
-  children <- split(seq_len(nrow(data)), data$parent)
-  children <- lapply(children, function(rows) {
-    rows[data$token[rows] != "COMMENT"]
-  })
-  child_index <- list2env(children, parent = emptyenv())
+  # Parse IDs are dense integers. Build a direct lookup once, retaining
+  # parent 0 for the top-level expressions and source order within a node.
+  rows <- which(data$token != "COMMENT")
+  groups <- split(rows, data$parent[rows])
+  children <- vector("list", max(data$id) + 1L)
+  children[as.integer(names(groups)) + 1L] <- groups
   row_by_id <- integer(max(data$id))
   row_by_id[data$id] <- seq_len(nrow(data))
   row_for <- function(id) row_by_id[[id]]
   token_text <- data$text
   long_strings <- which(data$token == "STR_CONST" & startsWith(token_text, "["))
   token_text[long_strings] <- utils::getParseText(data, data$id[long_strings])
-  child_rows <- function(id) {
-    get0(
-      as.character(id),
-      child_index,
-      inherits = FALSE,
-      ifnotfound = integer()
-    )
-  }
+  child_rows <- function(id) children[[id + 1L]] %or% integer()
   text_cache <- new.env(parent = emptyenv())
+  # getParseText indexes a data frame by row name for every expression.
+  # Use the existing numeric row index; delegate tab expansion to R.
+  tabs <- grepl("\t", lines, fixed = TRUE)
+  source_text <- function(id) {
+    row <- row_for(id)
+    if (nzchar(token_text[[row]])) return(token_text[[row]])
+    first <- data$line1[[row]]
+    last <- data$line2[[row]]
+    if (tabs[[first]] || tabs[[last]]) return(utils::getParseText(data, id)[[1L]])
+    start <- data$col1[[row]]
+    end <- data$col2[[row]]
+    if (first == last) return(substr(lines[[first]], start, end))
+    slice <- lines[first:last]
+    slice[[1L]] <- substring(slice[[1L]], start)
+    slice[[length(slice)]] <- substr(slice[[length(slice)]], 1L, end)
+    paste(slice, collapse = "\n")
+  }
   text_at <- function(id) {
     key <- as.character(id)
     if (!exists(key, text_cache, inherits = FALSE)) {
-      assign(key, utils::getParseText(data, id)[[1L]], text_cache)
+      assign(key, source_text(id), text_cache)
     }
     get(key, text_cache, inherits = FALSE)
   }
@@ -300,7 +314,9 @@ summarize_script <- function(input, rule_index, limit, levels = character()) {
     if (is.null(value)) as.name("..astr_unparsed..") else value[[1L]]
   }
   calls <- list()
-  for (row in which(data$token == "expr")) {
+  # Only a parent containing an opening parenthesis can be a call.
+  possible <- unique(data$parent[data$token == "'('"])
+  for (row in which(data$token == "expr" & data$id %in% possible)) {
     ch <- child_rows(data$id[[row]])
     if (
       length(ch) >= 3L &&
@@ -328,6 +344,12 @@ summarize_script <- function(input, rule_index, limit, levels = character()) {
     FALSE
   }
   shadows <- bound_names(ast)
+  automatic <- infer_entry(ast, input$root, relative, shadows, limit)
+  if (!is.null(automatic)) {
+    if (is.null(input$launch)) input$launch <- automatic
+    else input$launch$bindings <- c(input$launch$bindings,
+      automatic$bindings[setdiff(names(automatic$bindings), names(input$launch$bindings))])
+  }
   pipe_binding <- "..astr_pipe_value.."
   if (any(data$token == "SPECIAL" & data$text == "%>%")) {
     used_names <- all.names(ast, unique = TRUE)
@@ -335,6 +357,7 @@ summarize_script <- function(input, rule_index, limit, levels = character()) {
   }
   tree <- list(
     script = relative,
+    launch = input$launch,
     shadows = shadows,
     data = data,
     row_by_id = row_by_id,
@@ -343,7 +366,7 @@ summarize_script <- function(input, rule_index, limit, levels = character()) {
     text = text_at,
     ast = ast_at,
     has_ast = function(id) exists(as.character(id), cache, inherits = FALSE),
-    calls = calls,
+    calls = list2env(calls, parent = emptyenv()), call_ids = names(calls),
     pipe_binding = pipe_binding,
     has_control = has_control,
     location = function(id) locations(row_for(id))
@@ -363,9 +386,15 @@ summarize_script <- function(input, rule_index, limit, levels = character()) {
     definition
   })
   identities <- hash_static_identities(identities$definitions, identities$io)
+  program <- compile_script_program(tree, analyzed$io, analyzed$io_nodes, rule_index, definition_keys)
+  operands <- stats::setNames(lapply(analyzed$io_nodes, function(id) {
+    sort_keys(all.names(tree$ast(id), unique = TRUE))
+  }), vapply(analyzed$io, `[[`, "", "id"))
   list(
     script = script, io = identities$io, definitions = identities$definitions,
-    program = compile_script_program(tree, analyzed$io, analyzed$io_nodes, rule_index, definition_keys),
+    hints = path_hints(tree, analyzed, symbols, limit),
+    entry = automatic, inference_text = if (!is.null(automatic) || length(identities$definitions)) text,
+    program = program, working_directory = input$launch$constants$cwd, operands = operands,
     shadows = shadows,
     symbols = symbols,
     equivalence = equivalence,

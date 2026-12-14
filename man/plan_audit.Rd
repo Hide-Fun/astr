@@ -20,12 +20,11 @@ plan_audit(
   entrypoints_only = FALSE,
   cache = NULL,
   cache_limit = 10000L,
-  jobs = 1L
+  jobs = 1L,
+  launch = NULL
 )
 }
 \arguments{
-\item{cache, cache_limit, jobs}{Summary cache and worker settings.}
-
 \item{root}{Existing project directory.}
 
 \item{include}{Additional root-relative scripts, as for \code{audit_project()}.}
@@ -48,9 +47,14 @@ plan_audit(
 
 \item{min_block_tokens}{Structural block length, as for \code{audit_project()}.}
 
+\item{equivalence_levels}{Structural comparison levels, as for \code{audit_project()}.}
+
 \item{entrypoints_only}{Plan standalone runs only for scripts declared in policy entrypoints.}
 
-\item{equivalence_levels}{Requested structural comparison levels. Policy-forbidden levels are always included.}
+\item{cache, cache_limit, jobs}{Summary cache and worker settings.}
+
+\item{launch}{Optional static launch declarations. Declared arguments and
+working directories also apply to the corresponding planned scripts.}
 }
 \value{
 An execution plan containing the static audit, execution conditions, ordering evidence, and per-script entries.

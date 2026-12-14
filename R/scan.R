@@ -17,9 +17,18 @@ scan_project <- function(root, include, exclude) {
       enc2utf8(list.files(directory, all.files = TRUE, no.. = TRUE)),
       method = "radix"
     )
-    for (name in entries) {
-      relative <- if (nzchar(prefix)) paste0(prefix, "/", name) else name
-      rule <- excluded_by(relative, exclude)
+    if (!length(entries)) return(invisible(NULL))
+    paths <- if (nzchar(prefix)) paste0(prefix, "/", entries) else entries
+    rules <- lapply(paths, excluded_by, exclude)
+    selected <- which(vapply(rules, is.null, logical(1)))
+    positions <- match(seq_along(entries), selected)
+    full_paths <- file.path(root, paths[selected])
+    links <- Sys.readlink(full_paths)
+    info <- file.info(full_paths, extra_cols = FALSE)
+    for (j in seq_along(entries)) {
+      name <- entries[[j]]
+      relative <- paths[[j]]
+      rule <- rules[[j]]
       if (identical(relative, ".astr") && identical(rule, ".astr")) {
         next
       }
@@ -30,19 +39,19 @@ scan_project <- function(root, include, exclude) {
         )
         next
       }
-      full <- file.path(root, relative)
-      link <- Sys.readlink(full)
-      info <- file.info(full)
+      p <- positions[[j]]
+      full <- full_paths[[p]]
+      link <- links[[p]]
       is_link <- !is.na(link) && nzchar(link)
-      directory_entry <- isTRUE(info$isdir)
+      directory_entry <- isTRUE(info$isdir[[p]])
       if (directory_entry && !is_link) {
         visit(full, relative)
       } else {
         files[[length(files) + 1L]] <<- list(
           path = relative,
           type = if (is_link) "symlink" else "file",
-          size = unname(info$size),
-          modified = as.numeric(info$mtime),
+          size = info$size[[p]],
+          modified = as.numeric(info$mtime[[p]]),
           link_target = if (is_link) link else NULL
         )
         if (grepl("\\.[Rr]$", name) && !directory_entry) {

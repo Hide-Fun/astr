@@ -5,8 +5,16 @@ entry <- sub(
   grep("^--file=", commandArgs(), value = TRUE)[[1L]]
 )
 package_root <- dirname(dirname(normalizePath(entry, mustWork = TRUE)))
+args <- commandArgs(trailingOnly = TRUE)
 if (file.exists(file.path(package_root, "R", "audit.R"))) {
   # Development checkout: load only astr's own code, never the target project.
+  # A single static invocation rarely amortizes compiling the sourced
+  # analyzer. Respect explicit R settings and installed bytecode.
+  static <- c("scan", "index", "check", "context", "baseline", "infer",
+              "unresolved", "validate-declarations")
+  if (args[1L] %in% static && !nzchar(Sys.getenv("R_ENABLE_JIT"))) {
+    invisible(compiler::enableJIT(0L))
+  }
   implementation <- new.env(parent = baseenv())
   implementation$.astr_package_root <- package_root
   for (file in sort(
@@ -26,4 +34,4 @@ if (file.exists(file.path(package_root, "R", "audit.R"))) {
     envir = loadNamespace("astr", lib.loc = dirname(package_root))
   )
 }
-quit(save = "no", status = main(commandArgs(trailingOnly = TRUE)))
+quit(save = "no", status = main(args))

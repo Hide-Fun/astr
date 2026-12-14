@@ -13,7 +13,8 @@ audit_project(
   cache_limit = 10000L,
   jobs = 1L,
   min_block_tokens = 8L,
-  equivalence_levels = character()
+  equivalence_levels = character(),
+  launch = NULL
 )
 }
 \arguments{
@@ -35,7 +36,11 @@ under an excluded directory.}
 \item{min_block_tokens}{Minimum number of tokens for a top-level expression
 to participate in structural equivalence.}
 
-\item{equivalence_levels}{Requested structural comparison levels. Policy-forbidden levels are always included.}
+\item{equivalence_levels}{Requested structural comparison levels: L0, L1 or L2.
+Policy-forbidden levels are always included.}
+
+\item{launch}{Optional local JSON path or named list of static launch
+declarations. Only scripts named in its settings receive these assumptions.}
 }
 \value{
 A list with schema version, configuration, file inventory, script statuses, stable identities, function definitions, a symbol index, derived I/O rules, input fingerprints,
@@ -59,7 +64,9 @@ followed. Fixed, in-root source references can add extensionless scripts.
 
 Tracks simple assignments, supported base string functions, correlated branches,
 finite for loops, and local path helpers consisting of pure supported expressions.
-Unknown calls invalidate tracked values and the working directory. Eligible top-level
+Unknown calls invalidate base flow values and the working directory. A separate
+bounded pass for Rscript entries infers absolute paths from calls, assuming
+unknown calls do not secretly mutate retained bindings. Eligible top-level
 literal source calls propagate bindings when the evaluation environment and final state
 are known. Supported native and magrittr pipelines propagate path arguments.
 Unsupported pipeline forms, replacement
