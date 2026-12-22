@@ -5,3 +5,4 @@
 ^astr_.*\.tar\.gz$
 ^GOAL\.md$
 ^docs$
+^README\.ja\.md$

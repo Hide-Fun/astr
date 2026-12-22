@@ -1,5 +1,7 @@
 # astr
 
+**English** | [日本語](README.ja.md)
+
 astr is an R package that helps you see how edits to R scripts affect which files they read and write.
 For example, if you change where a script saves a figure, astr can help you find other scripts that write to the new path or still read from the old one.
 
