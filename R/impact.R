@@ -169,7 +169,7 @@ impact_seeds <- function(audit, requests, version) {
 }
 
 walk_impact <- function(graph, seeds, direction, limit, version, with_paths = TRUE) {
-  if (!length(seeds)) return(list(reached = list(), boundary = list()))
+  if (!length(seeds)) return(list(reached = list(), boundary = list(), cutoffs = list()))
   destination <- if (direction == "downstream") "to" else "from"
   origin <- if (direction == "downstream") "from" else "to"
   previous <- new.env(parent = emptyenv())
@@ -197,6 +197,16 @@ walk_impact <- function(graph, seeds, direction, limit, version, with_paths = TR
     reached[used + seq_len(discovered)] <- frontier
     used <- used + discovered
   }
+  # Inspect the final layer without visiting any nodes beyond the limit.
+  cutoffs <- list()
+  if (length(frontier)) {
+    edges <- graph$edges[traversal_edges(graph, frontier, direction)]
+    unseen <- !vapply(edges, function(edge) {
+      exists(edge[[destination]], previous, inherits = FALSE)
+    }, logical(1))
+    ids <- sort_keys(vapply(edges[unseen], `[[`, "", origin))
+    cutoffs <- unname(mget(ids, graph$nodes, inherits = FALSE))
+  }
   reached <- reached[seq_len(used)]
   boundary <- lapply(intersect(reached, unlist(graph$unresolved, use.names = FALSE)), function(id) {
     node <- get(id, graph$nodes, inherits = FALSE)
@@ -214,7 +224,7 @@ walk_impact <- function(graph, seeds, direction, limit, version, with_paths = TR
     }
     c(node, list(depth = state$depth, via = via))
   })
-  list(reached = results, boundary = boundary)
+  list(reached = results, boundary = boundary, cutoffs = cutoffs)
 }
 
 parse_impact_ranges <- function(ranges) {
@@ -237,8 +247,10 @@ parse_impact_ranges <- function(ranges) {
 #' @param diff Character vector containing a unified diff.
 #' @param base_audit Optional saved base audit or list, for deleted and renamed lines.
 #' @param depth Maximum number of graph edges to follow in each direction.
-#' @returns A list of reached entities with depth and edge evidence, and
-#'   boundaries where traversal could not continue.
+#' @returns A list with reached entities, path evidence and unresolved boundaries.
+#'   Each version's \code{depth_cutoffs} lists downstream and upstream nodes
+#'   at the depth limit with an edge to an unvisited node in that direction.
+#'   Empty lists describe only the graph recorded in the audit.
 #' @export
 impact_audit <- function(audit, ranges = character(), diff = NULL, base_audit = NULL, depth = 20L) {
   if (!is.numeric(depth) || length(depth) != 1L || !is.finite(depth) ||
@@ -270,7 +282,8 @@ impact_audit <- function(audit, ranges = character(), diff = NULL, base_audit = 
     upstream <- walk_impact(graph, seeds$nodes, "upstream", as.integer(depth), version)
     versions[[length(versions) + 1L]] <- list(
       version = version, requests = requests[[version]],
-      downstream = downstream$reached, upstream = upstream$reached
+      downstream = downstream$reached, upstream = upstream$reached,
+      depth_cutoffs = list(downstream = downstream$cutoffs, upstream = upstream$cutoffs)
     )
     boundary <- c(boundary, downstream$boundary, upstream$boundary)
   }

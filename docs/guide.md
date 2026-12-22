@@ -581,6 +581,24 @@ git diff -- R/analysis.R | astr impact head.json --diff --base-audit base.json
 
 unified diff の追加行には変更後の監査、削除行には変更前の監査を使います。明示された改名は両方の版を起点にします。変更前の監査が必要な場合や、探索先のI/Oが解決できない場合は `boundary` に記録します。R APIは `impact_audit()`、出力形式は [impact.schema.json](../inst/schema/impact.schema.json) です。
 
+各版（`base`、`head`）の `depth_cutoffs` には、深さの上限からもう1辺たどると未訪問のノードに届く地点を、`downstream` と `upstream` に分けて記録します。各地点は `id`、`type`、`key` を持ち、ID順に並びます。上限ちょうどの末端や訪問済みの地点にしか戻れない循環は含みません。打ち切りがあれば、深さを増やすか確認対象を広げてください。
+
+次の例では、変更後の監査で下流に到達したファイルのキーを、同じ版の `graph$files` と照合してパスを取り出します。削除行からたどった `base` のキーは変更前の監査と照合します。
+
+```r
+audit <- jsonlite::read_json("head.json", simplifyVector = FALSE)
+result <- astr::impact_audit(audit, "R/analysis.R:20-26")
+for (v in result$versions) {
+  if (v$version != "head") next
+  files <- Filter(function(x) x$type == "file", v$downstream)
+  keys <- vapply(files, `[[`, "", "key")
+  matches <- Filter(function(x) x$key %in% keys, audit$graph$files)
+  print(lapply(matches, function(x) list(key = x$key, paths = x$paths)))
+}
+```
+
+方向別の配列が空でも、探索し尽くしたのは記録されたグラフの到達可能な範囲だけです。実際の入出力をすべて把握できたとは限りません。`boundary` も確認し、旧形式で `depth_cutoffs` がない場合は打ち切りの有無を不明として扱います。証拠の不足を検査の合格とみなさないでください。
+
 ### 関数とシンボルの索引
 
 静的監査の `symbols` に、関数の束縛、呼び出しと値としての参照、`source()` のリンクが入ります。定義の `scope` は囲んでいる関数のキーです。順序と環境を確定できるトップレベルの `source()` は、その順序で束縛を結びます。条件付き、循環、評価環境が不明なリンクには理由を記録します。解決先が一つの関数呼び出しは `impact` の探索に加わります。形式は [symbols.schema.json](../inst/schema/symbols.schema.json) にあります。

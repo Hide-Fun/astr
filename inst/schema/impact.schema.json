@@ -18,7 +18,15 @@
         "version": {"enum": ["base", "head"]},
         "requests": {"type": "array", "items": {"$ref": "#/$defs/request"}},
         "downstream": {"type": "array", "items": {"$ref": "#/$defs/reached"}},
-        "upstream": {"type": "array", "items": {"$ref": "#/$defs/reached"}}
+        "upstream": {"type": "array", "items": {"$ref": "#/$defs/reached"}},
+        "depth_cutoffs": {
+          "description": "Present in new reports. Absence in older reports means unknown, not exhausted.",
+          "type": "object", "required": ["downstream", "upstream"],
+          "properties": {
+            "downstream": {"$ref": "#/$defs/cutoffs"},
+            "upstream": {"$ref": "#/$defs/cutoffs"}
+          }
+        }
       }
     }},
     "boundary": {"type": "array", "items": {
@@ -32,6 +40,10 @@
     }}
   },
   "$defs": {
+    "cutoffs": {
+      "description": "Frontier nodes with an unvisited neighbor in this direction, sorted by node ID.",
+      "type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/node"}
+    },
     "request": {"type": "object", "required": ["file", "start", "end"], "properties": {
       "file": {"type": "string"},
       "start": {"type": ["integer", "null"], "minimum": 1},

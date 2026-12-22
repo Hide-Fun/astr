@@ -95,3 +95,54 @@ test_that("saved impact and context reuse the traversal index from the audit joi
   expect_equal(context_audit("f", saved)$upstream, context$upstream)
   expect_equal(context_audit("f", saved)$downstream, context$downstream)
 })
+
+test_that("depth cutoffs distinguish unseen neighbors from leaves and cycle closures", {
+  audit <- audit_project(project(list(
+    "make.R" = 'saveRDS(1, "out")',
+    "read.R" = 'readRDS("out")'
+  )))
+  walk <- function(n) impact_version(impact_audit(audit, "make.R:1", depth = n))
+  zero <- walk(0L)
+  for (direction in c("upstream", "downstream")) {
+    expect_identical(zero$depth_cutoffs[[direction]][[1]]$key, audit$io[[1]]$key)
+  }
+  expect_identical(walk(1L)$depth_cutoffs$upstream, list())
+  limited <- walk(2L)
+  expect_length(limited$downstream, 3L)
+  expect_identical(limited$depth_cutoffs$downstream, list(limited$downstream[[3]][c("id", "type", "key")]))
+  expect_identical(walk(3L)$depth_cutoffs$downstream, list())
+
+  loop <- audit_project(project(list("loop.R" = c('readRDS("x")', 'saveRDS(1, "x")'))))
+  cycle <- impact_version(impact_audit(loop, "loop.R:2", depth = 3L))
+  expect_length(cycle$downstream, 4L)
+  expect_identical(cycle$depth_cutoffs, list(downstream = list(), upstream = list()))
+})
+
+test_that("deleted producers report cutoffs against the base audit", {
+  base <- audit_project(project(list("old.R" = 'saveRDS(1, "out")')))
+  patch <- c("diff --git a/old.R b/old.R", "--- a/old.R", "+++ /dev/null",
+             "@@ -1 +0,0 @@", '-saveRDS(1, "out")')
+  result <- impact_audit(audit_project(project()), diff = patch, base_audit = base, depth = 0L)
+  expect_length(result$versions, 1L)
+  cuts <- impact_version(result, "base")$depth_cutoffs
+  expect_identical(cuts$downstream[[1]]$key, base$io[[1]]$key)
+})
+
+test_that("saved CLI and R impact agree on ordered cutoffs and unresolved evidence", {
+  audit <- audit_project(project(list(
+    "make.R" = c('saveRDS(1, "a")', 'saveRDS(2, "b")', 'saveRDS(3, unknown_path)')
+  )))
+  saved <- tempfile(fileext = ".json")
+  write_audit(audit, saved)
+  before <- readLines(saved)
+  result <- impact_audit(saved, "make.R:1-3", depth = 0L)
+  cuts <- impact_version(result)$depth_cutoffs$downstream
+  expect_length(cuts, 2L)
+  ids <- vapply(cuts, `[[`, "", "id")
+  expect_identical(ids, sort_keys(ids))
+  expect_identical(result$boundary[[1]]$blocking[[1]]$reason, "unresolved_io")
+  out <- capture.output(status <- astr_cli(c("impact", saved, "make.R:1-3", "--depth", "0")))
+  expect_identical(status, 0L)
+  expect_identical(paste(out, collapse = "\n"), json_document_text(result, TRUE))
+  expect_identical(readLines(saved), before)
+})
