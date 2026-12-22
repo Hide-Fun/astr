@@ -24,8 +24,10 @@ impact_audit(
 \item{depth}{Maximum number of graph edges to follow in each direction.}
 }
 \value{
-A list of reached entities with depth and edge evidence, and
-  boundaries where traversal could not continue.
+A list with reached entities, path evidence and unresolved boundaries.
+  Each version's \code{depth_cutoffs} lists downstream and upstream nodes
+  at the depth limit with an edge to an unvisited node in that direction.
+  Empty lists describe only the graph recorded in the audit.
 }
 \description{
 Trace the influence of changed source lines
