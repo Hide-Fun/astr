@@ -1,65 +1,64 @@
 # astr
 
-astr は、R スクリプトの変更がファイルの読み書きにどう影響するかを調べる R パッケージです。
-たとえば図の保存先を変えたとき、新しい保存先に書き込む別のスクリプトや、変更前のパスから図を読み込む処理を探せます。
+astr is an R package that helps you see how edits to R scripts affect which files they read and write.
+For example, if you change where a script saves a figure, astr can help you find other scripts that write to the new path or still read from the old one.
 
-対象のスクリプトを実行せずにコードを解析し、ファイルとスクリプトの依存関係や編集前との差分を JSON で返します。
-コーディングエージェントは、コードを編集するたびに、意図しない入出力が増えていないかを確認できます。
+astr analyzes your code without running the scripts. It reports dependencies between scripts and files in JSON and shows what has changed since you started editing.
+Coding agents can use these reports to check for unintended reads and writes after each edit.
 
-## 準備
+## Prerequisites
 
-R 4.1 以降と次のパッケージが必要です。
-不足しているものを R でインストールしてください。
+You need R 4.1 or later and the following packages. Install any missing packages from R.
 
 ```r
 install.packages(c("jsonlite", "yyjsonr", "stringi", "igraph", "processx", "ps"))
 ```
 
-## 編集前後の差分を確認する
+## Check what changed after an edit
 
-astr 自体をインストールせずに、このリポジトリのルートからコマンドを実行できます。
-`project` に調べたいプロジェクトのルートディレクトリを指定し、編集前に一度だけ `index` を実行します。
+You can run these commands from the root of this repository without installing astr.
+Set `project` to the root directory of the project you want to inspect, then run `index` once before making any edits.
 
 ```sh
 project="/path/to/your/project"
 Rscript --vanilla exec/astr index "$project"
 ```
 
-astr は対象プロジェクトの `.astr/` に索引とキャッシュを保存します。
-**`index` を再実行すると、比較の基準がその時点の状態に変わります。**
-作業を始めた時点との差分を確認するには、ファイルを編集して保存するたびに次のコマンドを実行します。
+astr stores the index and cache in the project's `.astr/` directory.
+**Running `index` again resets the baseline to the current state of the project.**
+After each save, run the following command to compare your changes against the original baseline.
 
 ```sh
 Rscript --vanilla exec/astr check "$project" --changed --format compact
 ```
 
-| 終了コード | `check` の既定の判定 |
+| Exit code | Default meaning for `check` |
 |---|---|
-| `0` | 新しい警告はありません。 |
-| `1` | 新しい警告があります。 |
-| `2` | 設定やツールに問題があり、確認を完了できませんでした。 |
+| `0` | No new warnings. |
+| `1` | One or more new warnings. |
+| `2` | A configuration or tool error prevented the check from completing. |
 
-## 警告や未解決の箇所を調べる
+## Investigate warnings and unresolved paths
 
-終了コードが `0` でも、コードだけでは入出力先を特定できない箇所が残ることがあります。
-`unresolved` で、該当する箇所とその分類の根拠を確認できます。
+Even when `check` returns `0`, astr may be unable to determine some input or output paths from the code alone.
+Use `unresolved` to see where these cases occur and why astr classified them as unresolved.
 
 ```sh
 Rscript --vanilla exec/astr unresolved "$project"
 
-# 図を書き込むスクリプトと読み込むスクリプトを探す（パスは対象プロジェクトのルートから指定）
+# Find scripts that write or read the figure. Use a path relative to the project root.
 Rscript --vanilla exec/astr context path:figures/seasonal.pdf --root "$project"
 
-# 同じ基準で、キャッシュを使わずにプロジェクト全体を再確認する
+# Recheck the entire project against the same baseline without using the cache.
 Rscript --vanilla exec/astr check "$project" --full --no-cache
 ```
 
-編集前の索引がなくても、`Rscript --vanilla exec/astr scan "$project"` で現在の依存関係を調べられます。
+If you didn't create an index before editing, you can still inspect current dependencies with `Rscript --vanilla exec/astr scan "$project"`.
 
-## 関連資料
+## Further reading
 
-- [操作ガイド](docs/guide.md)（R API、作業ごとの制約、起動条件、HTML による可視化）
-- [実行観測の手順](docs/guide.md#実行計画と実行)（macOS または Linux の保護された作業コピーで対象コードを実行）
-- [JSON Schema](inst/schema/)（監査結果と設定の形式）
-- [設計メモ](docs/design.md)
-- [ライセンス](LICENSE)（再配布条件は未決定）
+- [User guide](docs/guide.md) (in Japanese) covers the R API, task-specific constraints, launch conditions, and HTML visualizations.
+- [Runtime observation](docs/guide.md#実行計画と実行) (in Japanese) explains how to run the target code in a protected working copy on macOS or Linux.
+- [JSON schemas](inst/schema/) define the formats for audit results and configuration files.
+- [Design notes](docs/design.md) (in Japanese)
+- [License](LICENSE) — A redistribution license has yet to be selected.
