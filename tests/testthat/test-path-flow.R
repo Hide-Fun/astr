@@ -92,6 +92,23 @@ test_that("finite loops use R vector recycling and carry the final assignment fo
   expect_equal(result$io[[4]]$path$reason, "non_scalar_path")
 })
 
+test_that("revisited syntax keeps each branch and loop value until the states really agree", {
+  root <- project(list("main.R" = c(
+    'if (flag) { folder <- "A"; stem <- "x" } else { stem <- "y"; folder <- "B" }',
+    'for (ext in c("pdf", "png")) {',
+    '  saveRDS(x, file.path(folder, paste0(stem, ".", ext)))',
+    '}',
+    'folder <- "common"',
+    'stem <- "same"',
+    'readRDS(file.path(folder, stem))'
+  )))
+  report <- audit_project(root)
+  expect_identical(candidate_values(report$io[[1L]]), c("A/x.pdf", "A/x.png", "B/y.pdf", "B/y.png"))
+  expect_length(report$io[[2L]]$path$candidates, 1L)
+  expect_identical(candidate_values(report$io[[2L]]), "common/same")
+  expect_length(report$diagnostics, 0L)
+})
+
 test_that("empty loops and unsupported loop control do not reuse stale values", {
   root <- project(list(
     "main.R" = c(

@@ -1,3 +1,22 @@
+test_that("agent reports use the same JSON serialization from the CLI and R", {
+  root <- project(list("main.R" = 'saveRDS(1, "out")'))
+  receipt <- index_audit(root)
+  expect_identical(capture.output(write_audit(receipt)),
+                   capture.output(status <- astr_cli(c("index", root))))
+  expect_identical(status, 0L)
+  focus <- focus_audit("path:out", root)
+  expect_identical(capture.output(write_audit(focus)),
+                   capture.output(status <- astr_cli(c("context", "path:out", "--root", root))))
+  expect_identical(status, 0L)
+  for (compact in c(FALSE, TRUE)) {
+    report <- check_audit(root, changed = TRUE, compact = compact)
+    args <- c("check", root, "--changed", if (compact) c("--format", "compact"))
+    expect_identical(capture.output(write_audit(report)), capture.output(status <- astr_cli(args)))
+    expect_identical(status, 0L)
+  }
+  expect_error(write_audit(list(schema_version = "1.0.0", type = "unknown")), "supported")
+})
+
 test_that("document serialization preserves audit objects, arrays, nulls and text", {
   value <- list(
     schema_version = "0.4.2",

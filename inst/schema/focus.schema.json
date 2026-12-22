@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "astr focused static context 1.0.0",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema_version", "type", "query", "snapshot", "coverage", "status", "limit", "truncated", "totals"],
+  "properties": {
+    "schema_version": {"const": "1.0.0"}, "type": {"const": "audit_focus"},
+    "query": {"type": "string"}, "snapshot": {"type": ["string", "null"]},
+    "coverage": {"$ref": "agent.schema.json#/$defs/coverage"},
+    "status": {"enum": ["resolved", "ambiguous", "not_found"]},
+    "limit": {"type": "integer", "minimum": 1}, "truncated": {"type": "boolean"},
+    "totals": {"$ref": "agent.schema.json#/$defs/counts"},
+    "candidates": {"type": "array", "items": {"$ref": "agent.schema.json#/$defs/target"}},
+    "target": {"$ref": "agent.schema.json#/$defs/target"},
+    "writer": {"anyOf": [{"type": "null"}, {
+      "type": "object", "required": ["determination"],
+      "$ref": "audit.schema.json#/$defs/complete_determination",
+      "properties": {"determination": {"$ref": "audit.schema.json#/$defs/determination"}}
+    }]},
+    "upstream": {"$ref": "audit.schema.json#/$defs/strings"},
+    "downstream": {"$ref": "audit.schema.json#/$defs/strings"},
+    "writers": {"$ref": "agent.schema.json#/$defs/effects"},
+    "effects": {"$ref": "agent.schema.json#/$defs/effects"},
+    "unresolved": {"type": "array", "items": {"$ref": "agent.schema.json#/$defs/unresolved"}},
+    "warnings": {"type": "array", "items": {
+      "type": "object", "required": ["code", "determination", "scripts", "key_hash"],
+      "properties": {"code": {"type": "string"}, "determination": {"enum": ["holds", "undetermined"]},
+        "scripts": {"$ref": "audit.schema.json#/$defs/strings"}, "key_hash": {"$ref": "audit.schema.json#/$defs/md5"}}
+    }},
+    "duplicates": {"$ref": "agent.schema.json#/$defs/duplicates"}
+  },
+  "if": {"properties": {"status": {"const": "resolved"}}},
+  "then": {"required": ["target", "writer", "upstream", "downstream", "writers", "effects", "unresolved", "warnings", "duplicates"]},
+  "else": {"required": ["candidates"]}
+}

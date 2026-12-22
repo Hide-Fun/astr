@@ -279,20 +279,35 @@ context_cli <- function(args) {
   if (!length(args) || startsWith(args[[1L]], "--")) {
     stop("context requires TARGET.", call. = FALSE)
   }
-  options <- list()
-  i <- 2L
-  while (i <= length(args)) {
-    option <- args[[i]]
-    if (!option %in% c("--audit", "--format") || i == length(args) ||
-        !is.null(options[[option]]) || startsWith(args[[i + 1L]], "--")) {
-      stop("Invalid or repeated context option: ", option, ".", call. = FALSE)
-    }
-    options[[option]] <- args[[i + 1L]]
-    i <- i + 2L
+  options <- parse_audit_cli_options(args[-1L], c(
+    "--root", "--audit", "--format", "--index-dir", "--limit"
+  ))
+  file <- options[["--audit"]]
+  root <- options[["--root"]] %or% "."
+  directory <- options[["--index-dir"]] %or% file.path(root, ".astr", "index")
+  indexed <- is.null(file) && file.exists(file.path(directory, "base.jsonl"))
+  format <- options[["--format"]] %or% if (indexed) "compact" else "json"
+  if (!format %in% c("json", "brief", "compact")) {
+    stop("context format must be json, brief, or compact.", call. = FALSE)
   }
-  format <- options[["--format"]] %or% "json"
-  if (!format %in% c("json", "brief")) stop("context format must be json or brief.", call. = FALSE)
-  result <- context_audit(args[[1L]], options[["--audit"]])
-  if (format == "brief") cat(context_brief(result)) else write_json_document(result, "")
+  if (!is.null(file)) {
+    if (format == "compact" || length(setdiff(names(options), c("--format", "--audit")))) {
+      stop("A saved audit accepts only --format json or brief.", call. = FALSE)
+    }
+    result <- context_audit(args[[1L]], file)
+  } else if (format == "compact") {
+    settings <- static_cli_settings(root, options, if (indexed) file.path(root, ".astr", "cache"))
+    result <- do.call(focus_audit, c(settings, list(
+      target = args[[1L]], index_dir = directory,
+      limit = suppressWarnings(as.numeric(options[["--limit"]] %or% 20L))
+    )))
+  } else {
+    if (any(c("--index-dir", "--limit") %in% names(options))) {
+      stop("Use --format compact with --index-dir or --limit.", call. = FALSE)
+    }
+    settings <- static_cli_settings(root, options, if (indexed) file.path(root, ".astr", "cache"))
+    result <- context_audit(args[[1L]], do.call(audit_project, settings))
+  }
+  if (format == "brief") cat(context_brief(result)) else write_audit(result)
   if (result$status == "resolved") 0L else 2L
 }

@@ -51,7 +51,7 @@ join_source_values <- function(summaries, source_links, io, diagnostics, rules, 
     path$resolution <- "unresolved"
     path$candidates <- path$unresolved <- list()
     path <- add_path_value(path, value, list(
-      cwd = if (state$cwd_known) root,
+      cwd = if (state$cwd_known) summaries[[entry]]$working_directory %or% root,
       when = list(), reachability = "potential", uncertainty = character()
     ), isTRUE(rule$template), limit)
     if (!length(path$unresolved)) {
@@ -79,7 +79,8 @@ join_source_values <- function(summaries, source_links, io, diagnostics, rules, 
           !is.null(state$env[[identity$name]])
         derived <- if (collect && node$op == "call") derived_sites[[entry]][[as.character(node$node)]]
         if (!is.null(derived)) {
-          records <- derived_io_records(derived, node, state, entry, shadows, rules, root, limit)
+          records <- derived_io_records(derived, node, state, entry, shadows, rules,
+                                        summaries[[entry]]$working_directory %or% root, limit)
           explicit <- if (!is.null(node$io_id)) operations[[node$io_id]]
           if (!is.null(explicit) && explicit$rule %in% explicit_rules) {
             merged <- reconcile_io_rules(explicit, records, node$path)

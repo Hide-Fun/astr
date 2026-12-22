@@ -5,6 +5,14 @@ astr_hash <- function(values, files = FALSE) {
   }
   paths <- values
   if (!files) {
+    # R versions supporting the bytes argument do not need scratch files.
+    md5 <- tools::md5sum
+    if ("bytes" %in% names(formals(md5))) {
+      return(vapply(values, function(value) {
+        if (!is.raw(value)) value <- charToRaw(enc2utf8(value))
+        md5(bytes = value)
+      }, "", USE.NAMES = FALSE))
+    }
     directory <- tempfile("astr-hash-")
     if (!dir.create(directory, mode = "0700")) {
       stop("Could not create the temporary hash directory.", call. = FALSE)

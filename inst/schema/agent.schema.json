@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "astr agent evidence 1.0.0",
+  "$defs": {
+    "count": {"type": "integer", "minimum": 0},
+    "counts": {"type": "object", "additionalProperties": {"$ref": "#/$defs/count"}},
+    "coverage": {
+      "type": "object", "additionalProperties": false,
+      "required": ["scope", "target_code_executed", "scripts", "unparsed_scripts", "unresolved_io"],
+      "properties": {
+        "scope": {"const": "static_candidates"}, "target_code_executed": {"const": false},
+        "scripts": {"$ref": "#/$defs/count"}, "unparsed_scripts": {"$ref": "#/$defs/count"},
+        "categories": {"type": "object", "additionalProperties": {"$ref": "#/$defs/count"}},
+        "unresolved_io": {"$ref": "#/$defs/count"}, "unresolved_writers": {"$ref": "#/$defs/count"},
+        "unknown_calls": {"$ref": "#/$defs/count"}
+      }
+    },
+    "target": {
+      "type": "object", "additionalProperties": false, "required": ["type", "key", "label", "script"],
+      "properties": {
+        "type": {"enum": ["script", "function", "path"]}, "key": {"type": "string"},
+        "label": {"type": ["string", "null"]}, "script": {"type": ["string", "null"]}
+      }
+    },
+    "site": {
+      "type": "object", "required": ["script", "line", "column"],
+      "properties": {"script": {"type": "string"}, "line": {"type": "integer", "minimum": 1},
+        "column": {"type": "integer", "minimum": 1}}
+    },
+    "effect": {
+      "$ref": "#/$defs/site", "required": ["path", "operation", "role"],
+      "properties": {
+        "path": {"type": "string"}, "operation": {"enum": ["read", "write", "delete", "copy", "move"]},
+        "role": {"enum": ["read", "write", "delete", "search"]},
+        "key": {"type": "string"}, "rule": {"type": "string"}
+      }
+    },
+    "unresolved": {
+      "$ref": "#/$defs/site", "required": ["operation", "rule", "reasons", "symbols"],
+      "properties": {
+        "operation": {"type": "string"}, "rule": {"type": "string"},
+        "classification": {"$ref": "audit.schema.json#/$defs/classification"},
+        "reasons": {"$ref": "audit.schema.json#/$defs/strings"},
+        "symbols": {"$ref": "audit.schema.json#/$defs/strings"}
+      }
+    },
+    "duplicates": {"type": "array", "items": {
+      "type": "object", "required": ["level", "kind", "members"],
+      "properties": {
+        "level": {"enum": ["content", "L0", "L1", "L2"]}, "kind": {"enum": ["function", "block"]},
+        "members": {"type": "array", "items": {"$ref": "#/$defs/site"}}
+      }
+    }},
+    "changes": {
+      "type": "object", "additionalProperties": false,
+      "required": ["new_output", "new_input", "new_writer", "removed_output", "broken_dependency", "new_delete", "new_search", "new_duplicate", "new_unresolved", "new_unknown_call"],
+      "properties": {
+        "new_output": {"$ref": "#/$defs/effects"}, "new_input": {"$ref": "#/$defs/effects"},
+        "new_writer": {"$ref": "#/$defs/effects"}, "removed_output": {"$ref": "#/$defs/effects"},
+        "broken_dependency": {"$ref": "#/$defs/effects"}, "new_delete": {"$ref": "#/$defs/effects"},
+        "new_search": {"$ref": "#/$defs/effects"}, "new_duplicate": {"$ref": "#/$defs/duplicates"},
+        "new_unresolved": {"type": "array", "items": {"$ref": "#/$defs/unresolved"}},
+        "new_unknown_call": {"type": "array", "items": {
+          "type": "object", "required": ["script", "key", "count"],
+          "properties": {"script": {"type": "string"}, "key": {"$ref": "audit.schema.json#/$defs/md5"}, "count": {"$ref": "#/$defs/count"}}
+        }}
+      }
+    },
+    "effects": {"type": "array", "items": {"$ref": "#/$defs/effect"}},
+    "intent": {
+      "type": "object", "additionalProperties": false,
+      "required": ["hash", "scope", "on_undetermined", "scripts", "unparsed", "unresolved", "unknown_calls", "changes", "evaluations", "violations", "undetermined", "blocked"],
+      "properties": {
+        "hash": {"$ref": "audit.schema.json#/$defs/md5"}, "scope": {"const": "static_candidates"},
+        "on_undetermined": {"enum": ["block", "report"]},
+        "scripts": {"$ref": "audit.schema.json#/$defs/strings"}, "unparsed": {"type": "boolean"},
+        "unresolved": {"type": "array", "items": {"$ref": "#/$defs/unresolved"}},
+        "unknown_calls": {"$ref": "#/$defs/count"}, "changes": {"$ref": "#/$defs/changes"},
+        "evaluations": {"type": "array", "items": {
+          "type": "object", "required": ["code", "evidence", "determination"],
+          "$ref": "audit.schema.json#/$defs/complete_determination",
+          "properties": {
+            "code": {"type": "string"}, "evidence": {"type": "array"},
+            "determination": {"$ref": "audit.schema.json#/$defs/determination"},
+            "blocking": {"$ref": "audit.schema.json#/$defs/blocking"},
+            "resolves_with": {"$ref": "audit.schema.json#/$defs/resolves_with"}
+          }
+        }},
+        "violations": {"$ref": "#/$defs/count"}, "undetermined": {"$ref": "#/$defs/count"},
+        "blocked": {"type": "boolean"}
+      }
+    }
+  }
+}

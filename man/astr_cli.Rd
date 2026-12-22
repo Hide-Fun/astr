@@ -20,6 +20,9 @@ The function does not terminate the R session.
 Accepts \code{scan ROOT}, optionally followed by \code{--output FILE},
 repeatable \code{--include PATH} and \code{--exclude PATH},
 \code{--max-expansions N}, and \code{--strict}.
+Use \code{infer ROOT} for automatic entry points and invocation candidates,
+\code{unresolved ROOT [--target SCRIPT]} for remaining alternatives and
+\code{validate-declarations ROOT --launch FILE} to check source evidence.
 The \code{plan ROOT} command also accepts \code{--timeout SECONDS} and
 \code{--config FILE}; config fields are order, skip, settings, timeout, rscript,
 library_paths, and entrypoints_only. Neither scan nor plan executes target code.
@@ -34,14 +37,19 @@ Visualize prints the HTML output path.
 The \code{diff BASE_AUDIT HEAD_AUDIT} command compares saved audits and accepts
 \code{--output FILE}. Incompatible inputs return status 2 with JSON reasons.
 The \code{baseline ROOT --output FILE} command saves comparison inputs and
-findings. The \code{check ROOT} command accepts \code{--baseline FILE},
-\code{--fail-on new|any|none} and \code{--output FILE}.
+findings. Use \code{index ROOT} to record a comparison point and
+\code{check ROOT --changed} for incremental checks or \code{--full}
+to force recomputation. Both commands accept \code{--index-dir DIR}.
+The \code{check ROOT} command accepts \code{--baseline FILE},
+\code{--intent FILE}, \code{--fail-on new|any|none} and \code{--output FILE}.
 The \code{impact AUDIT file:start-end} command traces affected entities.
 Use \code{--diff} to read a patch from standard input, optionally with
 \code{--base-audit FILE} for base-side changes.
 The \code{context TARGET} command accepts \code{--audit FILE}
-and \code{--format json|brief}.
-Scan and check accept \code{--cache DIR}, \code{--no-cache},
-\code{--cache-limit N}, and \code{--jobs N}. Tool errors go to standard error.
+and \code{--format json|brief}. For a live project, use \code{--root ROOT}
+and \code{--format compact} for a bounded context. Indexed projects use
+compact mode by default. Compact checks and contexts accept \code{--limit N}.
+Scan, plan, baseline, index, and check accept \code{--cache DIR}, \code{--no-cache},
+\code{--cache-limit N}, \code{--jobs N}, and \code{--launch FILE}. Tool errors go to standard error.
 Use \code{--option=VALUE} for values beginning with \code{--}. Only include and exclude may repeat.
 }

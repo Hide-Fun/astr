@@ -4,6 +4,9 @@
 #' Accepts \code{scan ROOT}, optionally followed by \code{--output FILE},
 #' repeatable \code{--include PATH} and \code{--exclude PATH},
 #' \code{--max-expansions N}, and \code{--strict}.
+#' Use \code{infer ROOT} for automatic entry points and invocation candidates,
+#' \code{unresolved ROOT [--target SCRIPT]} for remaining alternatives and
+#' \code{validate-declarations ROOT --launch FILE} to check source evidence.
 #' The \code{plan ROOT} command also accepts \code{--timeout SECONDS} and
 #' \code{--config FILE}; config fields are order, skip, settings, timeout, rscript,
 #' library_paths, and entrypoints_only. Neither scan nor plan executes target code.
@@ -18,15 +21,20 @@
 #' The \code{diff BASE_AUDIT HEAD_AUDIT} command compares saved audits and accepts
 #' \code{--output FILE}. Incompatible inputs return status 2 with JSON reasons.
 #' The \code{baseline ROOT --output FILE} command saves comparison inputs and
-#' findings. The \code{check ROOT} command accepts \code{--baseline FILE},
-#' \code{--fail-on new|any|none} and \code{--output FILE}.
+#' findings. Use \code{index ROOT} to record a comparison point and
+#' \code{check ROOT --changed} for incremental checks or \code{--full}
+#' to force recomputation. Both commands accept \code{--index-dir DIR}.
+#' The \code{check ROOT} command accepts \code{--baseline FILE},
+#' \code{--intent FILE}, \code{--fail-on new|any|none} and \code{--output FILE}.
 #' The \code{impact AUDIT file:start-end} command traces affected entities.
 #' Use \code{--diff} to read a patch from standard input, optionally with
 #' \code{--base-audit FILE} for base-side changes.
 #' The \code{context TARGET} command accepts \code{--audit FILE}
-#' and \code{--format json|brief}.
-#' Scan, plan, baseline, and check accept \code{--cache DIR}, \code{--no-cache},
-#' \code{--cache-limit N}, and \code{--jobs N}. Tool errors go to standard error.
+#' and \code{--format json|brief}. For a live project, use \code{--root ROOT}
+#' and \code{--format compact} for a bounded context. Indexed projects use
+#' compact mode by default. Compact checks and contexts accept \code{--limit N}.
+#' Scan, plan, baseline, index, and check accept \code{--cache DIR}, \code{--no-cache},
+#' \code{--cache-limit N}, \code{--jobs N}, and \code{--launch FILE}. Tool errors go to standard error.
 #' Use \code{--option=VALUE} for values beginning with \code{--}. Only include and exclude may repeat.
 #'
 #' @param args Character vector of command line arguments.
@@ -51,11 +59,16 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
           "       astr diff BASE_AUDIT HEAD_AUDIT [--output FILE]\n",
           "       astr diff|impact --git ROOT BASE_REF HEAD_REF [--output FILE]\n",
           "       astr baseline ROOT --output FILE\n",
-          "       astr check ROOT [--baseline FILE] [--fail-on new|any|none] [--output FILE]\n",
+          "       astr infer ROOT | unresolved ROOT [--target SCRIPT] | validate-declarations ROOT --launch FILE\n",
+          "       astr index ROOT [--index-dir DIR] [--output FILE]\n",
+          "       astr check ROOT [--changed | --full] [--index-dir DIR] [--intent FILE] [--baseline FILE] [--fail-on new|any|none] [--output FILE]\n",
           "       astr impact AUDIT (file:start-end ... | --diff) [--base-audit FILE] [--depth N] [--output FILE]\n",
           "       astr context TARGET [--audit FILE] [--format json|brief]\n",
-          "Scan/plan/baseline/check options: --cache DIR | --no-cache, --cache-limit N, --jobs N.\n",
-          "Scan/plan/baseline/check options: --min-block-tokens N, --equivalence L0,L1,L2.\n",
+          "       astr context TARGET [--root ROOT] [--index-dir DIR] [--format compact] [--limit N]\n",
+          "Use --format compact [--limit N] for bounded checks or live contexts.\n",
+          "Scan/plan/baseline/index/check options: --cache DIR | --no-cache, --cache-limit N, --jobs N.\n",
+          "Scan/plan/baseline/index/check options: --min-block-tokens N, --equivalence L0,L1,L2.\n",
+          "Use --launch FILE to declare launch arguments, directories and path rules.\n",
           "Paths for --include and --exclude are relative to ROOT; both options may repeat. Use --option=VALUE for values starting with --.\n",
           "scan, plan, and visualize do not execute target code. run uses a fresh protected copy on macOS or Linux.\n",
           "Without --output, scan/plan JSON is written to stdout.\n",
@@ -64,12 +77,15 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
         )
         return(0L)
       }
+      if (length(args) >= 2L && args[[1L]] %in% c("infer", "unresolved", "validate-declarations")) {
+        return(inference_cli(args[[1L]], args[[2L]], args[-c(1L, 2L)]))
+      }
       if (
         length(args) < 2L ||
-          !args[[1L]] %in% c("scan", "plan", "run", "visualize", "diff", "baseline", "check", "impact", "context")
+          !args[[1L]] %in% c("scan", "plan", "run", "visualize", "diff", "baseline", "index", "check", "impact", "context")
       ) {
         stop(
-          "Expected scan, plan, run, visualize, diff, baseline, check, impact, or context. Use --help.",
+          "Expected scan, plan, run, visualize, diff, baseline, index, check, impact, or context. Use --help.",
           call. = FALSE
         )
       }
@@ -79,7 +95,7 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
       }
       if (command == "impact") return(impact_cli(args[-1L]))
       if (command == "context") return(context_cli(args[-1L]))
-      if (command %in% c("baseline", "check")) {
+      if (command %in% c("baseline", "index", "check")) {
         return(audit_guard_cli(command, args[[2L]], args[-c(1L, 2L)]))
       }
       if (command == "diff") {
@@ -188,11 +204,11 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
         valued = c("--output", if (command == "plan") c("--timeout", "--config")),
         flags = "--strict"
       )
-      include <- options[["--include"]] %or% character()
-      exclude <- options[["--exclude"]] %or% character()
+      settings <- static_cli_settings(root, options)
+      protect_audit_inputs(root, options)
+      exclude <- settings$exclude
       output <- options[["--output"]] %or% ""
       strict <- isTRUE(options[["--strict"]])
-      max_expansions <- suppressWarnings(as.numeric(options[["--max-expansions"]] %or% 100L))
       config_file <- options[["--config"]]
       timeout <- if (!is.null(options[["--timeout"]])) {
         suppressWarnings(as.numeric(options[["--timeout"]]))
@@ -216,6 +232,7 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
           }
         }
       }
+      settings$exclude <- exclude
       if (command == "plan") {
         config <- if (is.null(config_file)) {
           list()
@@ -246,34 +263,11 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
         if (!is.null(timeout)) {
           config$timeout <- timeout
         }
-        plan <- do.call(
-          plan_audit,
-          c(
-            list(
-              root = root,
-              include = include,
-              exclude = exclude,
-              max_expansions = max_expansions,
-              cache = summary_cache_option(options),
-              cache_limit = suppressWarnings(as.numeric(options[["--cache-limit"]] %or% 10000L)),
-              jobs = suppressWarnings(as.numeric(options[["--jobs"]] %or% 1L)),
-              min_block_tokens = suppressWarnings(as.numeric(options[["--min-block-tokens"]] %or% 8L)),
-              equivalence_levels = equivalence_cli_levels(options[["--equivalence"]])
-            ),
-            config
-          )
-        )
+        plan <- do.call(plan_audit, c(settings, config))
         write_plan(plan, output)
         result <- plan$audit
       } else {
-        result <- audit_project(
-          root, include, exclude, max_expansions,
-          cache = summary_cache_option(options),
-          cache_limit = suppressWarnings(as.numeric(options[["--cache-limit"]] %or% 10000L)),
-          jobs = suppressWarnings(as.numeric(options[["--jobs"]] %or% 1L)),
-          min_block_tokens = suppressWarnings(as.numeric(options[["--min-block-tokens"]] %or% 8L)),
-          equivalence_levels = equivalence_cli_levels(options[["--equivalence"]])
-        )
+        result <- do.call(audit_project, settings)
         write_audit(result, output)
       }
       if (
@@ -293,10 +287,30 @@ astr_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
 }
 
 
+# The comparison point and the working changes are written by the index
+# store. A JSON report must not replace them or its own input declarations.
+protect_audit_inputs <- function(root, options) {
+  output <- options[["--output"]]
+  if (is.null(output) || !nzchar(output)) return(invisible(NULL))
+  physical_path <- function(path) {
+    if (!grepl("^/|^[A-Za-z]:", path)) path <- file.path(getwd(), path)
+    inspect_graph_path(path, root)$match_path
+  }
+  directories <- unique(c(file.path(root, ".astr", "index"), options[["--index-dir"]]))
+  inputs <- c(options[["--intent"]], options[["--launch"]], options[["--baseline"]], options[["--config"]],
+              file.path(directories, "base.jsonl"), file.path(directories, "head.jsonl"))
+  link <- Sys.readlink(output)
+  if ((!is.na(link) && nzchar(link) && !file.exists(output)) ||
+      physical_path(output) %in% vapply(inputs, physical_path, "", USE.NAMES = FALSE)) {
+    stop("Choose an --output path separate from audit inputs and index files.", call. = FALSE)
+  }
+  invisible(NULL)
+}
+
 parse_audit_cli_options <- function(args, valued, flags = character()) {
   repeatable <- c("--include", "--exclude")
   valued <- c(valued, repeatable, "--cache", "--cache-limit", "--jobs",
-              "--max-expansions", "--min-block-tokens", "--equivalence")
+              "--max-expansions", "--min-block-tokens", "--equivalence", "--launch")
   flags <- c(flags, "--no-cache")
   options <- list()
   i <- 1L

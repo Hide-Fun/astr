@@ -107,7 +107,12 @@ policy_decision <- function(violation, field) {
   audit_determination(if (violation) "holds" else "not_holds")
 }
 
-evaluate_project_policy <- function(policy, root, files, reads, writes, dependencies, scripts, report, uncertain_scripts = character()) {
+evaluate_project_policy <- function(policy, root, files, reads, writes, dependencies, scripts,
+                                    report, uncertain_scripts = character(), warnings_only = FALSE) {
+  # A missing declaration yields an informational undetermined result.
+  # Full scans retain it. The change index needs only warning transitions.
+  if (warnings_only && !length(policy$readonly) && !length(policy$owners) &&
+      is.null(policy$allowed_flows)) return(invisible(NULL))
   relative <- lapply(files, function(file) policy_project_path(file$match_path, root))
   by_field <- function(accesses, field) {
     if (!length(accesses)) return(list())
@@ -137,7 +142,7 @@ evaluate_project_policy <- function(policy, root, files, reads, writes, dependen
         )
       }
     }
-    report(
+    if (!warnings_only) report(
       "unconsumed_output", "Output has no candidate reader and falls outside the declared targets.",
       c(writers[[file_id]], readers[[file_id]]), file_id,
       policy_decision(
@@ -148,6 +153,7 @@ evaluate_project_policy <- function(policy, root, files, reads, writes, dependen
     )
   }
 
+  if (warnings_only && is.null(policy$allowed_flows)) return(invisible(NULL))
   selectors <- unlist(policy$layers, use.names = FALSE)
   layer_names <- rep(names(policy$layers), lengths(policy$layers))
   layers <- lapply(relative, function(path) {
@@ -184,6 +190,7 @@ evaluate_project_policy <- function(policy, root, files, reads, writes, dependen
     }
   }
 
+  if (warnings_only) return(invisible(NULL))
   contributing <- policy_target_ancestors(target_ids, writes, reads, dependencies)
   for (file_id in names(writers)) {
     if (is.null(relative[[file_id]])) next

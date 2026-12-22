@@ -200,6 +200,7 @@ match_io_tags <- function(arg_names, signature) {
 }
 
 path_argument <- function(call, rule) {
+  if (!is.null(rule$paths)) return(list(expr = call))
   matched <- match_io_arguments(call, rule)
   if (is.null(matched)) {
     return(list(expr = NULL, reason = "argument_matching_unresolved"))
@@ -216,6 +217,7 @@ index_io_rules <- function(rules) {
   precedence <- c(which(project), which(!project))
   providers <- precedence[!duplicated(names[precedence])]
   list(
+    rules = rules,
     qualified = list2env(stats::setNames(rules, qualified), parent = emptyenv()),
     unqualified = list2env(
       stats::setNames(rules[providers], names[providers]),
